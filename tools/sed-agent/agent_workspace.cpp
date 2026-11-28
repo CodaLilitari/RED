@@ -89,6 +89,7 @@
 #include "sed/assets/cog_compiler.hpp"
 #include "sed/assets/cog_runtime.hpp"
 #include "sed/assets/model_hierarchy.hpp"
+#include "sed/assets/model_parsec_lint.hpp"
 #include "sed/assets/cog_template_library.hpp"
 #include "sed/assets/cog_preflight.hpp"
 #include "sed/assets/3do.hpp"
@@ -8731,11 +8732,21 @@ Json vectorJson(const sed::TVector& v)
 // precedence or pairs unrelated animations with every selected model.
 Json cmdModelLint(const std::vector<std::string>& args)
 {
-    if (args.empty() || args.size() > 33)
-        fail(kExitUsage, "model-lint requires [--check-materials] and 1 to 32 .3do/.mat paths");
-    const bool checkMaterials = args.front() == "--check-materials";
-    if (!checkMaterials && args.size() > 32) fail(kExitUsage, "model-lint accepts at most 32 paths");
-    std::set<std::string> paths(args.begin() + (checkMaterials ? 1 : 0), args.end());
+    if (args.empty() || args.size() > 34)
+        fail(kExitUsage, "model-lint requires [--check-materials] [--parsec] and 1 to 32 .3do/.mat paths");
+    bool checkMaterials = false;
+    bool parsecAudit = false;
+    std::size_t argIndex = 0;
+    while ( argIndex < args.size() && args[argIndex].starts_with("--") )
+    {
+        if ( args[argIndex] == "--check-materials" ) checkMaterials = true;
+        else if ( args[argIndex] == "--parsec" ) parsecAudit = true;
+        else fail(kExitUsage, "Unknown model-lint option: " + args[argIndex]);
+        ++argIndex;
+    }
+    if ( argIndex >= args.size() || (args.size() - argIndex) > 32 )
+        fail(kExitUsage, "model-lint requires 1 to 32 .3do/.mat paths");
+    std::set<std::string> paths(args.begin() + static_cast<std::ptrdiff_t>(argIndex), args.end());
     std::set<std::string> materials, duplicateMaterials;
     Json assets = Json::makeArray();
     bool hasModel = false;
@@ -8873,6 +8884,27 @@ Json cmdModelLint(const std::vector<std::string>& args)
                                     issue("badTextureVertexIndex", "UV index " + std::to_string(uv) + " is out of range",
                                         {{"geoset", lod}, {"sourceMesh", mesh}, {"face", face}, {"corner", c}});
                             }
+                        }
+                    }
+                    if ( parsecAudit )
+                    {
+                        sed::assets::ModelParsecOptions parsecOpts{};
+                        const auto parsecRep = sed::assets::auditModel3doParsec(
+                            model, parsecOpts, static_cast<std::int32_t>(lod));
+                        for ( const auto& pIssue : parsecRep.issues )
+                        {
+                            Json row = Json::makeObject();
+                            const char* sev = pIssue.severity == sed::assets::ModelLintSeverity::Error ? "error"
+                                : (pIssue.severity == sed::assets::ModelLintSeverity::Warning ? "warning" : "note");
+                            row.set("severity", Json::makeString(sev));
+                            row.set("code", Json::makeString("parsec." + pIssue.code));
+                            row.set("message", Json::makeString(
+                                isValidJsonUtf8(pIssue.message) ? pIssue.message : "Parsec model diagnostic"));
+                            row.set("geoset", Json::makeNumber(static_cast<double>(lod)));
+                            if ( pIssue.mesh >= 0 ) row.set("sourceMesh", Json::makeNumber(pIssue.mesh));
+                            if ( pIssue.face >= 0 ) row.set("face", Json::makeNumber(pIssue.face));
+                            if ( pIssue.node >= 0 ) row.set("node", Json::makeNumber(pIssue.node));
+                            emit(std::move(row), pIssue.severity == sed::assets::ModelLintSeverity::Error);
                         }
                     }
                 }

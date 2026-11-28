@@ -19,6 +19,7 @@
 #include "sed/assets/3do.hpp"
 #include "sed/assets/cog_schema.hpp"
 #include "sed/level/cog_bindings.hpp"
+#include "sed/level/cog_retail_lints.hpp"
 #include "sed/assets/resource_locator.hpp"
 #include "sed/assets/tpl.hpp"
 #include "sed/level/geometry.hpp"
@@ -101,6 +102,14 @@ constexpr std::array<CheckRuleRecord, static_cast<std::size_t>(CheckRule::count)
        "Validate file extensions used by typed COG resource parameters.", true }, kProjectAll},
     {{ CheckRule::cogReferenceValidity, CheckRuleGroup::consistency, "cog_reference_validity", "COG reference validity",
        "Validate typed COG references against complete script schemas.", true }, kProjectAll},
+    {{ CheckRule::multiplayerMaterialHeadroom, CheckRuleGroup::consistency, "multiplayer_material_headroom", "Multiplayer MAT headroom",
+       "Warn when distinct level MAT count approaches retail multiplayer headroom (leaves room for player skin/weapon MATs).", true }, kProjectClassic},
+    {{ CheckRule::cogDifficultyRecycling, CheckRuleGroup::consistency, "cog_difficulty_recycling", "COG difficulty slot recycling",
+       "Warn when a placed COG references a Thing omitted on Easy/Medium/Hard/Multiplayer (retail recycles its slot).", true }, kProjectClassic},
+    {{ CheckRule::thingModelSectorOverhang, CheckRuleGroup::consistency, "thing_model_sector_overhang", "Thing 3DO sector overhang",
+       "Warn when a Thing's bounding box extends significantly outside its assigned sector bounds.", false }, kProjectClassic},
+    {{ CheckRule::jkExtendedRgbNonRetail, CheckRuleGroup::consistency, "jk_extended_rgb_non_retail", "JK extended RGB (non-retail)",
+       "Warn when extended RGB lighting is enabled on a JKDF2 project (OpenJKDF2 only, not retail JK.EXE).", true }, kProjectJkdf2},
     {{ CheckRule::materialResource, CheckRuleGroup::resources, "material_resource", "Material availability",
        "Verify every referenced MAT exists in mounted resources.", true }, kProjectAll},
     {{ CheckRule::masterCmpResource, CheckRuleGroup::resources, "master_cmp_resource", "Master CMP availability",
@@ -1430,6 +1439,93 @@ std::vector<CheckIssue> collectConsistencyCheckIssues(
 
     // Step 4: COG resource-parameter naming issues.
     appendCogChecks(issues, level, selection);
+
+    // Step 5: Extended community parity checks (MP MAT headroom, COG difficulty slot recycling,
+    // Thing bounding-box sector overhang, and non-retail JK RGB lighting flag).
+    if ( selection.isEnabled(CheckRule::multiplayerMaterialHeadroom)
+        && (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::MOTS) )
+    {
+        std::unordered_set<std::string> distinctMats{};
+        for ( const Sector& sec : level.sectors )
+        {
+            for ( const Surface& surf : sec.surfaces )
+            {
+                const std::string_view m = sed::text::trimView(surf.material);
+                if ( !m.empty() )
+                {
+                    distinctMats.insert(sed::text::lowerAscii(m));
+                }
+            }
+        }
+        // Retail JK/MotS world MAT budget is 1024 including player/weapon/HUD MATs (~192 MP reserve -> 832 headroom).
+        constexpr std::size_t kMpSafeMaterialCeiling = 832u;
+        if ( distinctMats.size() > kMpSafeMaterialCeiling )
+        {
+            issues.push_back(makeIssue(
+                CheckSeverity::warning,
+                QString("Level uses %1 distinct surface MATs, exceeding multiplayer safe headroom (%2; retail limit 1024 including player/weapon MATs).")
+                    .arg(static_cast<qulonglong>(distinctMats.size()))
+                    .arg(static_cast<qulonglong>(kMpSafeMaterialCeiling))));
+        }
+    }
+
+    if ( selection.isEnabled(CheckRule::cogDifficultyRecycling)
+        && (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::MOTS) )
+    {
+        const auto recycleIssues = sed::level::lintCogDifficultySlotRecycling(level, nullptr);
+        for ( const auto& ri : recycleIssues )
+        {
+            issues.push_back(makeIssue(
+                CheckSeverity::warning,
+                QString::fromStdString(ri.message),
+                OutlinerKind::cog,
+                ri.cogIndex));
+        }
+    }
+
+    if ( selection.isEnabled(CheckRule::thingModelSectorOverhang)
+        && (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::MOTS) )
+    {
+        for ( std::size_t ti = 0; ti < level.things.size(); ++ti )
+        {
+            const Thing& t = level.things[ti];
+            if ( t.sector < 0 || static_cast<std::size_t>(t.sector) >= level.sectors.size() )
+            {
+                continue;
+            }
+            const double bw = t.bbox.x2 - t.bbox.x1;
+            const double bd = t.bbox.y2 - t.bbox.y1;
+            const double bh = t.bbox.z2 - t.bbox.z1;
+            if ( !(bw > 1e-4 || bd > 1e-4 || bh > 1e-4) )
+            {
+                continue;
+            }
+            const TBox sb = sed::level::sectorCalcBBox(level.sectors[static_cast<std::size_t>(t.sector)]);
+            constexpr double kOverhangTol = 0.05;
+            if ( (t.x + t.bbox.x1) < sb.x1 - kOverhangTol || (t.x + t.bbox.x2) > sb.x2 + kOverhangTol
+                || (t.y + t.bbox.y1) < sb.y1 - kOverhangTol || (t.y + t.bbox.y2) > sb.y2 + kOverhangTol
+                || (t.z + t.bbox.z1) < sb.z1 - kOverhangTol || (t.z + t.bbox.z2) > sb.z2 + kOverhangTol )
+            {
+                issues.push_back(makeIssue(
+                    CheckSeverity::warning,
+                    QString("Thing %1 (%2) bounding box overhangs assigned Sector %3 (may clip or vanish in retail renderer).")
+                        .arg(static_cast<int>(ti))
+                        .arg(QString::fromStdString(t.name.empty() ? t.templateName : t.name))
+                        .arg(t.sector),
+                    OutlinerKind::thing,
+                    static_cast<int>(ti)));
+            }
+        }
+    }
+
+    if ( selection.isEnabled(CheckRule::jkExtendedRgbNonRetail)
+        && level.kind == ProjectType::JKDF2
+        && level.extendedRgbLightingForJk )
+    {
+        issues.push_back(makeIssue(
+            CheckSeverity::warning,
+            QStringLiteral("Extended RGB lighting is enabled on a JKDF2 project (supported by OpenJKDF2, not retail JK.EXE).")));
+    }
 
     return issues;
 }

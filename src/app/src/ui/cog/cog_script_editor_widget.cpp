@@ -1,3 +1,4 @@
+#include "sed/assets/cog_compiler.hpp"
 #include "ui/cog/cog_script_editor_widget.hpp"
 
 #include "ui/cog/cog_script_format_utils.hpp"
@@ -821,6 +822,33 @@ bool CogScriptCodeEditor::event(QEvent* event)
             if (diagnostic.column < 0 || (column >= start && column <= end))
             {
                 QToolTip::showText(helpEvent->globalPos(), diagnostic.message, viewport());
+                return true;
+            }
+        }
+        // Datamaster-backed hover signature lookup for retail JK/MotS COG verbs
+        QTextCursor wordCursor = cursor;
+        wordCursor.select(QTextCursor::WordUnderCursor);
+        const QString word = wordCursor.selectedText().trimmed();
+        if ( !word.isEmpty() )
+        {
+            const auto sig = sed::assets::cogVerbSignature(word.toStdString());
+            if ( sig.has_value() )
+            {
+                QStringList argList{};
+                for ( const std::string& arg : sig->args )
+                {
+                    argList.push_back(QString::fromStdString(arg));
+                }
+                QString tip = QStringLiteral("%1(%2)").arg(word, argList.join(QStringLiteral(", ")));
+                if ( !sig->result.empty() )
+                {
+                    tip += QStringLiteral(" -> %1").arg(QString::fromStdString(sig->result));
+                }
+                if ( !sig->runs.empty() )
+                {
+                    tip += QStringLiteral("  [runs %1]").arg(QString::fromStdString(sig->runs));
+                }
+                QToolTip::showText(helpEvent->globalPos(), tip, viewport());
                 return true;
             }
         }

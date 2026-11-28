@@ -6,6 +6,7 @@
 #include <QRegularExpression>
 #include <QSet>
 
+#include "sed/assets/cog_compiler.hpp"
 #include "ui/cog/cog_script_assignment_utils.hpp"
 #include "ui/cog/cog_script_text_utils.hpp"
 
@@ -335,6 +336,16 @@ QStringList buildCogScriptCompletionWords(const QString& text, const QStringList
     addWords(cogScriptAttributeWords());
     addWords(messageWords);
     addWords(cogScriptGlobalWords());
+    for ( const auto target : { sed::assets::CogPreflightTarget::jk, sed::assets::CogPreflightTarget::mots } )
+    {
+        for ( const sed::assets::CogGlobalSymbol& sym : sed::assets::cogGlobalSymbols(target) )
+        {
+            if ( sym.kind == "verb" && !sym.name.empty() )
+            {
+                words.insert(QString::fromStdString(sym.name));
+            }
+        }
+    }
 
     // Step 2: scan the script for user-defined identifiers, ignoring comments and string literals.
     static const QRegularExpression kIdentifierRx(

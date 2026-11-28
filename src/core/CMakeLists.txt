@@ -32,6 +32,7 @@ add_library(sed_core
   src/level/cog_bindings.cpp
   src/level/cog_logical_bindings.cpp
   src/level/cog_lowering.cpp
+  src/level/cog_retail_lints.cpp
   src/level/spatial_selection.cpp
   src/level/arch_validation.cpp
   src/level/arch_authoring.cpp
@@ -98,6 +99,8 @@ add_library(sed_core
   src/assets/native_model_document.cpp
   src/assets/model_collision_compare.cpp
   src/assets/model_lighting.cpp
+  src/assets/model_parsec_lint.cpp
+  src/assets/model_topology_tools.cpp
   src/assets/cmp.cpp
   src/assets/asc.cpp
   src/assets/df2jk.cpp
@@ -123,6 +126,7 @@ add_library(sed_core
   src/assets/lev.cpp
     src/assets/mat.cpp
     src/assets/mat_write.cpp
+    src/assets/mat_recipe.cpp
     src/assets/obj_import.cpp
     src/assets/gltf_import.cpp
     src/assets/jpeg_decode.cpp
@@ -186,6 +190,7 @@ add_executable(sed_core_tests
   tests/level/lighting_layers_tests.cpp
   tests/level/prefab_csg_workspace_tests.cpp
   tests/level/terrain_geometry_accelerators_tests.cpp
+  tests/assets/lints_mat_topology_tests.cpp
   tests/level/light_limits_tests.cpp
   tests/level/level_picking_tests.cpp
   tests/level/level_adjoin_tests.cpp
