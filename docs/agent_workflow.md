@@ -994,3 +994,15 @@ Case-equivalent duplicate root or dependency declarations give an `unverified` f
 A missing row in the captured JKL is not proof that the template is absent
 from an external static world. A bound row is not proof of successful firing,
 asset resolution, or the behavior of custom inventory and COG overrides.
+
+### Extended model linting, COG-aware Shadow Cuts, and level health metrics
+
+- **`red-agent model-lint --parsec <model.3do> [...]`:** Runs RED's deep static 3DO audit (`auditModel3doParsec`) in
+  addition to standard loader/hierarchy checks, reporting non-planar faces, zero-area polygons, micro-distance unmerged
+  vertices, `dflt.mat` leaks, unused vertices/TVs/materials, extreme UV skew, sharp shared edges, and node cycles.
+- **`shadowCuts` COG-protection flags:** The `shadowCuts` operation accepts optional booleans `skipCogBoundSurfaces`
+  (skip splitting COG-bound surfaces while counting `cogProtectedSkips`) and `allowCogBindings` (permit splitting
+  COG-bound surfaces while preserving logical IDs).
+- **`red-agent level-metrics <level>`:** Computes read-only structural level health metrics (sector graph loop count,
+  dead-end count, distinct floor elevations, lighting contrast `p90 - p10`, shadow surface share, material diversity,
+  ambient sound coverage, and multiplayer spawn/weapon spacing).
