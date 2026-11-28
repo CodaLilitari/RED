@@ -1,4 +1,5 @@
 #include "sed/assets/jkl.hpp"
+#include "sed/level/workspace_sets.hpp"
 #include "sed/assets/jkl_surface_tokens.hpp"
 #include "sed/float_chars.hpp"
 
@@ -8294,7 +8295,15 @@ static std::string serializeJklText(
     const JklSaveOptions& options)
 {
     std::ostringstream staged{};
-    saveToJklImpl(level, staged, options, nullptr, false, nullptr);
+    if ( options.stripDoNotExport )
+    {
+        const Level stripped = sed::level::levelStripDoNotExportEntities(level);
+        saveToJklImpl(stripped, staged, options, nullptr, false, nullptr);
+    }
+    else
+    {
+        saveToJklImpl(level, staged, options, nullptr, false, nullptr);
+    }
     return staged.str();
 }
 

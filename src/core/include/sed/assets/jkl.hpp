@@ -83,6 +83,10 @@ struct JklSaveOptions
     // Keep originally unbound MotS ARCH Things on their 3DO lighting fallback.
     // Unlike omitDefaultMotsArchLighting, retain explicitly bound all-zero records.
     bool preserveUnboundMotsArchLighting{false};
+
+    // Strip editor-only guide Things and Sectors marked with EF_DoNotExport
+    // before writing runtime JKL/NDY output.
+    bool stripDoNotExport{false};
 };
 
 /** One growable runtime resource pool as it will be written to JKL/NDY. */

@@ -57,6 +57,9 @@ add_library(sed_core
   src/level/seam_conform.cpp
   src/level/recipes.cpp
   src/level/prefab.cpp
+  src/level/linked_prefabs.cpp
+  src/level/csg_sectors.cpp
+  src/level/workspace_sets.cpp
   src/level/statistics.cpp
   src/level/semantic_preview.cpp
   src/level/fan_degeneracies.cpp
@@ -179,6 +182,7 @@ add_executable(sed_core_tests
   tests/level/level_geometry_tests.cpp
   tests/level/level_lighting_tests.cpp
   tests/level/lighting_layers_tests.cpp
+  tests/level/prefab_csg_workspace_tests.cpp
   tests/level/light_limits_tests.cpp
   tests/level/level_picking_tests.cpp
   tests/level/level_adjoin_tests.cpp
