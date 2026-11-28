@@ -13,6 +13,7 @@
 #include "ui/assistants/gameplay_assistant_dialog.hpp"
 #include "ui/episode/episode_editor.hpp"
 #include "ui/episode/gameplay_publication.hpp"
+#include "sed/level/lighting_layers.hpp"
 #include "sed/level/prefab.hpp"
 #include "sed/level/recipe_requests.hpp"
 #include "sed/level/recipes.hpp"
@@ -1180,6 +1181,167 @@ void MainWindow::setupEditEntityMenus(QMenu* editMenu)
             setLightBakeAutoEnabled(checked);
         });
     lightMenu->addAction(autoRecalculateLightingAction_);
+
+    QAction* const relightSurfacesAction = new QAction("Relight Selected &Surfaces", this);
+    relightSurfacesAction->setObjectName("edit.relight_selected_surfaces");
+    relightSurfacesAction->setToolTip(
+        "Recalculate baked vertex lighting only on the currently selected surfaces, preserving untouched faces and lighting adjustment deltas.");
+    connect(relightSurfacesAction, &QAction::triggered, this, [this]()
+        {
+            if ( !documentEditingAllowed() || !glView_ )
+            {
+                return;
+            }
+            const editor::Selection& selection = document_.selection();
+            if ( selection.surfaces.empty() )
+            {
+                QMessageBox::information(this, "Relight Selected Surfaces",
+                    "Select one or more surfaces in Surface mode first.");
+                return;
+            }
+            std::vector<SurfaceRef> targets(selection.surfaces.begin(), selection.surfaces.end());
+            std::size_t updatedCount = 0;
+            const bool applied = document_.applyUndoable("Lights: Relight selected surfaces",
+                editor::DocumentDirty::LevelGeometry,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    updatedCount = level::levelBakeLightingSelectedSurfaces(state.level, targets);
+                    return updatedCount > 0;
+                });
+            if ( applied )
+            {
+                glView_->notifyLevelGeometryChanged();
+                rebuildProperties();
+                const QString msg = QStringLiteral("Relit %1 selected surface(s)").arg(updatedCount);
+                logMessage(MessageSeverity::info, msg);
+                glView_->showToast(msg, 2200, GlView::ToastPlacement::BottomCenter);
+            }
+        });
+    lightMenu->addAction(relightSurfacesAction);
+
+    QAction* const clearAdjustmentsAction = new QAction("Clear Lighting &Adjustments", this);
+    clearAdjustmentsAction->setObjectName("edit.clear_lighting_adjustments");
+    clearAdjustmentsAction->setToolTip(
+        "Clear non-destructive hand-painted vertex lighting deltas stored on this level.");
+    connect(clearAdjustmentsAction, &QAction::triggered, this, [this]()
+        {
+            if ( !documentEditingAllowed() )
+            {
+                return;
+            }
+            std::size_t removed = 0;
+            const bool applied = document_.applyUndoable("Lights: Clear lighting adjustments",
+                editor::DocumentDirty::LevelGeometry,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    removed = level::levelClearLightingAdjustments(state.level);
+                    return removed > 0;
+                });
+            if ( !applied )
+            {
+                QMessageBox::information(this, "Lighting Adjustments", "No lighting adjustment entries are recorded.");
+                return;
+            }
+            if ( glView_ )
+            {
+                glView_->showToast(
+                    QStringLiteral("Cleared %1 lighting adjustment(s)").arg(removed),
+                    2200, GlView::ToastPlacement::BottomCenter);
+            }
+        });
+    lightMenu->addAction(clearAdjustmentsAction);
+
+    QAction* const emissiveOverridesAction = new QAction("&Emissive Material Overrides...", this);
+    emissiveOverridesAction->setObjectName("edit.emissive_material_overrides");
+    emissiveOverridesAction->setToolTip(
+        "Explicitly enable or suppress baked emissive light emission per material (for example, suppress dark FULLYLIT materials).");
+    connect(emissiveOverridesAction, &QAction::triggered, this, [this]()
+        {
+            if ( !documentEditingAllowed() )
+            {
+                return;
+            }
+            QDialog dialog(this);
+            dialog.setWindowTitle("Emissive Material Override");
+            auto* form = new QFormLayout(&dialog);
+            auto* matEdit = new QLineEdit(&dialog);
+            matEdit->setPlaceholderText("e.g. 01wblk2f.mat");
+            auto* enabledCheck = new QCheckBox("Emit baked light (uncheck to suppress FULLYLIT emission)", &dialog);
+            enabledCheck->setChecked(false);
+            auto* intensitySpin = new QDoubleSpinBox(&dialog);
+            intensitySpin->setRange(0.0, 100.0);
+            intensitySpin->setDecimals(3);
+            intensitySpin->setValue(1.0);
+            auto* rangeSpin = new QDoubleSpinBox(&dialog);
+            rangeSpin->setRange(0.0, 1000.0);
+            rangeSpin->setDecimals(2);
+            rangeSpin->setValue(8.0);
+            form->addRow("Material:", matEdit);
+            form->addRow("", enabledCheck);
+            form->addRow("Intensity:", intensitySpin);
+            form->addRow("Range:", rangeSpin);
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+            connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+            connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            form->addRow(buttons);
+            if ( dialog.exec() != QDialog::Accepted )
+            {
+                return;
+            }
+            const std::string matName = matEdit->text().trimmed().toStdString();
+            if ( matName.empty() )
+            {
+                return;
+            }
+            EmissiveMaterialOverride ov{};
+            ov.material = matName;
+            ov.enabled = enabledCheck->isChecked();
+            ov.emission = ColorWhite;
+            ov.intensity = intensitySpin->value();
+            ov.range = rangeSpin->value();
+            (void)document_.applyUndoable("Lights: Set emissive material override",
+                editor::DocumentDirty::LevelGeometry,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    return level::levelSetEmissiveMaterialOverride(state.level, ov);
+                });
+            if ( glView_ )
+            {
+                glView_->showToast(
+                    QStringLiteral("Updated emissive override for %1").arg(QString::fromStdString(matName)),
+                    2200, GlView::ToastPlacement::BottomCenter);
+            }
+        });
+    lightMenu->addAction(emissiveOverridesAction);
+
+    QAction* const extendedRgbJkAction = new QAction("Extended &RGB Lighting (OpenJKDF2 / MotS-in-JK)", this);
+    extendedRgbJkAction->setObjectName("edit.extended_rgb_jk");
+    extendedRgbJkAction->setToolTip(
+        "Allow colored RGB lighting bake in JKDF2 projects targeting OpenJKDF2 (flagged as non-retail by the consistency checker).");
+    connect(extendedRgbJkAction, &QAction::triggered, this, [this]()
+        {
+            if ( !documentEditingAllowed() )
+            {
+                return;
+            }
+            const bool next = !document_.level().extendedRgbLightingForJk;
+            (void)document_.applyUndoable("Lights: Toggle extended RGB JK lighting",
+                editor::DocumentDirty::LevelGeometry,
+                [next](editor::DocumentState& state) -> bool
+                {
+                    state.level.extendedRgbLightingForJk = next;
+                    return true;
+                });
+            if ( glView_ )
+            {
+                glView_->showToast(
+                    next ? QStringLiteral("Extended RGB lighting for JK enabled (non-retail)")
+                         : QStringLiteral("Extended RGB lighting for JK disabled"),
+                    2200, GlView::ToastPlacement::BottomCenter);
+            }
+        });
+    lightMenu->addAction(extendedRgbJkAction);
+
     lightMenu->addSeparator();
     lightMenu->addAction(lightDeleteMenuAction_);
 

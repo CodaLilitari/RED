@@ -12,6 +12,7 @@ void runGeometryMathTests();
 void runLevelTests();
 void runLevelGeometryTests();
 void runLevelLightingTests();
+void runLightingLayersTests();
 void runLightLimitsTests();
 void runLevelPickingTests();
 void runLevelAdjoinTests();
@@ -341,6 +342,7 @@ int main(const int argc, char** argv)
     runGroup("level", sed::tests::runLevelTests);
     runGroup("level-geometry", sed::tests::runLevelGeometryTests);
     runGroup("level-lighting", sed::tests::runLevelLightingTests);
+    runGroup("lighting-layers", sed::tests::runLightingLayersTests);
     runGroup("light-limits", sed::tests::runLightLimitsTests);
     runGroup("level-picking", sed::tests::runLevelPickingTests);
     runGroup("level-adjoin", sed::tests::runLevelAdjoinTests);

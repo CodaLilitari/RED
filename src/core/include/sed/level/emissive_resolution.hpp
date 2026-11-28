@@ -15,6 +15,7 @@
 #include "sed/assets/mat.hpp"
 #include "sed/assets/resource_locator.hpp"
 #include "sed/level/lighting.hpp"
+#include "sed/level/lighting_layers.hpp"
 
 namespace sed::level
 {
@@ -165,7 +166,24 @@ using EmissiveResourceReader = std::function<std::optional<std::vector<std::byte
         for (std::size_t surfaceIndex = 0; surfaceIndex < sector.surfaces.size(); ++surfaceIndex)
         {
             const Surface& surface = sector.surfaces[surfaceIndex];
-            if (surface.light != 0 || surface.material.empty())
+            if (surface.material.empty())
+            {
+                continue;
+            }
+            if (const EmissiveMaterialOverride* ov =
+                    levelFindEmissiveMaterialOverride(level, surface.material))
+            {
+                if (!ov->enabled)
+                {
+                    continue;
+                }
+                out.surfaces.push_back(LightingEmissiveSurface{
+                    static_cast<std::int32_t>(sectorIndex),
+                    static_cast<std::int32_t>(surfaceIndex),
+                    ov->emission, ov->intensity, ov->range });
+                continue;
+            }
+            if (surface.light != 0)
             {
                 continue;
             }
