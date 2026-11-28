@@ -14,6 +14,8 @@
 
 #include "sed/assets/sed.hpp"
 #include "sed/assets/sed_extensions.hpp"
+#include "sed/assets/jkl.hpp"
+#include "sed/level/game_launch.hpp"
 #include "sed/assets/material_dimensions.hpp"
 #include "sed/assets/dxf.hpp"
 #include "sed/level/dxf_import.hpp"
@@ -1975,6 +1977,60 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
         }
     });
 
+    auto* playFromCameraAction = new QAction("Play From Camera &Here", this);
+    playFromCameraAction->setObjectName("file.play_from_camera");
+    playFromCameraAction->setShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_G));
+    playFromCameraAction->setToolTip(
+        "Export a temporary playtest JKL spawning the player at the current 3D viewport camera position without modifying your authored level.");
+    connect(playFromCameraAction, &QAction::triggered, this, [this]()
+    {
+        if ( !glView_ ) return;
+        const QPointer<MainWindow> ownerGuard(this);
+        try
+        {
+            const QVector3D eye = glView_->cameraEye();
+            const QVector3D fwd = glView_->cameraForward();
+            const double yawDeg = std::atan2(static_cast<double>(-fwd.x()), static_cast<double>(fwd.y()))
+                * (180.0 / 3.14159265358979323846);
+            const level::PlayFromHereResult pfh = level::levelCreatePlayFromHereCopy(
+                document_.level(), TVector{ eye.x(), eye.y(), eye.z() }, yawDeg, true);
+            if ( !pfh.ok )
+            {
+                QMessageBox::warning(this, QStringLiteral("Play From Camera Here"), QString::fromStdString(pfh.error));
+                return;
+            }
+            ui::project::GameTestContext context;
+            context.game = pfh.level.kind;
+            context.sourcePath = currentPath_;
+            context.defaultGameDirectory = readProjectInstallDirSetting(context.game).value_or(std::filesystem::path{});
+            context.resources = resourceLocatorSnapshot_ ? resourceLocatorSnapshot_
+                : std::make_shared<const assets::ResourceLocator>(resources_);
+            context.exportMap = [pfhLevel = pfh.level, resourcesCopy = context.resources, templatesCopy = templates_](
+                const std::filesystem::path& target)
+            {
+                assets::JklSaveOptions opts{};
+                opts.resources = resourcesCopy.get();
+                opts.templatesDb = &templatesCopy;
+                assets::saveToJKL(pfhLevel, target, opts);
+                return true;
+            };
+            context.snapshotStillCurrent = [ownerGuard]() { return static_cast<bool>(ownerGuard); };
+            const auto result = ui::project::saveJklAndTest(this, context);
+            if ( ownerGuard && result.started )
+            {
+                statusBar()->showMessage(
+                    QStringLiteral("Started Play From Camera Here (spawned in sector %1).").arg(pfh.spawnSector), 5000);
+            }
+        }
+        catch ( const std::exception& error )
+        {
+            if ( !ownerGuard ) return;
+            const auto text = QString::fromUtf8(error.what());
+            logMessage(MessageSeverity::error, QStringLiteral("Play From Camera Here failed: %1").arg(text));
+            showExplicitlyLoggedCriticalMessage(this, QStringLiteral("Play From Camera Here failed"), text);
+        }
+    });
+
     auto* mountGobAction = new QAction("&Mount Archive...", this);
     connect(mountGobAction, &QAction::triggered, this, [this]()
         {
@@ -2242,6 +2298,7 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
     fileMenu->addAction(exportAction);
     fileMenu->addAction(exportAsAction);
     fileMenu->addAction(saveJklTestAction);
+    fileMenu->addAction(playFromCameraAction);
     fileMenu->addAction(exportDxfAction);
     fileMenu->addAction(importDxfAction);
     fileMenu->addAction(importDxfSectorsAction);

@@ -1,4 +1,5 @@
 #include "sed/assets/jkl.hpp"
+#include "sed/assets/holocron_interop.hpp"
 #include "sed/level/workspace_sets.hpp"
 #include "sed/assets/jkl_surface_tokens.hpp"
 #include "sed/float_chars.hpp"
@@ -4647,6 +4648,7 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
     level.retainedJklSourceHash = jklSourceSha256Hex(retainedSourceText);
     level.retainedJklUnknownSections =
         extractRetainedUnknownSections(retainedSourceText, sourceDialect);
+    (void)parseHolocronSectionsFromLevel(level, false);
 
     // Preserve the exact spare capacity declared by an NDY/JKL: each editable
     // extra is the world capacity minus the required records present in that
@@ -8266,14 +8268,27 @@ static void saveToJklImpl(
     {
         // Re-emit sections the importer does not model, verbatim and in
         // source order, after the regenerated modeled sections.
+        bool hasRetainedHolocron = false;
         for (const std::string& block : level.retainedJklUnknownSections)
         {
+            if ( sed::text::upperAscii(block).find("HOLOCRON_") != std::string::npos )
+            {
+                hasRetainedHolocron = true;
+            }
             out << block;
             if (!block.empty() && block.back() != '\n')
             {
                 out << '\n';
             }
             out << '\n';
+        }
+        if ( !hasRetainedHolocron )
+        {
+            const std::string holocronText = formatHolocronSectionsForJkl(level);
+            if ( !holocronText.empty() )
+            {
+                out << holocronText;
+            }
         }
     }
 

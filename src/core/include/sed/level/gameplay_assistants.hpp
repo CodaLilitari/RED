@@ -141,6 +141,14 @@ struct ObjectivesAssistantRequest
     bool endWhenDone{ true };
 };
 
+/** One dialogue cue shown during a cutscene via `jkPrintUNIString`. */
+struct CutsceneDialogueCue
+{
+    std::int32_t uniStringKey{};
+    double duration{ 2.5 };
+    bool skippable{ true };
+};
+
 /** red_cutscene.cog: the view follows a camera Thing along its existing path frames, holds, and returns. */
 struct CutsceneAssistantRequest
 {
@@ -150,7 +158,12 @@ struct CutsceneAssistantRequest
     double speed{ 2.0 };
     double hold{ 2.0 };
     bool once{ true };
+    /** Optional ordered dialogue cues (`jkPrintUNIString`) with timed advance and skip-safe restore. */
+    std::vector<CutsceneDialogueCue> dialogueCues{};
 };
+
+/** Generates a retail-valid cutscene COG incorporating `request.dialogueCues` with guaranteed skip-safe camera/player restore. */
+[[nodiscard]] std::string buildCutsceneDialogueScriptText(const CutsceneAssistantRequest& request);
 
 /**
  * kcswoop.cog: an enemy that wakes on sight, on the player entering

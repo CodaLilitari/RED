@@ -5,12 +5,25 @@
 #include "ui/layers/layer_color_utils.hpp"
 #include "ui/lighting/light_bake_utils.hpp"
 
+#include "sed/assets/gob.hpp"
+#include "sed/assets/runtime_cog_trace.hpp"
+#include "sed/level/level_health_metrics.hpp"
 #include "sed/level/seam_conform.hpp"
 #include "sed/level/statistics.hpp"
+#include "ui/assistants/cog_trace_review.hpp"
+#include "ui/audio/app_sound_player.hpp"
 
 #include <QApplication>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
+#include <QPushButton>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
 
+#include <fstream>
 #include <iterator>
 #include <cstring>
 #include <map>
@@ -765,6 +778,191 @@ void MainWindow::setupMapMenu(QMenu *mapMenu, QMenu *editMenu) {
     dialog.exec();
   });
   mapMenu->addAction(statisticsAction);
+
+  auto *healthMetricsAction = new QAction("Level &Health Metrics...", this);
+  healthMetricsAction->setObjectName("map.level_health_metrics");
+  healthMetricsAction->setToolTip(
+      "Show structural level-design health metrics (graph loops, shadow coverage, lighting contrast, verticality, MP spawn/weapon spacing).");
+  connect(healthMetricsAction, &QAction::triggered, this, [this]() {
+    const level::LevelHealthMetrics m = level::levelComputeHealthMetrics(document_.level());
+    const QString text = QStringLiteral(
+        "Sectors: %1  |  Surfaces: %2\n"
+        "Floor area: %3 JKU^2  |  Visible surfaces / 100 JKU^2: %4\n"
+        "Distinct materials: %5 (top material share: %6%)\n"
+        "Distinct prop templates: %7  |  Distinct floor heights: %8\n"
+        "Shadow surface share: %9%  |  Median corner light: %10  |  P90-P10 contrast: %11\n"
+        "Within-surface falloff: %12  |  Ambient sound sector share: %13%\n"
+        "Sector loops: %14 (%15 / 100 sectors)  |  Dead-end sectors: %16\n"
+        "COGs: %17  |  Player starts: %18 (area/start: %19, median spacing: %20 JKU)\n"
+        "Weapons: %21 (%22 kinds, %23 / 100 JKU^2, median start->weapon: %24 JKU)")
+        .arg(m.sectors).arg(m.surfaces)
+        .arg(m.floorAreaJku2, 0, 'f', 2).arg(m.visibleSurfacesPer100Jku2, 0, 'f', 2)
+        .arg(m.distinctMaterials).arg(m.topMaterialShare * 100.0, 0, 'f', 1)
+        .arg(m.distinctPropModels).arg(m.distinctFloorHeights)
+        .arg(m.shadowSurfaceShare * 100.0, 0, 'f', 1).arg(m.medianCornerLight, 0, 'f', 3)
+        .arg(m.lightContrastP90MinusP10, 0, 'f', 3)
+        .arg(m.meanWithinSurfaceLightFalloff, 0, 'f', 3).arg(m.ambientSoundSectorShare * 100.0, 0, 'f', 1)
+        .arg(m.sectorLoopCount).arg(m.sectorLoopsPer100Sectors, 0, 'f', 1).arg(m.deadEndSectors)
+        .arg(m.cogInstances).arg(m.playerStarts).arg(m.floorAreaPerStart, 0, 'f', 2)
+        .arg(m.medianStartSpacing, 0, 'f', 2)
+        .arg(m.weaponPickups).arg(m.distinctWeaponKinds).arg(m.weaponsPer100Jku2, 0, 'f', 2)
+        .arg(m.medianStartToWeaponDistance, 0, 'f', 2);
+    QMessageBox::information(this, QStringLiteral("Level Health Metrics"), text);
+  });
+  mapMenu->addAction(healthMetricsAction);
+
+  auto *importCogTraceAction = new QAction("Import Runtime COG &Trace...", this);
+  importCogTraceAction->setObjectName("map.import_runtime_cog_trace");
+  importCogTraceAction->setToolTip(
+      "Load a captured OpenJKDF2/OpenMotS cogtrace log into RED's interactive COG Trace Review dialog.");
+  connect(importCogTraceAction, &QAction::triggered, this, [this]() {
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Import Runtime COG Trace"), {},
+        QStringLiteral("COG Traces (*.txt *.log);;All Files (*)"));
+    if ( path.isEmpty() ) return;
+    std::ifstream in(path.toStdString(), std::ios::binary);
+    if ( !in )
+    {
+      QMessageBox::warning(this, QStringLiteral("Import Runtime COG Trace"),
+          QStringLiteral("Could not open trace file."));
+      return;
+    }
+    const std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const assets::RuntimeCogTraceDocument doc = assets::parseRuntimeCogTrace(content);
+    if ( !doc.ok )
+    {
+      QMessageBox::warning(this, QStringLiteral("Import Runtime COG Trace"),
+          QString::fromStdString(doc.error));
+      return;
+    }
+    QDialog *review = ui::assistants::createCogTraceReview(
+        this, doc.breakpoints, content, {}, {});
+    if ( review )
+    {
+      review->setAttribute(Qt::WA_DeleteOnClose);
+      review->show();
+    }
+  });
+  mapMenu->addAction(importCogTraceAction);
+
+  auto *browseGobsAction = new QAction("Browse Mounted &GOBs...", this);
+  browseGobsAction->setObjectName("map.browse_mounted_gobs");
+  browseGobsAction->setToolTip(
+      "Browse entries inside mounted GOB/GOO archives with search filtering and inline WAV audio preview.");
+  connect(browseGobsAction, &QAction::triggered, this, [this]() {
+    QDialog dialog(this);
+    dialog.setObjectName("map.browse_mounted_gobs.dialog");
+    dialog.setWindowTitle(QStringLiteral("Mounted GOB / GOO Browser"));
+    dialog.resize(620, 440);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *filterEdit = new QLineEdit(&dialog);
+    filterEdit->setPlaceholderText(QStringLiteral("Filter entries (e.g. .wav, .mat, .3do, .cog)..."));
+    layout->addWidget(filterEdit);
+    auto *list = new QListWidget(&dialog);
+    layout->addWidget(list);
+    auto *btnRow = new QHBoxLayout();
+    auto *playBtn = new QPushButton(QStringLiteral("Play WAV"), &dialog);
+    auto *stopBtn = new QPushButton(QStringLiteral("Stop Audio"), &dialog);
+    auto *closeBtn = new QPushButton(QStringLiteral("Close"), &dialog);
+    btnRow->addWidget(playBtn);
+    btnRow->addWidget(stopBtn);
+    btnRow->addStretch();
+    btnRow->addWidget(closeBtn);
+    layout->addLayout(btnRow);
+
+    struct RowRef { std::size_t gobIndex; std::string entryName; };
+    std::vector<RowRef> rows{};
+    const auto &gobs = resources_.gobs();
+    for ( std::size_t gi = 0; gi < gobs.size(); ++gi )
+    {
+      const QString gobName = QString::fromStdString(gobs[gi].path().filename().string());
+      for ( const assets::GobEntry &e : gobs[gi].entries() )
+      {
+        const std::size_t idx = rows.size();
+        rows.push_back(RowRef{ gi, e.name });
+        auto *item = new QListWidgetItem(
+            QStringLiteral("[%1] %2 (%3 B)").arg(gobName, QString::fromStdString(e.name)).arg(e.size), list);
+        item->setData(Qt::UserRole, static_cast<qulonglong>(idx));
+      }
+    }
+    connect(filterEdit, &QLineEdit::textChanged, &dialog, [list](const QString &needle) {
+      for ( int i = 0; i < list->count(); ++i )
+      {
+        QListWidgetItem *it = list->item(i);
+        it->setHidden(!needle.isEmpty() && !it->text().contains(needle, Qt::CaseInsensitive));
+      }
+    });
+    connect(playBtn, &QPushButton::clicked, &dialog, [this, list, &rows, &gobs]() {
+      QListWidgetItem *cur = list->currentItem();
+      if ( !cur ) return;
+      const std::size_t idx = static_cast<std::size_t>(cur->data(Qt::UserRole).toULongLong());
+      if ( idx >= rows.size() ) return;
+      const RowRef &r = rows[idx];
+      if ( r.gobIndex >= gobs.size() ) return;
+      try
+      {
+        std::vector<std::byte> bytes = gobs[r.gobIndex].read(r.entryName);
+        (void)ui::audio::AppSoundPlayer::instance().playBytes(
+            ui::audio::SoundPlaybackOwner::resourcePicker, r.entryName, std::move(bytes), false, 0.8);
+      }
+      catch ( ... ) {}
+    });
+    connect(stopBtn, &QPushButton::clicked, &dialog, []() {
+      ui::audio::AppSoundPlayer::instance().stop(ui::audio::SoundPlaybackOwner::resourcePicker);
+    });
+    connect(closeBtn, &QPushButton::clicked, &dialog, &QDialog::accept);
+    dialog.exec();
+    ui::audio::AppSoundPlayer::instance().stop(ui::audio::SoundPlaybackOwner::resourcePicker);
+  });
+  mapMenu->addAction(browseGobsAction);
+
+  auto *templateTreeAction = new QAction("Template &Inheritance Tree...", this);
+  templateTreeAction->setObjectName("map.template_inheritance_tree");
+  templateTreeAction->setToolTip(
+      "Inspect parent-child template inheritance across all loaded game and level Thing templates.");
+  connect(templateTreeAction, &QAction::triggered, this, [this]() {
+    QDialog dialog(this);
+    dialog.setObjectName("map.template_inheritance_tree.dialog");
+    dialog.setWindowTitle(QStringLiteral("Template Inheritance Tree"));
+    dialog.resize(560, 460);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *tree = new QTreeWidget(&dialog);
+    tree->setHeaderLabels({ QStringLiteral("Template"), QStringLiteral("Parent") });
+    layout->addWidget(tree);
+
+    std::map<std::string, QTreeWidgetItem*> itemsByLower{};
+    std::vector<const ThingTemplate*> allTpls{};
+    for ( std::size_t i = 0; i < templates_.size(); ++i )
+    {
+      if ( const ThingTemplate *t = templates_.get(i) ) allTpls.push_back(t);
+    }
+    for ( const ThingTemplate *t : allTpls )
+    {
+      auto *item = new QTreeWidgetItem({ QString::fromStdString(t->name), QString::fromStdString(t->parent) });
+      itemsByLower.emplace(sed::text::lowerAscii(t->name), item);
+    }
+    for ( const ThingTemplate *t : allTpls )
+    {
+      QTreeWidgetItem *item = itemsByLower[sed::text::lowerAscii(t->name)];
+      const std::string lowerParent = sed::text::lowerAscii(t->parent);
+      const auto pit = (!lowerParent.empty() && lowerParent != "none")
+          ? itemsByLower.find(lowerParent) : itemsByLower.end();
+      if ( pit != itemsByLower.end() && pit->second != item )
+      {
+        pit->second->addChild(item);
+      }
+      else
+      {
+        tree->addTopLevelItem(item);
+      }
+    }
+    tree->sortItems(0, Qt::AscendingOrder);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.exec();
+  });
+  mapMenu->addAction(templateTreeAction);
 
   // Sealed-seam T-junctions: the core pass behind the agent's conformSeams,
   // as one undoable edit. Exact corners are inserted without asking; corners

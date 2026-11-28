@@ -83,6 +83,7 @@
 #include "sed/level/project_defaults.hpp"
 #include "sed/level/prefab.hpp"
 #include "sed/level/statistics.hpp"
+#include "sed/level/level_health_metrics.hpp"
 #include "sed/assets/dxf.hpp"
 #include "sed/level/dxf_import.hpp"
 #include "sed/assets/key.hpp"
@@ -7016,6 +7017,41 @@ Json cmdStatistics(const std::vector<std::string>& args)
     return out;
 }
 
+Json cmdLevelMetrics(const std::vector<std::string>& args)
+{
+    if ( args.empty() ) fail(kExitUsage, "level-metrics requires <level>");
+    const auto doc = openDocument(args[0]);
+    const auto m = sed::level::levelComputeHealthMetrics(doc.level);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("level-metrics"));
+    out.set("sectors", Json::makeNumber(static_cast<double>(m.sectors)));
+    out.set("surfaces", Json::makeNumber(static_cast<double>(m.surfaces)));
+    out.set("floorAreaJku2", Json::makeNumber(m.floorAreaJku2));
+    out.set("visibleSurfacesPer100Jku2", Json::makeNumber(m.visibleSurfacesPer100Jku2));
+    out.set("distinctMaterials", Json::makeNumber(static_cast<double>(m.distinctMaterials)));
+    out.set("topMaterialShare", Json::makeNumber(m.topMaterialShare));
+    out.set("distinctPropModels", Json::makeNumber(static_cast<double>(m.distinctPropModels)));
+    out.set("distinctFloorHeights", Json::makeNumber(static_cast<double>(m.distinctFloorHeights)));
+    out.set("shadowSurfaceShare", Json::makeNumber(m.shadowSurfaceShare));
+    out.set("medianCornerLight", Json::makeNumber(m.medianCornerLight));
+    out.set("lightContrastP90MinusP10", Json::makeNumber(m.lightContrastP90MinusP10));
+    out.set("meanWithinSurfaceLightFalloff", Json::makeNumber(m.meanWithinSurfaceLightFalloff));
+    out.set("sectorLoopCount", Json::makeNumber(static_cast<double>(m.sectorLoopCount)));
+    out.set("sectorLoopsPer100Sectors", Json::makeNumber(m.sectorLoopsPer100Sectors));
+    out.set("deadEndSectors", Json::makeNumber(static_cast<double>(m.deadEndSectors)));
+    out.set("cogInstances", Json::makeNumber(static_cast<double>(m.cogInstances)));
+    out.set("ambientSoundSectorShare", Json::makeNumber(m.ambientSoundSectorShare));
+    out.set("playerStarts", Json::makeNumber(static_cast<double>(m.playerStarts)));
+    out.set("floorAreaPerStart", Json::makeNumber(m.floorAreaPerStart));
+    out.set("medianStartSpacing", Json::makeNumber(m.medianStartSpacing));
+    out.set("weaponPickups", Json::makeNumber(static_cast<double>(m.weaponPickups)));
+    out.set("distinctWeaponKinds", Json::makeNumber(static_cast<double>(m.distinctWeaponKinds)));
+    out.set("weaponsPer100Jku2", Json::makeNumber(m.weaponsPer100Jku2));
+    out.set("medianStartToWeaponDistance", Json::makeNumber(m.medianStartToWeaponDistance));
+    return out;
+}
+
 Json cmdTerrain3do(const std::vector<std::string>& args)
 {
     if (args.size() < 2)
@@ -10089,6 +10125,7 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "export-dxf") return cmdExportDxf(args);
     if (command == "terrain-3do") return cmdTerrain3do(args);
     if (command == "statistics") return cmdStatistics(args);
+    if (command == "level-metrics") return cmdLevelMetrics(args);
     if (command == "dxf-inspect") return cmdDxfInspect(args);
     if (command == "dxf-import") return cmdDxfImport(args);
     if (command == "cog-check") return cmdCogCheck(args);

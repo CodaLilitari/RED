@@ -63,6 +63,7 @@ add_library(sed_core
   src/level/workspace_sets.cpp
   src/level/terrain_water_tools.cpp
   src/level/geometry_accelerators.cpp
+  src/level/level_health_metrics.cpp
   src/level/statistics.cpp
   src/level/semantic_preview.cpp
   src/level/fan_degeneracies.cpp
@@ -110,6 +111,8 @@ add_library(sed_core
   src/assets/cog_preflight.cpp
   src/assets/cog_compiler.cpp
   src/assets/cog_runtime.cpp
+  src/assets/runtime_cog_trace.cpp
+  src/assets/holocron_interop.cpp
   src/assets/model_hierarchy.cpp
   src/assets/cog_template_library.cpp
   src/assets/gob.cpp
@@ -191,6 +194,7 @@ add_executable(sed_core_tests
   tests/level/prefab_csg_workspace_tests.cpp
   tests/level/terrain_geometry_accelerators_tests.cpp
   tests/assets/lints_mat_topology_tests.cpp
+  tests/level/interop_metrics_cutscene_tests.cpp
   tests/level/light_limits_tests.cpp
   tests/level/level_picking_tests.cpp
   tests/level/level_adjoin_tests.cpp

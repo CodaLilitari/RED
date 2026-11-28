@@ -2977,7 +2977,16 @@ void GlView::paintGL()
     const float dpr = devicePixelRatioF();
     const int pixelW = std::max(1, static_cast<int>(std::lround(static_cast<double>(width()) * dpr)));
     const int pixelH = std::max(1, static_cast<int>(std::lround(static_cast<double>(height()) * dpr)));
-    f->glViewport(0, 0, pixelW, pixelH);
+    if ( viewportQuadLayout_ && pixelW >= 64 && pixelH >= 64 )
+    {
+        const int halfPW = pixelW / 2;
+        const int halfPH = pixelH / 2;
+        f->glViewport(0, pixelH - halfPH, halfPW, halfPH);
+    }
+    else
+    {
+        f->glViewport(0, 0, pixelW, pixelH);
+    }
 
     // Reset key GL state each frame: Qt and our picking/overlay passes can leave masks off,
     // which makes clears and depth behavior nondeterministic.
@@ -9931,6 +9940,110 @@ void GlView::paintGL()
         if ( activeCogMapMarker_ >= 0 && static_cast<std::size_t>(activeCogMapMarker_) < cogMapMarkers_.size() )
         {
             drawMarker(cogMapMarkers_[activeCogMapMarker_], true);
+        }
+    }
+    if ( viewportQuadLayout_ && level_ && width() >= 64 && height() >= 64 )
+    {
+        // Quad multi-viewport overlay: Top-Left = active perspective/main view (already drawn),
+        // Top-Right = TOP (XY), Bottom-Left = FRONT (XZ), Bottom-Right = SIDE (YZ) wireframe projections.
+        const int halfW = width() / 2;
+        const int halfH = height() / 2;
+        const QRect paneRects[3] = {
+            QRect(halfW, 0, width() - halfW, halfH),           // TOP
+            QRect(0, halfH, halfW, height() - halfH),          // FRONT
+            QRect(halfW, halfH, width() - halfW, height() - halfH), // SIDE
+        };
+        const char* paneLabels[4] = { "PERSP", "TOP (XY)", "FRONT (XZ)", "SIDE (YZ)" };
+
+        // Compute world bounding center and extent for orthographic sub-panes
+        QVector3D bMin(1e9f, 1e9f, 1e9f);
+        QVector3D bMax(-1e9f, -1e9f, -1e9f);
+        bool hasVerts = false;
+        for ( const Sector& sec : level_->sectors )
+        {
+            if ( !sectorVisibleInEditor(sec) ) continue;
+            for ( const Vertex& v : sec.vertices )
+            {
+                bMin.setX(std::min(bMin.x(), static_cast<float>(v.x)));
+                bMin.setY(std::min(bMin.y(), static_cast<float>(v.y)));
+                bMin.setZ(std::min(bMin.z(), static_cast<float>(v.z)));
+                bMax.setX(std::max(bMax.x(), static_cast<float>(v.x)));
+                bMax.setY(std::max(bMax.y(), static_cast<float>(v.y)));
+                bMax.setZ(std::max(bMax.z(), static_cast<float>(v.z)));
+                hasVerts = true;
+            }
+        }
+        const QVector3D center = hasVerts ? (bMin + bMax) * 0.5f : QVector3D(0.0f, 0.0f, 0.0f);
+        const float span = hasVerts
+            ? std::max({ bMax.x() - bMin.x(), bMax.y() - bMin.y(), bMax.z() - bMin.z(), 4.0f }) * 0.65f
+            : 10.0f;
+
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, false);
+        for ( int p = 0; p < 3; ++p )
+        {
+            const QRect& r = paneRects[p];
+            painter.save();
+            painter.setClipRect(r);
+            painter.fillRect(r, backgroundClearColor_.darker(115));
+            const float sx = static_cast<float>(r.width()) / (2.0f * span);
+            const float sy = static_cast<float>(r.height()) / (2.0f * span);
+            const float scale = std::min(sx, sy);
+            const float cx = static_cast<float>(r.x()) + static_cast<float>(r.width()) * 0.5f;
+            const float cy = static_cast<float>(r.y()) + static_cast<float>(r.height()) * 0.5f;
+            auto projectOrtho = [&](const Vertex& v) -> QPointF
+            {
+                const float dx = static_cast<float>(v.x) - center.x();
+                const float dy = static_cast<float>(v.y) - center.y();
+                const float dz = static_cast<float>(v.z) - center.z();
+                if ( p == 0 ) return QPointF(cx + dx * scale, cy - dy * scale); // TOP (XY)
+                if ( p == 1 ) return QPointF(cx + dx * scale, cy - dz * scale); // FRONT (XZ)
+                return QPointF(cx + dy * scale, cy - dz * scale);               // SIDE (YZ)
+            };
+            painter.setPen(QPen(QColor(175, 200, 220, 200), 1.0));
+            for ( const Sector& sec : level_->sectors )
+            {
+                if ( !sectorVisibleInEditor(sec) ) continue;
+                for ( const Surface& surf : sec.surfaces )
+                {
+                    const std::size_t n = surf.vertices.size();
+                    if ( n < 2 ) continue;
+                    for ( std::size_t k = 0; k < n; ++k )
+                    {
+                        const std::int32_t i0 = surf.vertices[k];
+                        const std::int32_t i1 = surf.vertices[(k + 1) % n];
+                        if ( i0 < 0 || i1 < 0
+                            || static_cast<std::size_t>(i0) >= sec.vertices.size()
+                            || static_cast<std::size_t>(i1) >= sec.vertices.size() )
+                        {
+                            continue;
+                        }
+                        painter.drawLine(
+                            projectOrtho(sec.vertices[static_cast<std::size_t>(i0)]),
+                            projectOrtho(sec.vertices[static_cast<std::size_t>(i1)]));
+                    }
+                }
+            }
+            painter.restore();
+        }
+
+        // Crosshair dividers and pane badges
+        painter.setPen(QPen(QColor(90, 120, 150, 230), 2.0));
+        painter.drawLine(halfW, 0, halfW, height());
+        painter.drawLine(0, halfH, width(), halfH);
+        const QPoint labelPts[4] = {
+            QPoint(8, 18),
+            QPoint(halfW + 8, 18),
+            QPoint(8, halfH + 18),
+            QPoint(halfW + 8, halfH + 18),
+        };
+        painter.setPen(QColor(235, 245, 255));
+        for ( int i = 0; i < 4; ++i )
+        {
+            const QString lbl = QString::fromLatin1(paneLabels[i]);
+            const QRect bg = painter.fontMetrics().boundingRect(lbl).translated(labelPts[i]).adjusted(-4, -2, 4, 2);
+            painter.fillRect(bg, QColor(18, 24, 32, 210));
+            painter.drawText(labelPts[i], lbl);
         }
     }
     drawToastOverlay();
