@@ -2951,7 +2951,7 @@ void GlView::markViewChanged(const bool preserveGridOverrides) noexcept
         return;
     }
 
-    if (!gridResetOnCameraRotate_)
+    if (!gridResetOnCameraRotate_ || persistAngledGrid_)
     {
         gridOverrideCamBasisValid_ = false;
         return;
@@ -5175,7 +5175,7 @@ void GlView::setGridResetOnCameraRotate(const bool enabled)
     }
 
     gridResetOnCameraRotate_ = enabled;
-    if (!gridResetOnCameraRotate_)
+    if (!gridResetOnCameraRotate_ || persistAngledGrid_)
     {
         gridOverrideCamBasisValid_ = false;
         return;

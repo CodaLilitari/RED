@@ -13,7 +13,9 @@
 #include "ui/assistants/gameplay_assistant_dialog.hpp"
 #include "ui/episode/episode_editor.hpp"
 #include "ui/episode/gameplay_publication.hpp"
+#include "sed/level/geometry_accelerators.hpp"
 #include "sed/level/lighting_layers.hpp"
+#include "sed/level/terrain_water_tools.hpp"
 #include "sed/level/prefab.hpp"
 #include "sed/level/recipe_requests.hpp"
 #include "sed/level/recipes.hpp"
@@ -1346,6 +1348,238 @@ void MainWindow::setupEditEntityMenus(QMenu* editMenu)
     lightMenu->addAction(lightDeleteMenuAction_);
 
     thingMenu->addAction(thingDeleteMenuAction_);
+
+    QAction* const scatterThingsAction = new QAction("&Scatter Things on Selected Surfaces...", this);
+    scatterThingsAction->setObjectName("thing.scatter_brush");
+    scatterThingsAction->setToolTip(
+        "Deterministically scatter Things across selected surfaces with slope, spacing, and wall-clearance constraints.");
+    connect(scatterThingsAction, &QAction::triggered, this, [this]()
+        {
+            if ( !documentEditingAllowed() ) return;
+            const editor::Selection& sel = document_.selection();
+            if ( sel.surfaces.empty() )
+            {
+                QMessageBox::information(this, "Scatter Things", "Select one or more target surfaces first.");
+                return;
+            }
+            QDialog dialog(this);
+            dialog.setWindowTitle("Scatter Things");
+            auto* form = new QFormLayout(&dialog);
+            auto* tplEdit = new QLineEdit("crate01", &dialog);
+            auto* countSpin = new QSpinBox(&dialog);
+            countSpin->setRange(1, 512);
+            countSpin->setValue(8);
+            auto* seedSpin = new QSpinBox(&dialog);
+            seedSpin->setRange(1, 999999);
+            seedSpin->setValue(1);
+            auto* spacingSpin = new QDoubleSpinBox(&dialog);
+            spacingSpin->setRange(0.0, 100.0);
+            spacingSpin->setValue(1.0);
+            auto* slopeSpin = new QDoubleSpinBox(&dialog);
+            slopeSpin->setRange(0.0, 180.0);
+            slopeSpin->setValue(35.0);
+            form->addRow("Templates (comma-separated):", tplEdit);
+            form->addRow("Count:", countSpin);
+            form->addRow("Seed:", seedSpin);
+            form->addRow("Min spacing (JKU):", spacingSpin);
+            form->addRow("Max slope (deg):", slopeSpin);
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+            connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+            connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            form->addRow(buttons);
+            if ( dialog.exec() != QDialog::Accepted ) return;
+
+            level::ThingScatterOptions opts{};
+            opts.targetSurfaces.assign(sel.surfaces.begin(), sel.surfaces.end());
+            for ( const QString& part : tplEdit->text().split(',', Qt::SkipEmptyParts) )
+            {
+                const std::string t = part.trimmed().toStdString();
+                if ( !t.empty() ) opts.templates.push_back(t);
+            }
+            opts.count = static_cast<std::size_t>(countSpin->value());
+            opts.seed = static_cast<std::uint64_t>(seedSpin->value());
+            opts.minSpacing = spacingSpin->value();
+            opts.maxSlopeDegrees = slopeSpin->value();
+
+            level::ThingScatterResult res{};
+            const bool applied = document_.applyUndoable("Things: Scatter brush",
+                editor::DocumentDirty::LevelGeometry,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    res = level::levelScatterThings(state.level, opts);
+                    return res.ok && !res.placedThings.empty();
+                });
+            if ( applied && glView_ )
+            {
+                glView_->notifyLevelGeometryChanged();
+                rebuildProperties();
+                glView_->showToast(
+                    QStringLiteral("Scattered %1 Thing(s)").arg(res.placedThings.size()),
+                    2400, GlView::ToastPlacement::BottomCenter);
+            }
+            else if ( !res.error.empty() )
+            {
+                QMessageBox::information(this, "Scatter Things", QString::fromStdString(res.error));
+            }
+        });
+    thingMenu->addAction(scatterThingsAction);
+
+    QAction* const flowingWaterAction = new QAction("Build Flowing &Water Channel...", this);
+    flowingWaterAction->setObjectName("sector.flowing_water_channel");
+    flowingWaterAction->setToolTip(
+        "Configure selected sectors as a flowing water channel with thrust, scroll, and retail-valid COG.");
+    connect(flowingWaterAction, &QAction::triggered, this, [this]()
+        {
+            if ( !documentEditingAllowed() ) return;
+            const editor::Selection& sel = document_.selection();
+            if ( sel.sectors.empty() )
+            {
+                QMessageBox::information(this, "Flowing Water Channel", "Select one or more sectors first.");
+                return;
+            }
+            level::FlowingWaterOptions opts{};
+            opts.sectorChain.assign(sel.sectors.begin(), sel.sectors.end());
+            std::sort(opts.sectorChain.begin(), opts.sectorChain.end());
+            level::FlowingWaterResult res{};
+            const bool applied = document_.applyUndoable("Sectors: Build flowing water channel",
+                editor::DocumentDirty::LevelGeometry,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    res = level::levelBuildFlowingWaterChannel(state.level, opts);
+                    return res.ok;
+                });
+            if ( applied && glView_ )
+            {
+                glView_->notifyLevelGeometryChanged();
+                rebuildProperties();
+                glView_->showToast(
+                    QStringLiteral("Built flowing water channel (%1 sectors)").arg(res.sectorsConfigured),
+                    2400, GlView::ToastPlacement::BottomCenter);
+            }
+            else if ( !res.error.empty() )
+            {
+                QMessageBox::information(this, "Flowing Water Channel", QString::fromStdString(res.error));
+            }
+        });
+    sectorMenu->addAction(flowingWaterAction);
+
+    QAction* const cleave3PtsAction = new QAction("Cleave Sector by &3 Selected Vertices", this);
+    cleave3PtsAction->setObjectName("sector.cleave_three_vertices");
+    cleave3PtsAction->setToolTip(
+        "Cleave the active sector along the exact plane defined by three selected noncollinear vertices.");
+    connect(cleave3PtsAction, &QAction::triggered, this, [this]()
+        {
+            if ( !documentEditingAllowed() ) return;
+            const editor::Selection& sel = document_.selection();
+            if ( sel.surfaceVertices.size() != 3 )
+            {
+                QMessageBox::information(this, "Cleave by 3 Vertices", "Select exactly three noncollinear vertices first.");
+                return;
+            }
+            const Level& curLevel = document_.level();
+            std::vector<VertexRef> pts{};
+            for ( const editor::SurfaceVertexRef& sv : sel.surfaceVertices )
+            {
+                if ( sv.surface.sector < 0 || static_cast<std::size_t>(sv.surface.sector) >= curLevel.sectors.size() )
+                {
+                    return;
+                }
+                const Sector& sec = curLevel.sectors[static_cast<std::size_t>(sv.surface.sector)];
+                if ( sv.surface.surface < 0 || static_cast<std::size_t>(sv.surface.surface) >= sec.surfaces.size() )
+                {
+                    return;
+                }
+                const Surface& surf = sec.surfaces[static_cast<std::size_t>(sv.surface.surface)];
+                if ( sv.localVertex < 0 || static_cast<std::size_t>(sv.localVertex) >= surf.vertices.size() )
+                {
+                    return;
+                }
+                pts.push_back(VertexRef{ sv.surface.sector, surf.vertices[static_cast<std::size_t>(sv.localVertex)] });
+            }
+            if ( pts.size() != 3 )
+            {
+                return;
+            }
+            const std::int32_t targetSec = sel.sectors.empty() ? pts[0].sector : *sel.sectors.begin();
+            const bool applied = document_.applyUndoable("Sector: Cleave by 3 vertices",
+                editor::DocumentDirty::LevelGeometry,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    return level::levelCleaveSectorByThreeVertices(state.level, targetSec, pts[0], pts[1], pts[2]);
+                });
+            if ( applied && glView_ )
+            {
+                glView_->notifyLevelGeometryChanged();
+                rebuildProperties();
+                glView_->showToast(QStringLiteral("Cleaved sector by 3 vertices"), 2200, GlView::ToastPlacement::BottomCenter);
+            }
+            else
+            {
+                QMessageBox::information(this, "Cleave by 3 Vertices", "Could not cleave sector (points may be collinear or plane does not split the sector).");
+            }
+        });
+    sectorMenu->addAction(cleave3PtsAction);
+
+    QAction* const dirExtrudeAction = new QAction("&Directional / Slanted Extrude...", this);
+    dirExtrudeAction->setObjectName("surface.extrude_directional");
+    dirExtrudeAction->setToolTip(
+        "Extrude the selected surface along an arbitrary 3D offset vector with optional cap scaling.");
+    connect(dirExtrudeAction, &QAction::triggered, this, [this]()
+        {
+            if ( !documentEditingAllowed() ) return;
+            const editor::Selection& sel = document_.selection();
+            if ( sel.surfaces.size() != 1 )
+            {
+                QMessageBox::information(this, "Directional Extrude", "Select exactly one unadjoined surface first.");
+                return;
+            }
+            QDialog dialog(this);
+            dialog.setWindowTitle("Directional / Slanted Extrude");
+            auto* form = new QFormLayout(&dialog);
+            auto* dxSpin = new QDoubleSpinBox(&dialog);
+            dxSpin->setRange(-1000.0, 1000.0);
+            dxSpin->setValue(2.0);
+            auto* dySpin = new QDoubleSpinBox(&dialog);
+            dySpin->setRange(-1000.0, 1000.0);
+            dySpin->setValue(0.0);
+            auto* dzSpin = new QDoubleSpinBox(&dialog);
+            dzSpin->setRange(-1000.0, 1000.0);
+            dzSpin->setValue(0.0);
+            auto* scaleSpin = new QDoubleSpinBox(&dialog);
+            scaleSpin->setRange(0.1, 10.0);
+            scaleSpin->setValue(1.0);
+            form->addRow("Offset X:", dxSpin);
+            form->addRow("Offset Y:", dySpin);
+            form->addRow("Offset Z:", dzSpin);
+            form->addRow("Cap scale:", scaleSpin);
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+            connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+            connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            form->addRow(buttons);
+            if ( dialog.exec() != QDialog::Accepted ) return;
+
+            const SurfaceRef ref = *sel.surfaces.begin();
+            const TVector offset{ dxSpin->value(), dySpin->value(), dzSpin->value() };
+            const double scale = scaleSpin->value();
+            const bool applied = document_.applyUndoable("Surface: Directional extrude",
+                editor::DocumentDirty::LevelGeometry,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    return level::levelExtrudeSurfaceDirectional(state.level, ref, offset, scale).has_value();
+                });
+            if ( applied && glView_ )
+            {
+                glView_->notifyLevelGeometryChanged();
+                rebuildProperties();
+                glView_->showToast(QStringLiteral("Extruded surface along offset vector"), 2200, GlView::ToastPlacement::BottomCenter);
+            }
+            else
+            {
+                QMessageBox::information(this, "Directional Extrude",
+                    "Directional extrude refused (ensure the offset points outward from the room and keeps the sector convex).");
+            }
+        });
+    surfaceMenu->addAction(dirExtrudeAction);
 
     addCogAction_ = new QAction("Add &COG...", this);
     addCogAction_->setObjectName("edit.add_cog");

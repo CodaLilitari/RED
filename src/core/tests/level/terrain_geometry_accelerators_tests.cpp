@@ -1,0 +1,238 @@
+#include "test_common.hpp"
+
+#include "sed/assets/cog_compiler.hpp"
+#include "sed/level/build.hpp"
+#include "sed/level/cleave.hpp"
+#include "sed/level/geometry.hpp"
+#include "sed/level/geometry_accelerators.hpp"
+#include "sed/level/terrain_water_tools.hpp"
+
+#include <cmath>
+#include <vector>
+
+namespace sed::tests
+{
+namespace
+{
+
+using namespace sed::level;
+
+} // namespace
+
+void runTerrainGeometryAcceleratorsTests()
+{
+    // 1. Optimized heightmap terrain merges 6x6 flat/stepped cells into minimal convex sectors with adjoins
+    {
+        Level level{};
+        TerrainParameters p{};
+        p.columns = 6;
+        p.rows = 6;
+        p.cellSize = 2.0;
+        p.headroom = 6.0;
+        p.heights.assign(36, 0.0);
+        // Left 3x6 = height 0.0, right 3x6 = height 1.0 -> merges from 36 cells down to 2 convex sectors!
+        for ( int r = 0; r < 6; ++r )
+        {
+            for ( int c = 3; c < 6; ++c )
+            {
+                p.heights[static_cast<std::size_t>(r * 6 + c)] = 1.0;
+            }
+        }
+        const OptimizedTerrainResult res = levelBuildOptimizedHeightmapTerrain(level, p, 1e-4);
+        check(res.ok, "terrain-accel: optimized heightmap terrain build succeeded");
+        check(res.rawCellCount == 36 && res.mergedSectorCount == 2,
+            "terrain-accel: 36 cells merged into 2 convex plateau sectors");
+        check(res.adjoinPairs >= 1, "terrain-accel: merged terrain sectors adjoined across step");
+        for ( const std::int32_t secIdx : res.createdSectors )
+        {
+            check(sectorIsConvex(level.sectors[static_cast<std::size_t>(secIdx)]),
+                "terrain-accel: optimized terrain sector is convex");
+        }
+    }
+
+    // 2. Per-sector 3DO terrain tiles share seamless boundary heights + deterministic sculpt strokes
+    {
+        TerrainParameters p{};
+        p.columns = 4;
+        p.rows = 4;
+        p.cellSize = 2.0;
+        p.headroom = 6.0;
+        p.heights.assign(16, 0.0);
+
+        const std::size_t raised = terrainSculptHeights(p, 4.0, 4.0, 3.0, 2.0, TerrainSculptOp::Raise);
+        check(raised > 0, "terrain-accel: radial raise stroke modified terrain cells");
+        const double peakBeforeSmooth = *std::max_element(p.heights.begin(), p.heights.end());
+        check(peakBeforeSmooth > 0.5, "terrain-accel: raise stroke elevated center cells");
+
+        (void)terrainSculptHeights(p, 4.0, 4.0, 3.0, 0.5, TerrainSculptOp::Smooth);
+        const double peakAfterSmooth = *std::max_element(p.heights.begin(), p.heights.end());
+        check(peakAfterSmooth <= peakBeforeSmooth + 1e-9, "terrain-accel: smooth stroke reduced sharp peak");
+
+        const auto tiles = levelBuildPerSectorTerrainModels(p, "ground.mat", 2);
+        check(tiles.has_value() && tiles->size() == 4,
+            "terrain-accel: 4x4 grid with 2x2 tiles yielded 4 per-sector 3DO terrain tiles");
+
+        // Verify tile (0,0) right boundary world Z matches tile (0,2) left boundary world Z bit-for-bit!
+        const auto& tileLeft = (*tiles)[0];
+        const auto& tileRight = (*tiles)[1];
+        const auto& mLeft = tileLeft.model.meshes[0];
+        const auto& mRight = tileRight.model.meshes[0];
+        // Each 2x2 tile has 3x3 vertices: right edge of left tile is lc=2 (indices 2, 5, 8); left edge of right tile is lc=0 (indices 0, 3, 6)
+        for ( int lr = 0; lr < 3; ++lr )
+        {
+            const double zLeft = tileLeft.origin.z + mLeft.vertices[static_cast<std::size_t>(lr * 3 + 2)].z;
+            const double zRight = tileRight.origin.z + mRight.vertices[static_cast<std::size_t>(lr * 3 + 0)].z;
+            check(std::abs(zLeft - zRight) < 1e-9,
+                "terrain-accel: adjacent per-sector 3DO terrain tiles share seamless boundary height");
+        }
+    }
+
+    // 3. Flowing water channel (Milestone 1 continuous flow + Milestone 2 floodgate door-gated COG)
+    {
+        Level level{};
+        level.kind = ProjectType::JKDF2;
+        (void)levelCreateSectorPrimitiveBox(level, SectorPrimitive::Cube, { 0, 0, 0 }, { 4, 4, 4 });
+        (void)levelCreateSectorPrimitiveBox(level, SectorPrimitive::Cube, { 4, 0, 0 }, { 8, 4, 4 });
+        (void)levelCreateSectorPrimitiveBox(level, SectorPrimitive::Cube, { 0, 0, 4 }, { 4, 4, 8 }); // air above
+        check(levelConnectSectors(level, 0, 1), "terrain-accel: adjoined water channel sectors");
+        check(levelConnectSectors(level, 0, 2), "terrain-accel: adjoined water to air sector");
+
+        FlowingWaterOptions opt1{};
+        opt1.sectorChain = { 0, 1 };
+        opt1.thrustSpeed = 2.0;
+        opt1.surfaceScrollSpeed = 0.75;
+        opt1.waterMaterial = "water01.mat";
+        const FlowingWaterResult res1 = levelBuildFlowingWaterChannel(level, opt1);
+        check(res1.ok && res1.sectorsConfigured == 2 && res1.placedCogIndex == 0,
+            "terrain-accel: flowing water channel Milestone 1 configured sectors and placed COG");
+        check(level.sectors[0].thrust.x > 1.5, "terrain-accel: water channel thrust points +X along chain");
+        const assets::CogCompileResult compiled1 =
+            assets::compileCog(res1.generatedScriptName, res1.generatedScriptText, assets::CogPreflightTarget::jk);
+        check(compiled1.loads && compiled1.count(assets::CogDiagnosticSeverity::error) == 0,
+            "terrain-accel: Milestone 1 flowing water COG compiles cleanly for retail JK");
+
+        // Milestone 2: floodgate-gated flowing water
+        Thing& door = level.newThing();
+        door.name = "floodgate_door";
+        door.sector = 0;
+        FlowingWaterOptions opt2 = opt1;
+        opt2.floodgateDoorThing = 0;
+        const FlowingWaterResult res2 = levelBuildFlowingWaterChannel(level, opt2);
+        check(res2.ok && res2.generatedScriptText.find("arrived:") != std::string::npos,
+            "terrain-accel: Milestone 2 floodgate-gated flowing water COG generated");
+        const assets::CogCompileResult compiled2 =
+            assets::compileCog(res2.generatedScriptName, res2.generatedScriptText, assets::CogPreflightTarget::jk);
+        check(compiled2.loads && compiled2.count(assets::CogDiagnosticSeverity::error) == 0,
+            "terrain-accel: Milestone 2 floodgate flowing water COG compiles cleanly for retail JK");
+    }
+
+    // 4. Three-point sector cleave (valid diagonal plane cleaves; collinear triple refuses cleanly)
+    {
+        Level level{};
+        (void)levelCreateSectorPrimitiveBox(level, SectorPrimitive::Cube, { 0, 0, 0 }, { 4, 4, 4 });
+        const std::size_t beforeCount = level.sectors.size();
+
+        // Find diagonal corners (0,0,0), (4,4,0), (0,0,4)
+        auto findVert = [&](const double x, const double y, const double z) -> std::int32_t
+        {
+            const auto& vs = level.sectors[0].vertices;
+            for ( std::size_t i = 0; i < vs.size(); ++i )
+            {
+                if ( std::abs(vs[i].x - x) < 1e-4 && std::abs(vs[i].y - y) < 1e-4 && std::abs(vs[i].z - z) < 1e-4 )
+                {
+                    return static_cast<std::int32_t>(i);
+                }
+            }
+            return -1;
+        };
+        const std::int32_t v000 = findVert(0, 0, 0);
+        const std::int32_t v440 = findVert(4, 4, 0);
+        const std::int32_t v004 = findVert(0, 0, 4);
+        check(v000 >= 0 && v440 >= 0 && v004 >= 0, "terrain-accel: located cube vertices for 3-point cleave");
+
+        // Collinear/coincident refusal
+        check(!levelCleaveSectorByThreeVertices(level, 0, { 0, v000 }, { 0, v000 }, { 0, v440 }),
+            "terrain-accel: collinear/coincident 3-point cleave refused cleanly");
+        check(level.sectors.size() == beforeCount, "terrain-accel: level unchanged after refused 3-point cleave");
+
+        // Valid diagonal cleave splits cube into 2 convex triangular prisms
+        check(levelCleaveSectorByThreeVertices(level, 0, { 0, v000 }, { 0, v440 }, { 0, v004 }),
+            "terrain-accel: diagonal 3-point cleave succeeded");
+        check(level.sectors.size() == 2 && sectorIsConvex(level.sectors[0]) && sectorIsConvex(level.sectors[1]),
+            "terrain-accel: 3-point cleave produced two convex sectors");
+    }
+
+    // 5. Directional slanted & tapered extrusion (outward succeeds + adjoins; inward refuses)
+    {
+        Level level{};
+        (void)levelCreateSectorPrimitiveBox(level, SectorPrimitive::Cube, { 0, 0, 0 }, { 4, 4, 4 });
+        // Find the +X wall (inward normal is (-1, 0, 0))
+        std::int32_t plusXFace = -1;
+        for ( std::size_t f = 0; f < level.sectors[0].surfaces.size(); ++f )
+        {
+            if ( level.sectors[0].surfaces[f].normal.x < -0.9 )
+            {
+                plusXFace = static_cast<std::int32_t>(f);
+                break;
+            }
+        }
+        check(plusXFace >= 0, "terrain-accel: found +X wall for directional extrusion");
+
+        // Inward offset (-2, 0, 0) must be refused
+        check(!levelExtrudeSurfaceDirectional(level, { 0, plusXFace }, { -2.0, 0.0, 0.0 }, 1.0).has_value(),
+            "terrain-accel: inward directional extrusion refused");
+
+        // Slanted + tapered outward offset (+4, +2, +1), capScale = 0.75
+        const auto extIdx = levelExtrudeSurfaceDirectional(level, { 0, plusXFace }, { 4.0, 2.0, 1.0 }, 0.75);
+        check(extIdx.has_value() && *extIdx == 1, "terrain-accel: slanted tapered directional extrusion succeeded");
+        check(sectorIsConvex(level.sectors[1]), "terrain-accel: extruded slanted sector is convex");
+        check(level.sectors[0].surfaces[static_cast<std::size_t>(plusXFace)].adjoin.has_value(),
+            "terrain-accel: directional extrusion adjoined source surface");
+    }
+
+    // 6. Deterministic seeded Thing scatter brush (slope, spacing, wall clearance, repeatability)
+    {
+        Level levelA{};
+        (void)levelCreateSectorPrimitiveBox(levelA, SectorPrimitive::Cube, { 0, 0, 0 }, { 10, 10, 4 });
+        std::vector<SurfaceRef> allFaces{};
+        for ( std::size_t f = 0; f < levelA.sectors[0].surfaces.size(); ++f )
+        {
+            allFaces.push_back(SurfaceRef{ 0, static_cast<std::int32_t>(f) });
+        }
+        Level levelB = levelA;
+
+        ThingScatterOptions opts{};
+        opts.targetSurfaces = allFaces;
+        opts.templates = { "crate01", "barrel01" };
+        opts.seed = 1337ull;
+        opts.count = 8;
+        opts.minSpacing = 1.5;
+        opts.maxSlopeDegrees = 25.0; // rejects walls and ceiling, keeps only floor
+        opts.wallClearance = 0.5;
+
+        const ThingScatterResult rA = levelScatterThings(levelA, opts);
+        const ThingScatterResult rB = levelScatterThings(levelB, opts);
+        check(rA.ok && rB.ok && rA.placedThings.size() == 8 && rB.placedThings.size() == 8,
+            "terrain-accel: scatter placed 8 Things on floor");
+        check(rA.rejectedSlope >= 5, "terrain-accel: scatter rejected walls and ceiling by slope");
+
+        // Same seed produces bit-identical coordinates & spacing >= minSpacing & clearance >= wallClearance
+        for ( std::size_t i = 0; i < rA.placedThings.size(); ++i )
+        {
+            const Thing& ta = levelA.things[static_cast<std::size_t>(rA.placedThings[i])];
+            const Thing& tb = levelB.things[static_cast<std::size_t>(rB.placedThings[i])];
+            check(ta.x == tb.x && ta.y == tb.y && ta.z == tb.z && ta.templateName == tb.templateName,
+                "terrain-accel: scatter is deterministic for identical seed");
+            check(ta.x >= 0.5 - 1e-6 && ta.x <= 9.5 + 1e-6 && ta.y >= 0.5 - 1e-6 && ta.y <= 9.5 + 1e-6,
+                "terrain-accel: scatter respected wallClearance");
+            for ( std::size_t j = i + 1; j < rA.placedThings.size(); ++j )
+            {
+                const Thing& tj = levelA.things[static_cast<std::size_t>(rA.placedThings[j])];
+                const double dist = std::hypot(ta.x - tj.x, ta.y - tj.y);
+                check(dist >= 1.5 - 1e-6, "terrain-accel: scatter respected minSpacing");
+            }
+        }
+    }
+}
+
+} // namespace sed::tests
