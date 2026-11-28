@@ -13,8 +13,10 @@
 #include "ui/assistants/gameplay_assistant_dialog.hpp"
 #include "ui/episode/episode_editor.hpp"
 #include "ui/episode/gameplay_publication.hpp"
+#include "sed/level/csg_sectors.hpp"
 #include "sed/level/geometry_accelerators.hpp"
 #include "sed/level/lighting_layers.hpp"
+#include "sed/level/linked_prefabs.hpp"
 #include "sed/level/terrain_water_tools.hpp"
 #include "sed/level/prefab.hpp"
 #include "sed/level/recipe_requests.hpp"
@@ -4514,6 +4516,305 @@ void MainWindow::setupSectorRecipeActions(QMenu* sectorMenu)
             glView_->showToast(message, 2400, GlView::ToastPlacement::BottomCenter);
         });
     sectorMenu->addAction(insertPrefabAction);
+
+    QMenu* const linkedPrefabsMenu = sectorMenu->addMenu("Linked &Prefabs");
+    QAction* const registerLinkedPrefabAction = new QAction("&Register Linked Prefab from Selection...", this);
+    registerLinkedPrefabAction->setObjectName("sector.register_linked_prefab");
+    connect(registerLinkedPrefabAction, &QAction::triggered, this, [this, selectedSectors]()
+        {
+            const std::vector<std::int32_t> sectors = selectedSectors();
+            if ( sectors.empty() )
+            {
+                QMessageBox::information(this, "Register Linked Prefab", "Select one or more sectors first.");
+                return;
+            }
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, "Register Linked Prefab", "Prefab name:",
+                QLineEdit::Normal, QStringLiteral("prefab_1"), &ok).trimmed();
+            if ( !ok || name.isEmpty() ) return;
+            std::optional<std::string> defId;
+            const bool applied = document_.applyUndoable("Sectors: Register linked prefab",
+                editor::DocumentDirty::Structure,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    defId = level::levelRegisterLinkedPrefab(state.level, name.toStdString(), sectors, sectors.front());
+                    return defId.has_value();
+                });
+            if ( !applied || !defId )
+            {
+                QMessageBox::warning(this, "Register Linked Prefab", "Could not register linked prefab.");
+                return;
+            }
+            glView_->showToast(QStringLiteral("Registered linked prefab '%1'").arg(name), 2600, GlView::ToastPlacement::BottomCenter);
+        });
+    linkedPrefabsMenu->addAction(registerLinkedPrefabAction);
+
+    QAction* const placeLinkedPrefabAction = new QAction("&Place Linked Prefab...", this);
+    placeLinkedPrefabAction->setObjectName("sector.place_linked_prefab");
+    connect(placeLinkedPrefabAction, &QAction::triggered, this, [this]()
+        {
+            const auto& defs = document_.level().linkedPrefabDefinitions;
+            if ( defs.empty() )
+            {
+                QMessageBox::information(this, "Place Linked Prefab", "No linked prefabs are registered in this level.");
+                return;
+            }
+            QStringList items;
+            for ( const auto& d : defs )
+                items << QStringLiteral("%1 (%2)").arg(QString::fromStdString(d.name), QString::fromStdString(d.id));
+            bool ok = false;
+            const QString chosen = QInputDialog::getItem(this, "Place Linked Prefab", "Definition:", items, 0, false, &ok);
+            if ( !ok ) return;
+            const int chosenIdx = items.indexOf(chosen);
+            if ( chosenIdx < 0 || static_cast<std::size_t>(chosenIdx) >= defs.size() ) return;
+            const std::string defId = defs[static_cast<std::size_t>(chosenIdx)].id;
+            const QVector3D camTarget = glView_ ? glView_->cameraTarget() : QVector3D{};
+            const TVector origin = TVector::Create(camTarget.x(), camTarget.y(), camTarget.z());
+            level::LinkedPrefabPlaceResult placed{};
+            const bool applied = document_.applyUndoable("Sectors: Place linked prefab",
+                editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Structure,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    placed = level::levelPlaceLinkedPrefabInstance(state.level, defId, origin);
+                    if ( !placed.ok ) return false;
+                    state.selection.clear();
+                    state.selection.sectors.insert(placed.sectorIndices.begin(), placed.sectorIndices.end());
+                    return true;
+                });
+            if ( !applied || !placed.ok )
+            {
+                QMessageBox::warning(this, "Place Linked Prefab", QString::fromStdString(placed.error));
+                return;
+            }
+            invalidateSurfaceSelectionContextForTopologyEdit();
+            glView_->notifyLevelGeometryChanged();
+            glView_->setHighlightedSelection(document_.selection());
+            rebuildOutliner();
+            rebuildProperties();
+            updateEditActions();
+        });
+    linkedPrefabsMenu->addAction(placeLinkedPrefabAction);
+
+    QAction* const detachLinkedPrefabAction = new QAction("&Detach Linked Prefab Instance...", this);
+    detachLinkedPrefabAction->setObjectName("sector.detach_linked_prefab");
+    connect(detachLinkedPrefabAction, &QAction::triggered, this, [this]()
+        {
+            const auto& instances = document_.level().linkedPrefabInstances;
+            if ( instances.empty() )
+            {
+                QMessageBox::information(this, "Detach Linked Prefab", "No linked prefab instances exist in this level.");
+                return;
+            }
+            QStringList items;
+            for ( const auto& inst : instances )
+                items << QString::fromStdString(inst.instanceId);
+            bool ok = false;
+            const QString chosen = QInputDialog::getItem(this, "Detach Linked Prefab", "Instance:", items, 0, false, &ok);
+            if ( !ok || chosen.isEmpty() ) return;
+            document_.applyUndoable("Sectors: Detach linked prefab", editor::DocumentDirty::Structure,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    return level::levelDetachLinkedPrefabInstance(state.level, chosen.toStdString());
+                });
+            glView_->showToast(QStringLiteral("Detached linked prefab %1").arg(chosen), 2400, GlView::ToastPlacement::BottomCenter);
+        });
+    linkedPrefabsMenu->addAction(detachLinkedPrefabAction);
+
+    QAction* const compileCsgAction = new QAction("Compile &CSG Box Brush...", this);
+    compileCsgAction->setObjectName("sector.compile_csg_brush");
+    connect(compileCsgAction, &QAction::triggered, this, [this]()
+        {
+            QDialog dialog(this);
+            dialog.setWindowTitle("Compile CSG Box Brush");
+            auto* form = new QFormLayout(&dialog);
+            auto* opCombo = new QComboBox(&dialog);
+            opCombo->addItems({ "Add (Room)", "Subtract (Carve)" });
+            auto* minX = new QDoubleSpinBox(&dialog); minX->setRange(-1000, 1000); minX->setValue(-2.0);
+            auto* minY = new QDoubleSpinBox(&dialog); minY->setRange(-1000, 1000); minY->setValue(-2.0);
+            auto* minZ = new QDoubleSpinBox(&dialog); minZ->setRange(-1000, 1000); minZ->setValue(0.0);
+            auto* maxX = new QDoubleSpinBox(&dialog); maxX->setRange(-1000, 1000); maxX->setValue(2.0);
+            auto* maxY = new QDoubleSpinBox(&dialog); maxY->setRange(-1000, 1000); maxY->setValue(2.0);
+            auto* maxZ = new QDoubleSpinBox(&dialog); maxZ->setRange(-1000, 1000); maxZ->setValue(2.0);
+            auto* matEdit = new QLineEdit(QStringLiteral("dflt.mat"), &dialog);
+            form->addRow("Operation:", opCombo);
+            form->addRow("Min X:", minX); form->addRow("Min Y:", minY); form->addRow("Min Z:", minZ);
+            form->addRow("Max X:", maxX); form->addRow("Max Y:", maxY); form->addRow("Max Z:", maxZ);
+            form->addRow("Material:", matEdit);
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+            connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+            connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            form->addRow(buttons);
+            if ( dialog.exec() != QDialog::Accepted ) return;
+            level::CsgBrushBox brush{};
+            brush.op = opCombo->currentIndex() == 1 ? level::CsgBrushOp::Subtract : level::CsgBrushOp::Add;
+            brush.minCorner = TVector::Create(minX->value(), minY->value(), minZ->value());
+            brush.maxCorner = TVector::Create(maxX->value(), maxY->value(), maxZ->value());
+            brush.material = matEdit->text().trimmed().isEmpty() ? "dflt.mat" : matEdit->text().trimmed().toStdString();
+            level::CsgCompileResult res{};
+            const bool applied = document_.applyUndoable("Sectors: Compile CSG brush",
+                editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Structure,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    res = level::levelCompileCsgBrushes(state.level, std::span<const level::CsgBrushBox>(&brush, 1), true);
+                    if ( !res.ok ) return false;
+                    state.selection.clear();
+                    state.selection.sectors.insert(res.createdSectors.begin(), res.createdSectors.end());
+                    return true;
+                });
+            if ( !applied || !res.ok )
+            {
+                QMessageBox::warning(this, "Compile CSG Box Brush", QString::fromStdString(res.error));
+                return;
+            }
+            invalidateSurfaceSelectionContextForTopologyEdit();
+            glView_->notifyLevelGeometryChanged();
+            glView_->setHighlightedSelection(document_.selection());
+            rebuildOutliner();
+            rebuildProperties();
+            updateEditActions();
+        });
+    sectorMenu->addAction(compileCsgAction);
+
+    QAction* const importConvex3doAction = new QAction("Import Convex &3DO as Sector...", this);
+    importConvex3doAction->setObjectName("sector.import_convex_3do");
+    connect(importConvex3doAction, &QAction::triggered, this, [this]()
+        {
+            const QString filename = QFileDialog::getOpenFileName(this, "Import Convex 3DO as Sector",
+                fileDialogStartLocation(FileDialogHistoryGroup::import_), "3DO Models (*.3do);;All files (*)");
+            if ( filename.isEmpty() ) return;
+            QFile file(filename);
+            if ( !file.open(QIODevice::ReadOnly) ) return;
+            const QByteArray raw = file.readAll();
+            assets::Model3do model;
+            try
+            {
+                model = assets::loadFrom3DO(
+                    std::as_bytes(std::span(raw.constData(), static_cast<std::size_t>(raw.size()))),
+                    { .lod = 0, .applyHierarchyTransforms = true });
+            }
+            catch ( const std::exception& e )
+            {
+                QMessageBox::warning(this, "Import Convex 3DO as Sector", QString::fromUtf8(e.what()));
+                return;
+            }
+            if ( model.meshes.empty() )
+            {
+                QMessageBox::warning(this, "Import Convex 3DO as Sector", "The 3DO contains no meshes.");
+                return;
+            }
+            level::ConvexMeshSectorResult res{};
+            const bool applied = document_.applyUndoable("Sectors: Import convex 3DO sector",
+                editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Structure,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    res = level::levelBuildSectorFromConvexMesh(state.level, model.meshes.front(), "dflt.mat", true);
+                    if ( !res.ok ) return false;
+                    state.selection.clear();
+                    state.selection.sectors.insert(res.sectorIndex);
+                    return true;
+                });
+            if ( !applied || !res.ok )
+            {
+                QMessageBox::warning(this, "Import Convex 3DO as Sector", QString::fromStdString(res.error));
+                return;
+            }
+            invalidateSurfaceSelectionContextForTopologyEdit();
+            glView_->notifyLevelGeometryChanged();
+            glView_->setHighlightedSelection(document_.selection());
+            rebuildOutliner();
+            rebuildProperties();
+            updateEditActions();
+        });
+    sectorMenu->addAction(importConvex3doAction);
+
+    QAction* const optimizedTerrainAction = new QAction("Build &Optimized Heightmap Terrain...", this);
+    optimizedTerrainAction->setObjectName("sector.build_optimized_terrain");
+    connect(optimizedTerrainAction, &QAction::triggered, this, [this]()
+        {
+            QDialog dialog(this);
+            dialog.setWindowTitle("Build Optimized Heightmap Terrain");
+            auto* form = new QFormLayout(&dialog);
+            auto* colsBox = new QSpinBox(&dialog); colsBox->setRange(1, 64); colsBox->setValue(4);
+            auto* rowsBox = new QSpinBox(&dialog); rowsBox->setRange(1, 64); rowsBox->setValue(4);
+            auto* cellBox = new QDoubleSpinBox(&dialog); cellBox->setRange(0.1, 100.0); cellBox->setValue(2.0);
+            auto* headBox = new QDoubleSpinBox(&dialog); headBox->setRange(0.2, 100.0); headBox->setValue(4.0);
+            auto* tolBox = new QDoubleSpinBox(&dialog); tolBox->setRange(0.0, 2.0); tolBox->setDecimals(4); tolBox->setValue(0.001);
+            form->addRow("Columns:", colsBox);
+            form->addRow("Rows:", rowsBox);
+            form->addRow("Cell size:", cellBox);
+            form->addRow("Headroom:", headBox);
+            form->addRow("Coplanar height tolerance:", tolBox);
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+            connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+            connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            form->addRow(buttons);
+            if ( dialog.exec() != QDialog::Accepted ) return;
+            level::TerrainParameters params{};
+            const QVector3D camTarget = glView_ ? glView_->cameraTarget() : QVector3D{};
+            params.origin = TVector::Create(camTarget.x(), camTarget.y(), camTarget.z());
+            params.columns = colsBox->value();
+            params.rows = rowsBox->value();
+            params.cellSize = cellBox->value();
+            params.headroom = headBox->value();
+            params.heights.assign(static_cast<std::size_t>(params.columns * params.rows), 0.0);
+            level::OptimizedTerrainResult res{};
+            const bool applied = document_.applyUndoable("Sectors: Build optimized terrain",
+                editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Structure,
+                [&](editor::DocumentState& state) -> bool
+                {
+                    res = level::levelBuildOptimizedHeightmapTerrain(state.level, params, tolBox->value());
+                    if ( !res.ok ) return false;
+                    state.selection.clear();
+                    state.selection.sectors.insert(res.createdSectors.begin(), res.createdSectors.end());
+                    return true;
+                });
+            if ( !applied || !res.ok )
+            {
+                QMessageBox::warning(this, "Build Optimized Heightmap Terrain", QString::fromStdString(res.error));
+                return;
+            }
+            invalidateSurfaceSelectionContextForTopologyEdit();
+            glView_->notifyLevelGeometryChanged();
+            glView_->setHighlightedSelection(document_.selection());
+            rebuildOutliner();
+            rebuildProperties();
+            updateEditActions();
+            glView_->showToast(QStringLiteral("Merged %1 cells into %2 terrain sector(s)")
+                .arg(res.rawCellCount).arg(res.mergedSectorCount), 2600, GlView::ToastPlacement::BottomCenter);
+        });
+    sectorMenu->addAction(optimizedTerrainAction);
+
+    QAction* const terrainTiles3doAction = new QAction("Export Per-Sector 3DO Terrain &Tiles...", this);
+    terrainTiles3doAction->setObjectName("sector.export_terrain_3do_tiles");
+    connect(terrainTiles3doAction, &QAction::triggered, this, [this]()
+        {
+            const QString outDir = QFileDialog::getExistingDirectory(this, "Export Per-Sector 3DO Terrain Tiles");
+            if ( outDir.isEmpty() ) return;
+            level::TerrainParameters params{};
+            params.columns = 4; params.rows = 4; params.cellSize = 2.0; params.headroom = 4.0;
+            params.heights.assign(16, 0.0);
+            const auto tiles = level::levelBuildPerSectorTerrainModels(params, "dflt.mat", 2);
+            if ( !tiles || tiles->empty() )
+            {
+                QMessageBox::warning(this, "Export Terrain 3DO Tiles", "Could not build per-sector terrain tiles.");
+                return;
+            }
+            std::size_t written = 0;
+            for ( const auto& tile : *tiles )
+            {
+                const QString path = QStringLiteral("%1/tile_r%2_c%3.3do").arg(outDir).arg(tile.row).arg(tile.column);
+                const std::string text = assets::saveTo3DO(tile.model);
+                QSaveFile out(path);
+                if ( out.open(QIODevice::WriteOnly | QIODevice::Text)
+                    && out.write(text.data(), static_cast<qint64>(text.size())) == static_cast<qint64>(text.size())
+                    && out.commit() )
+                {
+                    ++written;
+                }
+            }
+            glView_->showToast(QStringLiteral("Exported %1 terrain 3DO tile(s)").arg(written), 2600, GlView::ToastPlacement::BottomCenter);
+        });
+    sectorMenu->addAction(terrainTiles3doAction);
 }
 
 } // namespace sed
