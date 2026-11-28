@@ -30,6 +30,8 @@ add_library(sed_core
   src/level/cleave.cpp
   src/level/clipboard.cpp
   src/level/cog_bindings.cpp
+  src/level/cog_logical_bindings.cpp
+  src/level/cog_lowering.cpp
   src/level/spatial_selection.cpp
   src/level/arch_validation.cpp
   src/level/arch_authoring.cpp
@@ -189,6 +191,7 @@ add_executable(sed_core_tests
   tests/level/level_connect_contract_tests.cpp
   tests/level/level_cog_reference_tests.cpp
   tests/level/cog_binding_tests.cpp
+  tests/level/cog_logical_bindings_tests.cpp
   tests/level/cog_mutation_tests.cpp
   tests/level/spatial_selection_tests.cpp
   tests/level/dynamic_vertex_color_tests.cpp

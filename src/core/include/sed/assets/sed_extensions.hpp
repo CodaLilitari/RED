@@ -22,6 +22,18 @@ inline constexpr std::array<char, 4> SedLightRgbSectionType{ 'l', 'r', 'g', 'b' 
  * ImportedUnknown; no state is upgraded by persistence. */
 inline constexpr std::array<char, 4> SedArchAuthoringSectionType{ 'a', 'r', 'c', 'a' };
 
+/** Optional SED section carrying persistent logical surface/sector IDs and
+ * `Level::cogLogicalBindings` for split-safe COG authoring. Omitted when empty. */
+inline constexpr std::array<char, 4> SedLogicalCogSectionType{ 'l', 'c', 'o', 'g' };
+
+/** Optional SED section carrying spotlight geometry, non-destructive lighting
+ * adjustments, emissive material overrides, and extended JK RGB lighting flag. */
+inline constexpr std::array<char, 4> SedLightingMetaSectionType{ 'l', 'm', 'e', 't' };
+
+/** Optional SED section carrying entity protection flags (pinned/ghost/do-not-export),
+ * overlapping named selection sets, and linked/instanced sector prefabs. */
+inline constexpr std::array<char, 4> SedWorkspaceMetaSectionType{ 'w', 'm', 'e', 't' };
+
 /** Builds the light-RGB section, or nullopt when no light carries
  * either field. Throws std::invalid_argument on non-finite values. */
 [[nodiscard]] std::optional<SedOptionalSection> makeSedLightRgbSection(
@@ -44,6 +56,32 @@ bool applySedLightRgbSection(
  * applySedLightRgbSection: false when absent, throw on malformed
  * or duplicate data. */
 bool applySedArchAuthoringSection(
+    Level& level, std::span<const SedOptionalSection> sections);
+
+/** Builds the logical-COG extension section, or nullopt when empty. */
+[[nodiscard]] std::optional<SedOptionalSection> makeSedLogicalCogSection(
+    const Level& level);
+bool applySedLogicalCogSection(
+    Level& level, std::span<const SedOptionalSection> sections);
+
+/** Builds the lighting-metadata extension section, or nullopt when empty. */
+[[nodiscard]] std::optional<SedOptionalSection> makeSedLightingMetaSection(
+    const Level& level);
+bool applySedLightingMetaSection(
+    Level& level, std::span<const SedOptionalSection> sections);
+
+/** Builds the workspace-metadata extension section, or nullopt when empty. */
+[[nodiscard]] std::optional<SedOptionalSection> makeSedWorkspaceMetaSection(
+    const Level& level);
+bool applySedWorkspaceMetaSection(
+    Level& level, std::span<const SedOptionalSection> sections);
+
+/** Appends all present optional core RED extension sections (`lcog`, `lmet`, `wmet`). */
+void appendSedExtendedSections(
+    const Level& level, std::vector<SedOptionalSection>& out);
+
+/** Applies all present optional core RED extension sections (`lcog`, `lmet`, `wmet`). */
+void applySedExtendedSections(
     Level& level, std::span<const SedOptionalSection> sections);
 
 } // namespace sed::assets

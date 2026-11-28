@@ -2871,6 +2871,16 @@ public:
         update();
     }
     void highlightCogMapMarker(const int index) { activeCogMapMarker_ = index; update(); }
+    void setShowAllCogLinkedOverlay(const bool enabled) noexcept { showAllCogLinkedOverlay_ = enabled; update(); }
+    bool showAllCogLinkedOverlay() const noexcept { return showAllCogLinkedOverlay_; }
+    void setScriptOnlyPickMode(const bool enabled) noexcept { scriptOnlyPickMode_ = enabled; update(); }
+    bool scriptOnlyPickMode() const noexcept { return scriptOnlyPickMode_; }
+    void setAdjoinHopIsolation(const int maxHops) noexcept { adjoinHopIsolation_ = maxHops; update(); }
+    int adjoinHopIsolation() const noexcept { return adjoinHopIsolation_; }
+    void setPersistAngledGrid(const bool enabled) noexcept { persistAngledGrid_ = enabled; }
+    bool persistAngledGrid() const noexcept { return persistAngledGrid_; }
+    void setViewportQuadLayout(const bool enabled) noexcept { viewportQuadLayout_ = enabled; update(); }
+    bool viewportQuadLayout() const noexcept { return viewportQuadLayout_; }
     void setPlacementPreviewPersistent(bool persistent) noexcept { placementPreviewPersistent_ = persistent; }
 
     void orbitRotate(float yawDeltaDeg, float pitchDeltaDeg);
@@ -4494,6 +4504,11 @@ private:
     std::vector<level::SurfaceExtrusionPart> surfaceExtrusionParts_;
     std::vector<CogMapMarker> cogMapMarkers_;
     int activeCogMapMarker_{-1};
+    bool showAllCogLinkedOverlay_{ false };
+    bool scriptOnlyPickMode_{ false };
+    int adjoinHopIsolation_{ -1 };
+    bool persistAngledGrid_{ false };
+    bool viewportQuadLayout_{ false };
     std::unordered_set<SurfaceRef, editor::SurfaceRefHash, editor::SurfaceRefEq> hiddenExtrusionFaces_;
     bool placementPreviewPersistent_{};
     bool surfaceCleaveToolEnabled_{};

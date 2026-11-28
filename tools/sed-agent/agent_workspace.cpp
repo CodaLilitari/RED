@@ -284,6 +284,7 @@ OpenedDocument openDocumentBytes(const fs::path& path, const std::string& bytes,
             doc.level = std::move(file.level);
             (void)sed::assets::applySedLightRgbSection(doc.level, file.optionalSections);
             (void)sed::assets::applySedArchAuthoringSection(doc.level, file.optionalSections);
+            sed::assets::applySedExtendedSections(doc.level, file.optionalSections);
             doc.nativeSections = std::move(file.optionalSections);
             doc.nativeTimestamp = file.timestamp;
         }
@@ -348,6 +349,7 @@ std::vector<sed::assets::SedOptionalSection> nativeAuthoringSections(const sed::
     {
         sections.push_back(*arch);
     }
+    sed::assets::appendSedExtendedSections(level, sections);
     return sections;
 }
 

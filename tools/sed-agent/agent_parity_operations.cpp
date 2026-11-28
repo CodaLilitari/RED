@@ -919,9 +919,24 @@ std::vector<std::array<double, 3>> receiverContour(const sed::Level& level, cons
 Json shadowCuts(sed::Level& level, const Json& operation, ReceiverPatchState& receivers,
     const std::size_t reportIndex)
 {
-    fields(operation, { "op", "mode", "lights", "surfaces", "maxEdge", "minPiece", "maxNewSurfaces", "maxDepth" });
-    requireNoCogs(level, "shadowCuts");
+    fields(operation, { "op", "mode", "lights", "surfaces", "maxEdge", "minPiece", "maxNewSurfaces", "maxDepth",
+        "skipCogBoundSurfaces", "allowCogBindings" });
     sed::level::ShadowCutOptions options;
+    bool allowCogBindings = false;
+    if ( const auto* skip = operation.find("skipCogBoundSurfaces") )
+    {
+        if ( skip->type != Json::Type::Bool ) invalid("shadowCuts skipCogBoundSurfaces must be a boolean");
+        options.skipCogBoundSurfaces = skip->boolean;
+    }
+    if ( const auto* allow = operation.find("allowCogBindings") )
+    {
+        if ( allow->type != Json::Type::Bool ) invalid("shadowCuts allowCogBindings must be a boolean");
+        allowCogBindings = allow->boolean;
+    }
+    if ( !options.skipCogBoundSurfaces && !allowCogBindings )
+    {
+        requireNoCogs(level, "shadowCuts");
+    }
     if ( const auto* mode = operation.find("mode") )
     {
         if ( mode->type != Json::Type::String

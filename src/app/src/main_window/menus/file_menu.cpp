@@ -1216,6 +1216,7 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
                         {
                             optionalSections.push_back(*archSection);
                         }
+                        assets::appendSedExtendedSections(candidate, optionalSections);
                         optionalSections.insert(optionalSections.begin(),
                             ui::project::makeSedOptionalSection(
                                 ui::project::SedEditorStateSection,

@@ -12,6 +12,7 @@
 #include "render/translucency/translucent_order_utils.hpp"
 #include "render/viewport_aa_policy.hpp"
 #include "ui/viewport/toast_overlay_painter.hpp"
+#include "sed/level/cog_logical_bindings.hpp"
 #include "sed/level/geometry.hpp"
 
 #include <QByteArray>
@@ -9822,6 +9823,76 @@ void GlView::paintGL()
                     painter.drawEllipse(a, 2.8, 2.8);
                     painter.setBrush(Qt::NoBrush);
                 }
+            }
+        }
+    }
+
+    if ( showAllCogLinkedOverlay_ && level_ && !level_->cogs.empty() )
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto drawBoundEdges = [&](const std::vector<TVector>& edges, const QColor& color)
+        {
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(color, 2.0));
+            for ( std::size_t i = 1; i < edges.size(); i += 2 )
+            {
+                const auto line = render::frame_path::projectWorldSegment(
+                    mvp, edges[i - 1], edges[i], width(), height());
+                if ( line )
+                {
+                    painter.drawLine(line->first, line->second);
+                }
+            }
+        };
+        const auto boundSurfaces = level::levelCollectCogBoundSurfaces(*level_);
+        for ( const SurfaceRef ref : boundSurfaces )
+        {
+            if ( ref.sector < 0 || static_cast<std::size_t>(ref.sector) >= level_->sectors.size() ) continue;
+            const Sector& sec = level_->sectors[static_cast<std::size_t>(ref.sector)];
+            if ( ref.surface < 0 || static_cast<std::size_t>(ref.surface) >= sec.surfaces.size() ) continue;
+            const Surface& face = sec.surfaces[static_cast<std::size_t>(ref.surface)];
+            std::vector<TVector> edges{};
+            for ( std::size_t k = 0; k < face.vertices.size(); ++k )
+            {
+                const std::int32_t a = face.vertices[k];
+                const std::int32_t b = face.vertices[(k + 1) % face.vertices.size()];
+                if ( a >= 0 && b >= 0 && static_cast<std::size_t>(a) < sec.vertices.size()
+                    && static_cast<std::size_t>(b) < sec.vertices.size() )
+                {
+                    const Vertex& va = sec.vertices[static_cast<std::size_t>(a)];
+                    const Vertex& vb = sec.vertices[static_cast<std::size_t>(b)];
+                    edges.push_back({ va.x, va.y, va.z });
+                    edges.push_back({ vb.x, vb.y, vb.z });
+                }
+            }
+            drawBoundEdges(edges, face.logicalId != 0u ? QColor(255, 195, 70, 220) : QColor(80, 225, 255, 210));
+        }
+        const auto boundSectors = level::levelCollectCogBoundSectors(*level_);
+        for ( const std::int32_t secIdx : boundSectors )
+        {
+            if ( secIdx < 0 || static_cast<std::size_t>(secIdx) >= level_->sectors.size() ) continue;
+            const Sector& sec = level_->sectors[static_cast<std::size_t>(secIdx)];
+            const TVector c = level::sectorCalcCenter(sec);
+            const auto pos = render::frame_path::projectWorldPoint(
+                mvp, QVector3D(static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.z)), width(), height());
+            if ( pos )
+            {
+                painter.setPen(QPen(QColor(135, 240, 145, 230), 2.0));
+                painter.drawRect(QRectF(pos->x() - 5.0, pos->y() - 5.0, 10.0, 10.0));
+            }
+        }
+        const auto boundThings = level::levelCollectCogBoundThings(*level_);
+        for ( const std::int32_t thingIdx : boundThings )
+        {
+            if ( thingIdx < 0 || static_cast<std::size_t>(thingIdx) >= level_->things.size() ) continue;
+            const Thing& t = level_->things[static_cast<std::size_t>(thingIdx)];
+            const auto pos = render::frame_path::projectWorldPoint(
+                mvp, QVector3D(static_cast<float>(t.x), static_cast<float>(t.y), static_cast<float>(t.z)), width(), height());
+            if ( pos )
+            {
+                painter.setPen(QPen(QColor(255, 145, 225, 235), 2.0));
+                painter.drawEllipse(*pos, 7.0, 7.0);
             }
         }
     }

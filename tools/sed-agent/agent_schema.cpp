@@ -544,7 +544,9 @@ Json operationShape(const std::string_view name)
             { "surfaces", std::move(surfaces) },
             { "lights", array(index(), 1, 4096) }, { "maxEdge", numeric(0.001, 1000) },
             { "minPiece", numeric(0, 10) }, { "maxNewSurfaces", numeric(0, 100000, true) },
-            { "maxDepth", numeric(0, 64, true) } });
+            { "maxDepth", numeric(0, 64, true) },
+            { "skipCogBoundSurfaces", type("boolean") },
+            { "allowCogBindings", type("boolean") } });
         Json receiver = required({ "surfaces" });
         allOf(receiver, absent({ "lights", "minPiece", "maxDepth" }));
         Json rule = condition(hasProperty("mode", constant("selectedReceivers")), std::move(receiver));

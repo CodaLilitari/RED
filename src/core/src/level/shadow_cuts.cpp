@@ -1,6 +1,7 @@
 #include "sed/level/shadow_cuts.hpp"
 
 #include "sed/level/cleave.hpp"
+#include "sed/level/cog_logical_bindings.hpp"
 #include "sed/level/geometry.hpp"
 #include "sed/level/merge.hpp"
 #include "sed/text.hpp"
@@ -604,17 +605,50 @@ ShadowCutResult levelShadowCuts(Level& level, const ShadowCutOptions& options, R
         work.kind = level.kind;
         work.uvCoordinateSpace = level.uvCoordinateSpace;
         work.sectors = level.sectors;
+        work.cogs = level.cogs;
+        work.nextLogicalId = level.nextLogicalId;
+        work.cogLogicalBindings = level.cogLogicalBindings;
     }
     else
     {
         work = level;
     }
+    if ( options.preserveLogicalCogBindings && !work.cogs.empty() )
+    {
+        (void)levelEnsureCogLogicalBindings(work);
+    }
+    std::set<std::pair<std::int32_t, std::int32_t>> cogBoundOriginals{};
+    if ( !work.cogs.empty() )
+    {
+        for ( const SurfaceRef ref : levelCollectCogBoundSurfaces(work) )
+        {
+            cogBoundOriginals.emplace(ref.sector, ref.surface);
+        }
+    }
+    const auto isProtected = [&](const std::pair<std::int32_t, std::int32_t>& key) -> bool
+    {
+        const SurfaceRef ref{ key.first, key.second };
+        if ( options.skipCogBoundSurfaces && cogBoundOriginals.contains(key) )
+        {
+            return true;
+        }
+        return levelIsSurfaceCogProtected(work, ref, false);
+    };
     std::map<std::pair<std::int32_t, std::int32_t>, std::vector<std::int32_t>> pieces;
     if ( options.mode == ShadowCutMode::shadowEdges )
     {
-        for ( const auto& [key, planes] : plan ) result.plannedCuts += static_cast<std::int32_t>(planes.size());
         for ( const auto& [key, planes] : plan )
         {
+            if ( isProtected(key) )
+            {
+                ++result.cogProtectedSkips;
+                continue;
+            }
+            result.plannedCuts += static_cast<std::int32_t>(planes.size());
+        }
+        for ( const auto& [key, planes] : plan )
+        {
+            if ( isProtected(key) ) continue;
             std::vector<std::int32_t> current{ key.second };
             for ( const Plane& plane : planes )
             {
@@ -650,6 +684,11 @@ ShadowCutResult levelShadowCuts(Level& level, const ShadowCutOptions& options, R
     {
         for ( const auto& key : reached )
         {
+            if ( !selected && isProtected(key) )
+            {
+                ++result.cogProtectedSkips;
+                continue;
+            }
             std::vector<std::int32_t> todo{ key.second };
             std::vector<std::int32_t> done;
             while ( !todo.empty() && result.newSurfaces <= options.maxNewSurfaces )
@@ -746,6 +785,10 @@ ShadowCutResult levelShadowCuts(Level& level, const ShadowCutOptions& options, R
         }
         if ( list.size() < 2 ) continue;
         ++result.surfacesCut;
+        if ( cogBoundOriginals.contains(key) )
+        {
+            result.splitCogSurfaces.push_back(SurfaceRef{ key.first, key.second });
+        }
         auto& family = result.families.emplace_back();
         for ( const std::int32_t piece : list ) family.push_back({ key.first, piece });
         result.pieces.insert(result.pieces.end(), family.begin(), family.end());
@@ -759,6 +802,11 @@ ShadowCutResult levelShadowCuts(Level& level, const ShadowCutOptions& options, R
             // the complete geometry transaction succeeds.
             const detail::GeometryCogReferences references(level);
             level.sectors.swap(work.sectors);
+            if ( options.preserveLogicalCogBindings )
+            {
+                level.nextLogicalId = work.nextLogicalId;
+                level.cogLogicalBindings = std::move(work.cogLogicalBindings);
+            }
             references.publish(level);
         }
     }

@@ -2754,6 +2754,10 @@ void MainWindow::setupSectorRecipeActions(QMenu* sectorMenu)
             budget->setRange(1, 100000);
             budget->setValue(2000);
             form->addRow("At most new surfaces:", budget);
+            auto* const skipCogFaces = new QCheckBox(tr("Skip COG-bound surfaces (protect script targets)"), &dialog);
+            skipCogFaces->setObjectName("skipCogBoundSurfaces");
+            skipCogFaces->setChecked(!baseline.cogs.empty());
+            form->addRow(skipCogFaces);
             auto* const estimate = new QLabel(&dialog);
             estimate->setObjectName("estimate");
             estimate->setWordWrap(true);
@@ -2769,6 +2773,8 @@ void MainWindow::setupSectorRecipeActions(QMenu* sectorMenu)
                     result.mode = mode->currentIndex() == 1 ? level::ShadowCutMode::sizeLimit : level::ShadowCutMode::shadowEdges;
                     result.maxEdge = maxEdge->value();
                     result.maxNewSurfaces = budget->value();
+                    result.skipCogBoundSurfaces = skipCogFaces->isChecked();
+                    result.preserveLogicalCogBindings = true;
                     return result;
                 };
             const auto cutDiagnostics = [](const level::ShadowCutResult& result)
@@ -2781,6 +2787,15 @@ void MainWindow::setupSectorRecipeActions(QMenu* sectorMenu)
                     if ( result.ok && result.cornerLimitSkips > 0 )
                     {
                         text += QStringLiteral(" %1 cut(s) skipped for the 24-corner limit.").arg(result.cornerLimitSkips);
+                    }
+                    if ( result.ok && result.cogProtectedSkips > 0 )
+                    {
+                        text += QStringLiteral(" %1 COG-bound surface(s) protected from splitting.").arg(result.cogProtectedSkips);
+                    }
+                    if ( result.ok && !result.splitCogSurfaces.empty() )
+                    {
+                        text += QStringLiteral(" Warning: %1 COG-bound surface(s) will be split (logical IDs preserved for COG lowering).")
+                                    .arg(static_cast<int>(result.splitCogSurfaces.size()));
                     }
                     return text;
                 };
@@ -2813,6 +2828,7 @@ void MainWindow::setupSectorRecipeActions(QMenu* sectorMenu)
             connect(mode, &QComboBox::currentIndexChanged, &dialog, refresh);
             connect(maxEdge, &QDoubleSpinBox::valueChanged, &dialog, refresh);
             connect(budget, &QSpinBox::valueChanged, &dialog, refresh);
+            connect(skipCogFaces, &QCheckBox::toggled, &dialog, refresh);
             refresh();
             if ( dialog.exec() != QDialog::Accepted )
             {

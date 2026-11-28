@@ -3080,6 +3080,7 @@ void assignSurfaceParams(const Surface& src, Surface& dst)
     dst.adjoin.reset();
     dst.nAdj = -1;
     dst.nMat = src.nMat;
+    dst.logicalId = src.logicalId;
 }
 
 std::vector<std::int32_t> buildSurfaceCutVertices(
@@ -9679,6 +9680,8 @@ static bool levelCleaveSectorImpl(
     Sector& sec1 = level.sectors[static_cast<std::size_t>(newSectorIndex)];
 
     assignSectorParams(sectorParams, sec1);
+    sec1.logicalId = sec0.logicalId;
+    sec1.editorFlags = sec0.editorFlags;
 
     // Step 4: divide vertices and surfaces between the original and new sector.
     std::vector<std::int32_t> map0(oldVertices.size(), -1);
