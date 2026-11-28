@@ -3289,9 +3289,14 @@ incomplete layouts and shared roots containing resources from multiple supported
   on Selection**, and **Toggle Guide / Do-Not-Export Flag** to keep scale guides in `.sed` while stripping them from
   runtime JKL exports. Toggle **View → Persist Angled Grid Across Views** and **View → Quad Multi-Viewport Layout** for
   angled construction grids and simultaneous Perspective/Top/Front/Side views.
-- **Geometry, water, and placement tools:** Use **Sector → Build Flowing Water Channel…**, **Sector → Cleave Sector by 3
-  Selected Vertices**, **Surface → Directional / Slanted Extrude…**, and **Thing → Scatter Things on Selected Surfaces…**.
-- **Diagnostics, inspection, and quick testing:** Use **Map → Level Health Metrics…**, **Map → Import Runtime COG
-  Trace…**, **Map → Browse Mounted GOBs…** (with inline WAV preview), **Map → Template Inheritance Tree…**, and **File →
-  Play From Camera Here** (`Ctrl+G`). The COG script editor provides autocomplete for retail JK/MotS verbs and hover
-  signature tooltips from RED's verb registry.
+- **Geometry, water, prefabs, and placement tools:** Use **Sector → Linked Prefabs** (**Register**, **Place**,
+  **Detach**), **Sector → Compile CSG Box Brush…**, **Sector → Import Convex 3DO as Sector…**, **Sector → Build
+  Optimized Heightmap Terrain…**, **Sector → Export Per-Sector 3DO Terrain Tiles…**, **Sector → Build Flowing Water
+  Channel…**, **Sector → Cleave Sector by 3 Selected Vertices**, **Surface → Directional / Slanted Extrude…**, and
+  **Thing → Scatter Things on Selected Surfaces…**.
+- **Diagnostics, asset tools, inspection, and quick testing:** Use **Map → Level Health Metrics…**, **Map → Import
+  Runtime COG Trace…**, **Map → Assign Logical COG IDs**, **Map → Lower Split Logical COGs…**, **Map → 3DO Parsec
+  Audit…**, **Map → 3DO Coplanar Dissolve…**, **Map → 3DO Transplant Hierarchy…**, **Map → Compile MAT Recipe
+  (.redmat.json)…**, **Map → Generate Cutscene Dialogue Script…**, **Map → Browse Mounted GOBs…** (with inline WAV
+  preview), **Map → Template Inheritance Tree…**, and **File → Play From Camera Here** (`Ctrl+G`). The COG script editor
+  provides autocomplete for retail JK/MotS verbs and hover signature tooltips from RED's verb registry.

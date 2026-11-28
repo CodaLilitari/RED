@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Full GUI / CLI (`red-agent`) / MCP (`red-mcp`) 1:1 parity.** Added 22 new schema-validated patch operations (127
+  total), 10 new standalone CLI subcommands (77 total), 11 new named MCP tools (70 total), 6 read-only `query`
+  collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,
+  `lightingAdjustments`), `convert --strip-do-not-export`, `cog-check` retail source hazard reporting, `validate`
+  `cog-difficulty-recycling`/`jk-extended-rgb-non-retail` warnings, and matching GUI menu actions for linked prefabs,
+  CSG/convex-mesh sectors, optimized/tiled terrain, logical COG lowering, 3DO Parsec/dissolve/hierarchy transplant, MAT
+  recipes, and dialogue cutscenes.
 - **Split-safe logical COG bindings, retail COG lowering, and COG-aware Shadow Cuts.** Surfaces and sectors can carry
   stable `logicalId` tags persisted in the optional `.sed` `lcog` section and propagated across cleaves, Shadow Cuts,
   and CSG splits. `lowerLogicalCogBindings` compiles fan-out bindings (shared `linkid`, consecutive native symbol-table
