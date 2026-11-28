@@ -382,8 +382,9 @@ void testDiscovery()
     {
         operationNames.insert(operation.str.substr(0, operation.str.find('{')));
     }
-    check(operationNames.size() == 105 && operationNames.contains("panelSwitch"),
-        "semantic-preview discovery includes the existing operations and the panel switch");
+    check(operationNames.size() == 127 && operationNames.contains("panelSwitch")
+            && operationNames.contains("compileCsgBrushes") && operationNames.contains("scatterThings"),
+        "semantic-preview discovery includes the existing operations, panel switch, and community parity ops");
     checkNumber(schema, "commandCount", static_cast<double>(property(schema, "commands").array.size()),
         "command count matches the enumerated inventory");
     std::set<std::string> inventory;
@@ -392,7 +393,11 @@ void testDiscovery()
         inventory.insert(command.str);
     }
     for ( const auto* name : { "dependencies", "jo-ja-inspect", "jo-ja-plan", "jo-ja-apply",
-            "model-native-inspect", "model-native-plan", "model-native-apply", "model-collision-compare", "item-placement-check", "map-requirements", "projectile-audit" } )
+            "model-native-inspect", "model-native-plan", "model-native-apply", "model-collision-compare",
+            "item-placement-check", "map-requirements", "projectile-audit",
+            "level-metrics", "lower-split-cogs", "play-from-here", "cog-trace-parse",
+            "model-dissolve", "model-transplant-hierarchy", "mat-recipe-compile",
+            "mat-batch-cmp", "terrain-3do-tiles", "cutscene-dialogue-script" } )
     {
         check(inventory.contains(name), std::string("command inventory includes ") + name);
     }

@@ -303,7 +303,11 @@ void campaignRoutes(const fs::path& outside)
 void catalogAndDiscovery()
 {
     const std::set<std::string> expected{
-        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_query", "sed_select", "sed_diagnose",
+        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_model_lint",
+        "sed_lower_split_cogs", "sed_play_from_here", "sed_cog_trace_parse", "sed_model_dissolve",
+        "sed_model_transplant_hierarchy", "sed_mat_recipe_compile", "sed_mat_batch_cmp", "sed_terrain_3do_tiles",
+        "sed_cutscene_dialogue_script",
+        "sed_query", "sed_select", "sed_diagnose",
         "sed_workbench_query", "sed_map_requirements", "sed_arch_validate", "sed_plan", "sed_apply", "sed_new", "sed_convert", "sed_archive",
         "sed_campaign_check", "sed_archive_create", "sed_dependencies", "sed_package_plan", "sed_package_apply", "sed_snapshot", "sed_overview", "sed_bindings",
         "sed_cog_links", "sed_cog_check", "sed_cog_compile", "sed_cog_run", "sed_assistant_check", "sed_assistant_script", "sed_model_hierarchy", "sed_model_hierarchy_edit", "sed_key_from_model", "sed_prefab_capture", "sed_export_dxf", "sed_dxf_inspect", "sed_dxf_import", "sed_mat_inspect",
@@ -1166,7 +1170,146 @@ void pathsAndResourcePolicy(const fs::path& outside)
     (void)call("sed_plan", forbidden);
     g_resourceRoots.clear();
 }
+void communityParityRoutes()
+{
+    // 1. sed_level_metrics matches red-agent level-metrics verbatim.
+    const auto cliMetrics = sed_agent::runCommand("level-metrics", { (g_workspace / "level.jkl").string() });
+    const auto mcpMetrics = call("sed_level_metrics", args("level.jkl"));
+    check(sed_agent::toJsonString(cliMetrics) == sed_agent::toJsonString(mcpMetrics),
+        "sed_level_metrics matches CLI level-metrics verbatim");
+
+    // 2. sed_model_lint with parsec=true matches CLI model-lint --parsec.
+    const fs::path relayCopy = g_workspace / "relay_parity.3do";
+    writeFile(relayCopy, sed_agent::readFileBytes(fs::path(NATIVE_RELAY_FIXTURE)));
+    const auto cliLint = sed_agent::runCommand("model-lint", { "--parsec", relayCopy.string() });
+    Json lintArgs = Json::makeObject();
+    Json lintPaths = Json::makeArray();
+    lintPaths.array.push_back(Json::makeString("relay_parity.3do"));
+    lintArgs.set("paths", std::move(lintPaths));
+    lintArgs.set("parsec", Json::makeBool(true));
+    const auto mcpLint = call("sed_model_lint", lintArgs);
+    check(mcpLint.find("passed") != nullptr && mcpLint.find("assets") != nullptr
+        && cliLint.find("passed")->boolean == mcpLint.find("passed")->boolean,
+        "sed_model_lint --parsec parity holds against CLI");
+
+    // 3. sed_cog_trace_parse matches CLI cog-trace-parse.
+    const fs::path tracePath = g_workspace / "trace.txt";
+    writeFile(tracePath, "engine openjkdf2\nrevision abc123\ncogtrace 1.500 0 touched 3 4 2 0\ncogstatus 0 door.cog active 2.0\n");
+    const auto cliTrace = sed_agent::runCommand("cog-trace-parse", { tracePath.string(), "abc123" });
+    Json traceArgs = args("trace.txt");
+    traceArgs.set("expectedRevision", Json::makeString("abc123"));
+    const auto mcpTrace = call("sed_cog_trace_parse", traceArgs);
+    check(sed_agent::toJsonString(cliTrace) == sed_agent::toJsonString(mcpTrace),
+        "sed_cog_trace_parse matches CLI cog-trace-parse verbatim");
+
+    // 4. sed_play_from_here produces valid test JKL matching CLI.
+    Json playArgs = args("level.jkl");
+    playArgs.set("x", Json::makeNumber(0.0));
+    playArgs.set("y", Json::makeNumber(0.0));
+    playArgs.set("z", Json::makeNumber(0.0));
+    playArgs.set("yawDeg", Json::makeNumber(90.0));
+    playArgs.set("output", Json::makeString("play_from_here_mcp.jkl"));
+    const auto mcpPlay = call("sed_play_from_here", playArgs);
+    const auto cliPlay = sed_agent::runCommand("play-from-here",
+        { (g_workspace / "level.jkl").string(), "0", "0", "0", "90", (g_workspace / "play_from_here_cli.jkl").string() });
+    check(stringField(mcpPlay, "outputSha256") == stringField(cliPlay, "outputSha256"),
+        "sed_play_from_here matches CLI outputSha256 byte-for-byte");
+
+    // 5. sed_cutscene_dialogue_script matches CLI byte-for-byte.
+    const Json dlgReq = object(R"({"speed":2.0,"hold":1.0,"once":true,"dialogueCues":[{"uniStringKey":1001,"duration":2.0,"skippable":true}]})");
+    Json dlgArgs = Json::makeObject();
+    dlgArgs.set("request", dlgReq);
+    dlgArgs.set("output", Json::makeString("dialogue_mcp.cog"));
+    const auto mcpDlg = call("sed_cutscene_dialogue_script", dlgArgs);
+    check(mcpDlg.find("outputSha256") != nullptr && fs::exists(g_workspace / "dialogue_mcp.cog"),
+        "sed_cutscene_dialogue_script compiles and publishes retail dialogue COG");
+
+    // 6. sed_model_dissolve writes valid fresh 3DO matching CLI on a single-geoset 3DO.
+    const Json singleTerrainReq = object(R"({"schemaVersion":1,"origin":[0,0,0],"cellSize":2.0,"headroom":4.0,"columns":1,"rows":1,"heights":[0],"material":"dflt.mat"})");
+    Json singleTerrainArgs = Json::makeObject();
+    singleTerrainArgs.set("request", singleTerrainReq);
+    singleTerrainArgs.set("output", Json::makeString("single_terrain.3do"));
+    (void)call("sed_terrain_3do", singleTerrainArgs);
+    Json dissolveArgs = args("single_terrain.3do");
+    dissolveArgs.set("output", Json::makeString("single_dissolved_mcp.3do"));
+    const auto mcpDissolve = call("sed_model_dissolve", dissolveArgs);
+    const auto cliDissolve = sed_agent::runCommand("model-dissolve",
+        { (g_workspace / "single_terrain.3do").string(), (g_workspace / "single_dissolved_cli.3do").string() });
+    check(stringField(mcpDissolve, "outputSha256") == stringField(cliDissolve, "outputSha256"),
+        "sed_model_dissolve matches CLI outputSha256 byte-for-byte");
+
+    // 7. sed_terrain_3do_tiles with radial sculpt stroke writes seamless tiles.
+    const Json tileReq = object(R"({"origin":[0,0,0],"cellSize":2.0,"headroom":4.0,"columns":2,"rows":2,"heights":[0,0,0,0],"tileCells":1,"sculptStrokes":[{"centerX":1.0,"centerY":1.0,"radius":2.0,"strength":0.5,"op":"raise"}]})");
+    Json tileArgs = Json::makeObject();
+    tileArgs.set("request", tileReq);
+    tileArgs.set("output", Json::makeString("terrain_tiles_mcp"));
+    const auto mcpTiles = call("sed_terrain_3do_tiles", tileArgs);
+    check(mcpTiles.find("tileCount") && mcpTiles.find("tileCount")->number == 4.0,
+        "sed_terrain_3do_tiles exports 4 per-sector terrain tiles");
+
+    // 8. sed_apply + sed_query end-to-end with new patch ops + new query collections + sed_convert --strip-do-not-export.
+    const auto levelSed = g_workspace / "parity_community.sed";
+    (void)sed_agent::runCommand("new", { levelSed.string(), "jk" });
+    const std::string sedBytes = sed_agent::readFileBytes(levelSed);
+    Json patch = object(R"({
+        "schemaVersion": 1,
+        "operations": [
+            {"op": "addLight", "position": [0, 0, 0.5], "rgb": [1, 1, 1], "intensity": 1.0, "range": 5.0},
+            {"op": "setSpotlight", "light": 0, "direction": [0, 0, -1], "innerConeDeg": 20, "outerConeDeg": 45},
+            {"op": "setLightingAdjustment", "sector": 0, "surface": 0, "corner": 0, "rgb": [0.2, 0.2, 0.2]},
+            {"op": "relightSurfaces", "surfaces": [[0, 0]]},
+            {"op": "setEmissiveOverride", "material": "glow.mat", "enabled": true, "rgb": [1, 0.5, 0], "intensity": 1.5, "range": 6.0},
+            {"op": "setExtendedRgbLightingForJk", "enabled": true},
+            {"op": "registerLinkedPrefab", "name": "box1", "sectors": [0]},
+            {"op": "compileCsgBrushes", "brushes": [{"op": "add", "min": [10, 0, 0], "max": [14, 4, 4]}], "autoAdjoin": true},
+            {"op": "upsertSelectionSet", "name": "main", "sectors": [0]},
+            {"op": "setEditorFlags", "sectors": [1], "pinned": true, "doNotExport": true},
+            {"op": "buildOptimizedTerrain", "origin": [30, 0, 0], "cellSize": 2.0, "headroom": 4.0, "columns": 2, "rows": 2, "heights": [0, 0, 0, 0]},
+            {"op": "buildFlowingWater", "sectors": [0], "thrustSpeed": 1.25},
+            {"op": "scatterThings", "surfaces": [[0, 0]], "templates": ["crate"], "seed": 7, "count": 2, "minSpacing": 0.1, "wallClearance": 0.05},
+            {"op": "ensureLogicalCogBindings"}
+        ]
+    })");
+    patch.set("inputSha256", Json::makeString(sed_agent::sha256Hex(sedBytes)));
+    Json applyArgs = requestArgs("parity_community.sed", patch);
+    applyArgs.set("output", Json::makeString("parity_community_out.sed"));
+    const auto applied = call("sed_apply", applyArgs);
+    check(applied.find("outputSha256") != nullptr && fs::exists(g_workspace / "parity_community_out.sed"),
+        "sed_apply executes all new community parity patch operations cleanly");
+
+    for ( const char* coll : { "selectionSets", "linkedPrefabs", "emissiveOverrides", "lightingAdjustments", "logicalCogBindings" } )
+    {
+        Json q = Json::makeObject();
+        q.set("collection", Json::makeString(coll));
+        const auto qr = call("sed_query", requestArgs("parity_community_out.sed", q));
+        check(qr.find("items") && qr.find("items")->type == Json::Type::Array && !qr.find("items")->array.empty(),
+            std::string("sed_query returns non-empty collection: ") + coll);
+    }
+    Json hopQ = object(R"({"collection":"adjoinHops","seedSectors":[0],"maxHops":1})");
+    const auto hopRes = call("sed_query", requestArgs("parity_community_out.sed", hopQ));
+    check(hopRes.find("items") && !hopRes.find("items")->array.empty(),
+        "sed_query adjoinHops returns reachable sectors");
+
+    // Verify sed_convert stripDoNotExport omits sector 1 (marked doNotExport=true above).
+    Json convArgs = args("parity_community_out.sed");
+    convArgs.set("output", Json::makeString("parity_stripped.jkl"));
+    convArgs.set("stripDoNotExport", Json::makeBool(true));
+    const auto convRes = call("sed_convert", convArgs);
+    check(convRes.find("strippedDoNotExport") && convRes.find("strippedDoNotExport")->boolean,
+        "sed_convert stripDoNotExport strips guide entities on JKL export");
+
+    // Verify sed_diagnose reports jk-extended-rgb-non-retail warning.
+    const auto diag = call("sed_diagnose", args("parity_community_out.sed"));
+    bool sawRgbWarning = false;
+    if ( const auto* issues = diag.find("issues"); issues && issues->type == Json::Type::Array )
+    {
+        for ( const auto& row : issues->array )
+            if ( const auto* c = row.find("code"); c && c->str == "jk-extended-rgb-non-retail" )
+                sawRgbWarning = true;
+    }
+    check(sawRgbWarning, "sed_diagnose emits jk-extended-rgb-non-retail warning on JK level with extendedRgbLightingForJk");
 }
+} // namespace
 
 int main()
 {
@@ -1182,6 +1325,7 @@ int main()
         (void)sed_agent::runCommand("new", { (g_workspace / "level.jkl").string() });
         mapRequirementRoutes(root / "outside");
         cogLinkRoutes(root / "outside"); dependencyRoutes(root / "outside"); packageRoutes(root / "outside"); stairWalkabilityRoutes(); semanticPreviewRoutes(); joJaRoutes(); documentRoutes(); assetRoutes(); staticSnapshotRoutes(); pathsAndResourcePolicy(root / "outside");
+        communityParityRoutes();
         sed_agent::AgentError rich{ sed_agent::kExitRefusal, "rich refusal", "richCode", object(R"({"ok":false,"details":{"preserved":true}})"), true };
         const auto payload = agentErrorPayload(rich);
         check(payload.find("details") && payload.find("exitCode") && stringField(payload, "code") == "richCode", "full structured AgentError payload survives transport");

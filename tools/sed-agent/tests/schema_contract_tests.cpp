@@ -265,9 +265,20 @@ void focusedContracts()
             name + " has an exact operation discriminator");
         check(schema.find("additionalProperties") != nullptr, name + " explicitly documents unknown-field admission");
     }
-    check(operationNames.size() == 105 && operationNames.contains("makeMotsGeometryCopy")
-            && operationNames.contains("setExtraBuffers") && operationNames.contains("panelSwitch"),
-        "the 104 prior patch operations and panelSwitch are discoverable");
+    check(operationNames.size() == 127 && operationNames.contains("makeMotsGeometryCopy")
+            && operationNames.contains("setExtraBuffers") && operationNames.contains("panelSwitch")
+            && operationNames.contains("compileCsgBrushes") && operationNames.contains("buildFlowingWater")
+            && operationNames.contains("scatterThings") && operationNames.contains("setSpotlight"),
+        "all 127 patch operations including community parity ops are discoverable");
+    fixture(sed_agent::runCommand("schema", { "compileCsgBrushes" }),
+        R"({"op":"compileCsgBrushes","brushes":[{"op":"add","min":[0,0,0],"max":[2,2,2]}],"autoAdjoin":true})",
+        true, "compileCsgBrushes schema admits valid Add brush");
+    fixture(sed_agent::runCommand("schema", { "setSpotlight" }),
+        R"({"op":"setSpotlight","light":0,"direction":[0,0,-1],"innerConeDeg":20,"outerConeDeg":40})",
+        true, "setSpotlight schema admits valid spotlight cone");
+    fixture(sed_agent::runCommand("schema", { "scatterThings" }),
+        R"({"op":"scatterThings","surfaces":[[0,0]],"templates":["crate"],"seed":42,"count":5})",
+        true, "scatterThings schema admits valid scatter request");
     fixture(sed_agent::runCommand("schema", { "panelSwitch" }),
         R"({"op":"panelSwitch","owner":0,"mesh":0,"face":2,"cog":0,"symbol":"button","radius":0.022})",
         true, "the discovered panel switch schema accepts a placed Thing, face and activation binding");
