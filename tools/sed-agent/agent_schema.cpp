@@ -1786,7 +1786,9 @@ Json snapshotRequestSchema()
         { "camera", described(camera,
             "Explicit camera. Omit it to frame the level's drawn world surfaces automatically.") },
         { "fullbright", flag(false, "true draws textures at full brightness; false shades them as lighting says.") },
-        { "uvDiagnostic", flag(false, "Draw a read-only oriented ruler on resolved, textured world surfaces. Unavailable with indexed8bit.") },
+        { "uvDiagnostic", described(choice("oneOf", { type("boolean"), enumeration({ "none", "ruler", "asymmetric-f" }) }),
+            "Draw a read-only UV diagnostic overlay on textured world surfaces: true/\"ruler\" draws the oriented ruler, "
+            "\"asymmetric-f\" draws Cogking's 128x128 asymmetric 'F' + texel graduation overlay without mutating material bindings. Unavailable with indexed8bit.") },
         { "lighting", lightingSchema(
             "For software-v1, ambient (default) shades each sector by its ambient light. baked shades each corner by its stored light as the game "
             "combines it: max(sector extra light, min(1, corner light + face extra light)), interpolated across the face, "
@@ -1801,8 +1803,9 @@ Json snapshotRequestSchema()
     }, { "width", "height" }, false);
     allOf(result, bakedRefusesFullbright());
     allOf(result, indexedProfileRules());
-    auto diagnosticOff = type("boolean");
-    diagnosticOff.set("const", Json::makeBool(false));
+    auto diagnosticBoolOff = type("boolean");
+    diagnosticBoolOff.set("const", Json::makeBool(false));
+    auto diagnosticOff = choice("oneOf", { std::move(diagnosticBoolOff), constant("none") });
     allOf(result, condition(hasProperty("renderProfile", constant("indexed8bit")),
         propertyRule({{"uvDiagnostic", std::move(diagnosticOff)}})));
     Json orthographicRules = absent({ "fieldOfViewDegrees" });

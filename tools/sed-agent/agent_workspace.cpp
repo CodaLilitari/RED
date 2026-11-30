@@ -5550,7 +5550,8 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
                                         const bool fullbright, const bool cullBackFaces,
                                         const bool staticThings,
                                         const sed::render::SnapshotLighting lighting,
-                                        const bool drawPlayerStarts, const bool indexed, const bool uvDiagnostic = false)
+                                        const bool drawPlayerStarts, const bool indexed,
+                                        const sed::render::UvDiagnosticMode uvDiagnosticMode = sed::render::UvDiagnosticMode::none)
 {
     if (indexed)
     {
@@ -5672,7 +5673,8 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
     options.fullbright = fullbright;
     options.cullBackFaces = cullBackFaces;
     options.lighting = lighting;
-    options.uvDiagnostic = uvDiagnostic;
+    options.uvDiagnostic = (uvDiagnosticMode != sed::render::UvDiagnosticMode::none);
+    options.uvDiagnosticMode = uvDiagnosticMode;
     SnapshotRenderOutcome outcome{};
     if ( lighting == sed::render::SnapshotLighting::baked )
     {
@@ -6172,14 +6174,34 @@ Json cmdSnapshot(const std::vector<std::string>& args)
         fail(kExitUsage, "snapshot orthographic projection refuses 'fieldOfViewDegrees'");
     if (projection == "perspective" && ortho)
         fail(kExitUsage, "snapshot perspective projection refuses 'orthographicHeight'");
-    for (const char* key : { "fullbright", "cullBackFaces", "uvDiagnostic" })
+    for (const char* key : { "fullbright", "cullBackFaces" })
     {
         if (const Json* b = request.find(key); b && b->type != Json::Type::Bool)
             fail(kExitUsage, std::string("snapshot '") + key + "' must be a boolean");
     }
-    const Json* diagnostic = request.find("uvDiagnostic");
-    const bool uvDiagnostic = diagnostic && diagnostic->boolean;
-    if ( indexed && uvDiagnostic )
+    sed::render::UvDiagnosticMode uvDiagMode = sed::render::UvDiagnosticMode::none;
+    if ( const Json* diagnostic = request.find("uvDiagnostic") )
+    {
+        if ( diagnostic->type == Json::Type::Bool )
+        {
+            uvDiagMode = diagnostic->boolean
+                ? sed::render::UvDiagnosticMode::ruler
+                : sed::render::UvDiagnosticMode::none;
+        }
+        else if ( diagnostic->type == Json::Type::String )
+        {
+            const std::string modeStr = lower(diagnostic->str);
+            if ( modeStr == "none" ) uvDiagMode = sed::render::UvDiagnosticMode::none;
+            else if ( modeStr == "ruler" ) uvDiagMode = sed::render::UvDiagnosticMode::ruler;
+            else if ( modeStr == "asymmetric-f" ) uvDiagMode = sed::render::UvDiagnosticMode::asymmetricF;
+            else fail(kExitUsage, "snapshot 'uvDiagnostic' string must be \"none\", \"ruler\" or \"asymmetric-f\"");
+        }
+        else
+        {
+            fail(kExitUsage, "snapshot 'uvDiagnostic' must be a boolean or \"none\"|\"ruler\"|\"asymmetric-f\"");
+        }
+    }
+    if ( indexed && uvDiagMode != sed::render::UvDiagnosticMode::none )
     {
         fail(kExitUsage, "uvDiagnostic is not an indexed8bit render");
     }
@@ -6258,7 +6280,7 @@ Json cmdSnapshot(const std::vector<std::string>& args)
     {
         rendered = renderSnapshotPng(doc, set, camera, static_cast<int>(width),
                                      static_cast<int>(height), fullbright, cullBackFaces, staticThings, lighting,
-                                     drawPlayerStarts, indexed, uvDiagnostic);
+                                     drawPlayerStarts, indexed, uvDiagMode);
     }
     catch (const std::invalid_argument& e) { fail(kExitUsage, std::string("snapshot: ") + e.what()); }
     catch (const std::runtime_error& e) { fail(kExitInput, std::string("snapshot: ") + e.what()); }
@@ -6271,7 +6293,8 @@ Json cmdSnapshot(const std::vector<std::string>& args)
     Json out = Json::makeObject();
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("snapshot"));
-    if ( uvDiagnostic ) out.set("uvDiagnostic", Json::makeBool(true));
+    if ( uvDiagMode == sed::render::UvDiagnosticMode::ruler ) out.set("uvDiagnostic", Json::makeBool(true));
+    else if ( uvDiagMode == sed::render::UvDiagnosticMode::asymmetricF ) out.set("uvDiagnostic", Json::makeString("asymmetric-f"));
     out.set("inputSha256", Json::makeString(doc.inputSha256));
     out.set("sourceRevision", Json::makeString(doc.sourceRevision));
     out.set("output", Json::makeString(outputPath.string()));

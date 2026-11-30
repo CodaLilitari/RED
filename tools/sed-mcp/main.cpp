@@ -291,6 +291,25 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
         && collection->str == "thingModelSector" && !fileArray(request, "resourceArchives")) return false;
     if (tool == "sed_export_sectors_model")
         if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+    if (tool == "sed_model_lighting_plan" || tool == "sed_model_lighting_apply")
+    {
+        auto wbIt = request.object.find("worldBake");
+        if (wbIt != request.object.end() && wbIt->second.isObject())
+        {
+            auto lvlIt = wbIt->second.object.find("level");
+            if (lvlIt != wbIt->second.object.end())
+            {
+                if (lvlIt->second.type == Json::Type::String)
+                {
+                    if (!path(wbIt->second, "level")) return false;
+                }
+                else if (lvlIt->second.isObject())
+                {
+                    if (!path(lvlIt->second, "path")) return false;
+                }
+            }
+        }
+    }
     if (patch || tool == "sed_snapshot" || tool == "sed_overview" || tool == "sed_bindings"
         || tool == "sed_diagnose" || tool == "sed_item_placement_check")
         if (!fileArray(request, "resourceArchives") || !boundFile(request, "templateSource")) return false;

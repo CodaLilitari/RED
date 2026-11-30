@@ -975,6 +975,26 @@ void validateOptions(const ModelLightingOptions& options)
                 "directional light needs a finite nonzero direction.");
         }
     }
+    if ( options.worldBake.enabled )
+    {
+        const auto& wb = options.worldBake;
+        require(finite(wb.worldOrigin) && std::isfinite(wb.worldYawDeg),
+            "worldBake origin and yaw must be finite.");
+        require(finite(wb.sectorAmbient) && wb.sectorAmbient.r >= 0 && wb.sectorAmbient.g >= 0 && wb.sectorAmbient.b >= 0,
+            "worldBake sectorAmbient must be finite nonnegative RGB.");
+        require(finite(wb.skyColor) && wb.skyColor.r >= 0 && wb.skyColor.g >= 0 && wb.skyColor.b >= 0,
+            "worldBake skyColor must be finite nonnegative RGB.");
+        requireGrey(wb.sectorAmbient);
+        requireGrey(wb.skyColor);
+        require(wb.aoSamples <= 128u, "worldBake aoSamples must be <= 128.");
+        require(std::isfinite(wb.aoDistance) && wb.aoDistance > 0.0, "worldBake aoDistance must be positive finite.");
+        require(std::isfinite(wb.aoStrength) && wb.aoStrength >= 0.0 && wb.aoStrength <= 1.0,
+            "worldBake aoStrength must be in [0, 1].");
+        require(std::isfinite(wb.skyBounceIntensity) && wb.skyBounceIntensity >= 0.0,
+            "worldBake skyBounceIntensity must be nonnegative finite.");
+        require(std::isfinite(wb.wallBounceStrength) && wb.wallBounceStrength >= 0.0 && wb.wallBounceStrength <= 1.0,
+            "worldBake wallBounceStrength must be in [0, 1].");
+    }
 }
 
 struct Triangle
@@ -982,7 +1002,239 @@ struct Triangle
     TVector a;
     TVector b;
     TVector c;
+    ColorF radiance{ 0.0f, 0.0f, 0.0f, 1.0f };
+    bool isSky{ false };
 };
+
+constexpr double kWorldBakePi = 3.14159265358979323846;
+
+TVector rotateYawZ(const TVector& v, const double yawDeg) noexcept
+{
+    if ( std::abs(yawDeg) < 1e-12 )
+    {
+        return v;
+    }
+    const double rad = yawDeg * (kWorldBakePi / 180.0);
+    const double c = std::cos(rad);
+    const double s = std::sin(rad);
+    return { v.x * c - v.y * s, v.x * s + v.y * c, v.z };
+}
+
+double intersectTriangleDist(
+    const TVector& origin,
+    const TVector& direction,
+    const double maxDist,
+    const double bias,
+    const Triangle& tri) noexcept
+{
+    const TVector e1 = tri.b - tri.a;
+    const TVector e2 = tri.c - tri.a;
+    const TVector p = direction.Cross(e2);
+    const double det = e1.Dot(p);
+    if ( std::abs(det) <= 1e-12 )
+    {
+        return -1.0;
+    }
+    const double invDet = 1.0 / det;
+    const TVector tvec = origin - tri.a;
+    const double u = tvec.Dot(p) * invDet;
+    if ( u < -1e-7 || u > 1.0 + 1e-7 )
+    {
+        return -1.0;
+    }
+    const TVector q = tvec.Cross(e1);
+    const double v = direction.Dot(q) * invDet;
+    if ( v < -1e-7 || u + v > 1.0 + 1e-7 )
+    {
+        return -1.0;
+    }
+    const double dist = e2.Dot(q) * invDet;
+    if ( dist > bias && dist < maxDist - bias )
+    {
+        return dist;
+    }
+    return -1.0;
+}
+
+struct WorldBvh
+{
+    struct Node
+    {
+        double lo[3]{};
+        double hi[3]{};
+        std::uint32_t left{ 0 };
+        std::uint32_t right{ 0 };
+        std::uint32_t first{ 0 };
+        std::uint32_t count{ 0 };
+    };
+
+    std::vector<Triangle> tris{};
+    std::vector<Node> nodes{};
+
+    static bool hitBox(const Node& n, const TVector& o, const TVector& invD, const double tMax) noexcept
+    {
+        const double ox[3]{ o.x, o.y, o.z };
+        const double id[3]{ invD.x, invD.y, invD.z };
+        double t0 = 0.0;
+        double t1 = tMax;
+        for ( int ax = 0; ax < 3; ++ax )
+        {
+            double a = (n.lo[ax] - ox[ax]) * id[ax];
+            double b = (n.hi[ax] - ox[ax]) * id[ax];
+            if ( a > b ) std::swap(a, b);
+            t0 = std::max(t0, a);
+            t1 = std::min(t1, b);
+            if ( t1 < t0 ) return false;
+        }
+        return true;
+    }
+
+    void build(std::vector<Triangle> input)
+    {
+        tris = std::move(input);
+        nodes.clear();
+        if ( tris.empty() ) return;
+        nodes.reserve(tris.size() * 2u);
+        (void)buildRange(0u, static_cast<std::uint32_t>(tris.size()));
+    }
+
+    std::uint32_t buildRange(const std::uint32_t first, const std::uint32_t count)
+    {
+        const auto nodeIdx = static_cast<std::uint32_t>(nodes.size());
+        nodes.push_back(Node{});
+        double lo[3]{ std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity() };
+        double hi[3]{ -std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity() };
+        for ( std::uint32_t i = first; i < first + count; ++i )
+        {
+            for ( const TVector& p : { tris[i].a, tris[i].b, tris[i].c } )
+            {
+                lo[0] = std::min(lo[0], p.x); lo[1] = std::min(lo[1], p.y); lo[2] = std::min(lo[2], p.z);
+                hi[0] = std::max(hi[0], p.x); hi[1] = std::max(hi[1], p.y); hi[2] = std::max(hi[2], p.z);
+            }
+        }
+        for ( int k = 0; k < 3; ++k )
+        {
+            nodes[nodeIdx].lo[k] = lo[k] - 1e-6;
+            nodes[nodeIdx].hi[k] = hi[k] + 1e-6;
+        }
+        if ( count <= 6u )
+        {
+            nodes[nodeIdx].first = first;
+            nodes[nodeIdx].count = count;
+            return nodeIdx;
+        }
+        int bestAxis = 0;
+        double bestSpan = hi[0] - lo[0];
+        if ( hi[1] - lo[1] > bestSpan ) { bestAxis = 1; bestSpan = hi[1] - lo[1]; }
+        if ( hi[2] - lo[2] > bestSpan ) { bestAxis = 2; bestSpan = hi[2] - lo[2]; }
+        const std::uint32_t mid = first + count / 2u;
+        std::nth_element(tris.begin() + first, tris.begin() + mid, tris.begin() + first + count,
+            [bestAxis](const Triangle& l, const Triangle& r) {
+                const auto c = [bestAxis](const Triangle& t) {
+                    if ( bestAxis == 0 ) return t.a.x + t.b.x + t.c.x;
+                    if ( bestAxis == 1 ) return t.a.y + t.b.y + t.c.y;
+                    return t.a.z + t.b.z + t.c.z;
+                };
+                return c(l) < c(r);
+            });
+        const std::uint32_t leftIdx = buildRange(first, mid - first);
+        const std::uint32_t rightIdx = buildRange(mid, first + count - mid);
+        nodes[nodeIdx].left = leftIdx;
+        nodes[nodeIdx].right = rightIdx;
+        nodes[nodeIdx].count = 0u;
+        return nodeIdx;
+    }
+
+    [[nodiscard]] bool anySolidHit(const TVector& o, const TVector& d, const double maxDist, const double bias) const noexcept
+    {
+        if ( nodes.empty() ) return false;
+        const TVector invD{
+            std::abs(d.x) > 1e-15 ? 1.0 / d.x : (d.x >= 0 ? 1e15 : -1e15),
+            std::abs(d.y) > 1e-15 ? 1.0 / d.y : (d.y >= 0 ? 1e15 : -1e15),
+            std::abs(d.z) > 1e-15 ? 1.0 / d.z : (d.z >= 0 ? 1e15 : -1e15)
+        };
+        std::array<std::uint32_t, 64> stack{};
+        std::size_t sp = 0;
+        stack[sp++] = 0u;
+        while ( sp > 0 )
+        {
+            const Node& n = nodes[stack[--sp]];
+            if ( !hitBox(n, o, invD, maxDist) ) continue;
+            if ( n.count > 0u )
+            {
+                for ( std::uint32_t i = n.first; i < n.first + n.count; ++i )
+                {
+                    if ( tris[i].isSky ) continue;
+                    if ( intersectTriangleDist(o, d, maxDist, bias, tris[i]) > 0.0 )
+                    {
+                        return true;
+                    }
+                }
+            }
+            else if ( sp + 2 <= stack.size() )
+            {
+                stack[sp++] = n.left;
+                stack[sp++] = n.right;
+            }
+        }
+        return false;
+    }
+
+    struct Hit
+    {
+        bool hit{ false };
+        double dist{ std::numeric_limits<double>::infinity() };
+        bool isSky{ false };
+        ColorF radiance{ 0.0f, 0.0f, 0.0f, 1.0f };
+    };
+
+    [[nodiscard]] Hit closestHit(const TVector& o, const TVector& d, const double maxDist, const double bias) const noexcept
+    {
+        Hit best{};
+        best.dist = maxDist;
+        if ( nodes.empty() ) return best;
+        const TVector invD{
+            std::abs(d.x) > 1e-15 ? 1.0 / d.x : (d.x >= 0 ? 1e15 : -1e15),
+            std::abs(d.y) > 1e-15 ? 1.0 / d.y : (d.y >= 0 ? 1e15 : -1e15),
+            std::abs(d.z) > 1e-15 ? 1.0 / d.z : (d.z >= 0 ? 1e15 : -1e15)
+        };
+        std::array<std::uint32_t, 64> stack{};
+        std::size_t sp = 0;
+        stack[sp++] = 0u;
+        while ( sp > 0 )
+        {
+            const Node& n = nodes[stack[--sp]];
+            if ( !hitBox(n, o, invD, best.dist) ) continue;
+            if ( n.count > 0u )
+            {
+                for ( std::uint32_t i = n.first; i < n.first + n.count; ++i )
+                {
+                    const double t = intersectTriangleDist(o, d, best.dist, bias, tris[i]);
+                    if ( t > 0.0 && t < best.dist )
+                    {
+                        best.hit = true;
+                        best.dist = t;
+                        best.isSky = tris[i].isSky;
+                        best.radiance = tris[i].radiance;
+                    }
+                }
+            }
+            else if ( sp + 2 <= stack.size() )
+            {
+                stack[sp++] = n.left;
+                stack[sp++] = n.right;
+            }
+        }
+        return best;
+    }
+};
+
+void buildTangentFrame(const TVector& n, TVector& t, TVector& b) noexcept
+{
+    const TVector ref = (std::abs(n.z) < 0.9) ? TVector{ 0.0, 0.0, 1.0 } : TVector{ 1.0, 0.0, 0.0 };
+    t = unit(ref.Cross(n));
+    b = unit(n.Cross(t));
+}
 
 TVector position(const Model3doVertex& vertex)
 {
@@ -1290,11 +1542,35 @@ ModelLightingBakeResult bakeModelLighting(
     result.before = inspect(source, document, work);
     require(result.before.sharedMeshes == 0, "shared source mesh instances require independent geometry before baking.");
     std::vector<Replacement> replacements;
+    double visSum = 0.0;
+    std::size_t visCount = 0;
+    const bool useWorldBake = options.worldBake.enabled;
     for ( std::size_t lod = 0; lod < document.geosets.size(); ++lod )
     {
         work.charge(document.transformVisits[lod]);
         auto model = load(source, lod, true, work);
-        const auto triangles = options.selfOcclusion ? occluders(model, options.limits, work) : std::vector<Triangle>{};
+        const auto selfTris = options.selfOcclusion ? occluders(model, options.limits, work) : std::vector<Triangle>{};
+        WorldBvh worldBvh{};
+        if ( useWorldBake )
+        {
+            std::vector<Triangle> combined;
+            combined.reserve(options.worldBake.worldOccluders.size() + selfTris.size());
+            for ( const auto& wt : options.worldBake.worldOccluders )
+            {
+                combined.push_back({ wt.a, wt.b, wt.c, wt.radiance, wt.isSky });
+            }
+            for ( const auto& st : selfTris )
+            {
+                combined.push_back({
+                    options.worldBake.worldOrigin + rotateYawZ(st.a, options.worldBake.worldYawDeg),
+                    options.worldBake.worldOrigin + rotateYawZ(st.b, options.worldBake.worldYawDeg),
+                    options.worldBake.worldOrigin + rotateYawZ(st.c, options.worldBake.worldYawDeg),
+                    ColorF{ 0.0f, 0.0f, 0.0f, 1.0f },
+                    false
+                });
+            }
+            worldBvh.build(std::move(combined));
+        }
         require(model.meshSourceIndices.size() == model.meshes.size(), "missing source-mesh identity.");
         for ( std::size_t m = 0; m < model.meshes.size(); ++m )
         {
@@ -1306,23 +1582,106 @@ ModelLightingBakeResult bakeModelLighting(
             require(slots.vertices.size() == mesh.vertices.size(), "transformed vertex identity mismatch.");
             // Admit the full potential ray work, not only a lucky early hit.
             work.product(mesh.vertices.size(), options.lights.size());
-            if ( options.selfOcclusion )
+            if ( !useWorldBake && options.selfOcclusion )
             {
                 require(options.lights.empty() || mesh.vertices.size() <= work.remaining / options.lights.size(),
                     "shadow work budget exceeded.");
-                work.product(mesh.vertices.size() * options.lights.size(), triangles.size());
+                work.product(mesh.vertices.size() * options.lights.size(), selfTris.size());
+            }
+            else if ( useWorldBake && options.worldBake.aoSamples > 0u )
+            {
+                work.product(mesh.vertices.size(), options.worldBake.aoSamples);
             }
             for ( std::size_t v = 0; v < mesh.vertices.size(); ++v )
             {
                 work.charge();
                 const auto& slot = slots.vertices[v];
-                const TVector point = position(mesh.vertices[v]);
-                const TVector normal = v < mesh.vertexNormals.size() ? unit(mesh.vertexNormals[v]) : TVector{};
-                if ( normal.x == 0 && normal.y == 0 && normal.z == 0 )
+                const TVector localPoint = position(mesh.vertices[v]);
+                const TVector localNormal = v < mesh.vertexNormals.size() ? unit(mesh.vertexNormals[v]) : TVector{};
+                const TVector point = useWorldBake
+                    ? (options.worldBake.worldOrigin + rotateYawZ(localPoint, options.worldBake.worldYawDeg))
+                    : localPoint;
+                const TVector normal = useWorldBake
+                    ? unit(rotateYawZ(localNormal, options.worldBake.worldYawDeg))
+                    : localNormal;
+                const bool hasNormal = !(normal.x == 0 && normal.y == 0 && normal.z == 0);
+                if ( !hasNormal )
                 {
                     ++result.zeroNormalVertices;
                 }
+
                 std::array<double, 3> values{ options.ambient.r, options.ambient.g, options.ambient.b };
+                if ( useWorldBake )
+                {
+                    const auto& wb = options.worldBake;
+                    const bool explicitAmbient = !options.ambient.isRGBZero();
+                    const ColorF baseAmb = explicitAmbient ? options.ambient : wb.sectorAmbient;
+                    double avgVis = 1.0;
+                    std::array<double, 3> skyAccum{ 0.0, 0.0, 0.0 };
+                    std::array<double, 3> bounceAccum{ 0.0, 0.0, 0.0 };
+                    if ( wb.aoSamples > 0u && hasNormal )
+                    {
+                        TVector tanU{}, tanV{};
+                        buildTangentFrame(normal, tanU, tanV);
+                        constexpr double kGoldenAngle = 2.39996322972865332; // 2*pi / phi^2
+                        const double rayBias = std::max(options.shadowBias, 1e-4);
+                        const TVector rayOrigin{
+                            point.x + normal.x * rayBias,
+                            point.y + normal.y * rayBias,
+                            point.z + normal.z * rayBias
+                        };
+                        const double maxRayDist = std::max(wb.aoDistance, 64.0);
+                        double visAcc = 0.0;
+                        for ( std::uint32_t s = 0; s < wb.aoSamples; ++s )
+                        {
+                            if ( (s & 15u) == 0u ) checkCancelled(&options);
+                            const double u = (static_cast<double>(s) + 0.5) / static_cast<double>(wb.aoSamples);
+                            const double r = std::sqrt(u);
+                            const double z = std::sqrt(std::max(0.0, 1.0 - u));
+                            const double phi = static_cast<double>(s) * kGoldenAngle;
+                            const double cx = r * std::cos(phi);
+                            const double cy = r * std::sin(phi);
+                            const TVector dir = unit({
+                                tanU.x * cx + tanV.x * cy + normal.x * z,
+                                tanU.y * cx + tanV.y * cy + normal.y * z,
+                                tanU.z * cx + tanV.z * cy + normal.z * z
+                            });
+                            const WorldBvh::Hit h = worldBvh.closestHit(rayOrigin, dir, maxRayDist, options.shadowBias);
+                            if ( !h.hit || h.isSky )
+                            {
+                                visAcc += 1.0;
+                                if ( wb.skyBounceIntensity > 0.0 )
+                                {
+                                    skyAccum[0] += wb.skyBounceIntensity * wb.skyColor.r;
+                                    skyAccum[1] += wb.skyBounceIntensity * wb.skyColor.g;
+                                    skyAccum[2] += wb.skyBounceIntensity * wb.skyColor.b;
+                                }
+                            }
+                            else
+                            {
+                                visAcc += (h.dist < wb.aoDistance) ? (h.dist / wb.aoDistance) : 1.0;
+                                if ( wb.wallBounceStrength > 0.0 )
+                                {
+                                    bounceAccum[0] += h.radiance.r * wb.wallBounceStrength;
+                                    bounceAccum[1] += h.radiance.g * wb.wallBounceStrength;
+                                    bounceAccum[2] += h.radiance.b * wb.wallBounceStrength;
+                                    ++result.worldBounceHits;
+                                }
+                            }
+                        }
+                        avgVis = visAcc / static_cast<double>(wb.aoSamples);
+                        visSum += avgVis;
+                        ++visCount;
+                        const double invN = 1.0 / static_cast<double>(wb.aoSamples);
+                        skyAccum[0] *= invN; skyAccum[1] *= invN; skyAccum[2] *= invN;
+                        bounceAccum[0] *= invN; bounceAccum[1] *= invN; bounceAccum[2] *= invN;
+                    }
+                    const double aoFactor = 1.0 - wb.aoStrength * (1.0 - avgVis);
+                    values[0] = baseAmb.r * aoFactor + skyAccum[0] + bounceAccum[0];
+                    values[1] = baseAmb.g * aoFactor + skyAccum[1] + bounceAccum[1];
+                    values[2] = baseAmb.b * aoFactor + skyAccum[2] + bounceAccum[2];
+                }
+
                 if ( options.blend == ModelLightingBlend::Add )
                 {
                     values[0] += slot.original.r;
@@ -1359,16 +1718,29 @@ ModelLightingBakeResult bakeModelLighting(
                         continue;
                     }
                     bool shadowed = false;
-                    for ( std::size_t t = 0; t < triangles.size(); ++t )
+                    if ( useWorldBake )
                     {
-                        if ( (t & 63u) == 0 )
+                        const double rayBias = std::max(options.shadowBias, 1e-4);
+                        const TVector rayOrigin{
+                            point.x + normal.x * rayBias,
+                            point.y + normal.y * rayBias,
+                            point.z + normal.z * rayBias
+                        };
+                        shadowed = worldBvh.anySolidHit(rayOrigin, toward, distance, options.shadowBias);
+                    }
+                    else
+                    {
+                        for ( std::size_t t = 0; t < selfTris.size(); ++t )
                         {
-                            checkCancelled(&options);
-                        }
-                        if ( blocked(point, toward, distance, options.shadowBias, triangles[t]) )
-                        {
-                            shadowed = true;
-                            break;
+                            if ( (t & 63u) == 0 )
+                            {
+                                checkCancelled(&options);
+                            }
+                            if ( blocked(point, toward, distance, options.shadowBias, selfTris[t]) )
+                            {
+                                shadowed = true;
+                                break;
+                            }
                         }
                     }
                     if ( shadowed )
@@ -1380,6 +1752,18 @@ ModelLightingBakeResult bakeModelLighting(
                     values[0] += amount * light.color.r;
                     values[1] += amount * light.color.g;
                     values[2] += amount * light.color.b;
+                }
+
+                if ( useWorldBake && options.worldBake.relativeToSectorAmbient )
+                {
+                    values[0] -= options.worldBake.sectorAmbient.r;
+                    values[1] -= options.worldBake.sectorAmbient.g;
+                    values[2] -= options.worldBake.sectorAmbient.b;
+                }
+                if ( options.profile == ModelLightingProfile::ClassicScalar && useWorldBake )
+                {
+                    const double mono = 0.299 * values[0] + 0.587 * values[1] + 0.114 * values[2];
+                    values = { mono, mono, mono };
                 }
                 bool changed = false;
                 bool clamped = false;
@@ -1399,6 +1783,10 @@ ModelLightingBakeResult bakeModelLighting(
                 result.clampedVertices += clamped ? 1u : 0u;
             }
         }
+    }
+    if ( visCount > 0u )
+    {
+        result.meanHemisphereVisibility = visSum / static_cast<double>(visCount);
     }
     result.text = publishText(view(source), replacements, options.limits, work);
     const auto output = std::as_bytes(std::span(result.text.data(), result.text.size()));

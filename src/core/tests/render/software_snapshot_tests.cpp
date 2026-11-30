@@ -794,6 +794,42 @@ void runSoftwareSnapshotTests()
             }
         }
     }
+
+    // Non-destructive uvDiagnostic: "asymmetric-f" (Cogking's 128x128 asymmetric "F" + texel graduation).
+    {
+        auto renderQuadUv = [](const std::array<TexVertex, 4>& uvs, const bool withMat) {
+            Level lvl = quadLevel();
+            lvl.uvCoordinateSpace = UvCoordinateSpace::Normalized;
+            lvl.sectors[0].surfaces[0].texVertices.assign(uvs.begin(), uvs.end());
+            const std::string origMat = lvl.sectors[0].surfaces[0].material;
+            SoftwareSnapshotOptions opt{};
+            opt.width = 64;
+            opt.height = 64;
+            opt.camera.position = { 0.0, 0.0, 2.0 };
+            opt.camera.target = { 0.0, 0.0, 0.0 };
+            opt.camera.orthographic = true;
+            opt.camera.orthographicHeight = 2.0;
+            opt.uvDiagnosticMode = UvDiagnosticMode::asymmetricF;
+            const SnapshotMaterial mat = redMaterial();
+            const SnapshotMaterialResolver res = [&](const std::string_view) -> const SnapshotMaterial* {
+                return withMat ? &mat : nullptr;
+            };
+            const auto out = renderSoftwareSnapshot(lvl, res, opt);
+            check(lvl.sectors[0].surfaces[0].material == origMat,
+                "uvDiagnostic asymmetric-f never mutates surface material binding");
+            check(isPng(out.png) && out.trianglesDrawn == 2, "asymmetric-f produces valid PNG");
+            return storedPngScanlines(out.png);
+        };
+        const auto normal = renderQuadUv({ TexVertex{ 0, 0 }, TexVertex{ 1, 0 }, TexVertex{ 1, 1 }, TexVertex{ 0, 1 } }, true);
+        const auto greybox = renderQuadUv({ TexVertex{ 0, 0 }, TexVertex{ 1, 0 }, TexVertex{ 1, 1 }, TexVertex{ 0, 1 } }, false);
+        const auto mirrorU = renderQuadUv({ TexVertex{ 1, 0 }, TexVertex{ 0, 0 }, TexVertex{ 0, 1 }, TexVertex{ 1, 1 } }, true);
+        const auto flipV = renderQuadUv({ TexVertex{ 0, 1 }, TexVertex{ 1, 1 }, TexVertex{ 1, 0 }, TexVertex{ 0, 0 } }, true);
+        const auto rot90 = renderQuadUv({ TexVertex{ 0, 1 }, TexVertex{ 0, 0 }, TexVertex{ 1, 0 }, TexVertex{ 1, 1 } }, true);
+        check(!normal.empty() && normal == greybox,
+            "asymmetric-f renders identically on greybox levels without mounted MATs");
+        check(normal != mirrorU && normal != flipV && normal != rot90 && mirrorU != flipV,
+            "asymmetric-f strictly distinguishes normal, mirrored-U, flipped-V, and 90-degree rotated UVs");
+    }
 }
 
 } // namespace sed::tests

@@ -1428,6 +1428,39 @@ void communityParityRoutes()
         })")));
         check(lumenPlan.find("ok") && lumenPlan.find("ok")->boolean,
             "buildArchitecturalRelief and carveWallFixture plan cleanly via sed_plan");
+
+        // uvDiagnostic: "asymmetric-f" via sed_snapshot
+        Json asymArgs = requestArgs("level.jkl", object(R"({"width":64,"height":64,"uvDiagnostic":"asymmetric-f"})"));
+        asymArgs.set("output", Json::makeString("asym_f.png"));
+        const auto mcpAsym = call("sed_snapshot", asymArgs);
+        check(mcpAsym.find("ok") && mcpAsym.find("ok")->boolean
+                && stringField(mcpAsym, "uvDiagnostic") == "asymmetric-f"
+                && fs::exists(g_workspace / "asym_f.png"),
+            "sed_snapshot accepts uvDiagnostic='asymmetric-f' non-destructively");
+
+        // World-space raytraced 3DO vertex-AO & bounce baking via sed_model_lighting_plan
+        const auto inspExported = call("sed_model_lighting_inspect", object(R"({"path":"exported_sec0.3do"})"));
+        const std::string expSha = stringField(inspExported, "inputSha256");
+        Json wbReq = object(R"({
+            "schemaVersion": 1,
+            "profile": "jk",
+            "worldBake": {
+                "level": "level.jkl",
+                "sector": 0,
+                "position": [0, 0, 0],
+                "aoSamples": 16,
+                "aoStrength": 0.5,
+                "skyBounceIntensity": 0.2,
+                "wallBounceStrength": 0.3,
+                "relativeToSectorAmbient": true
+            }
+        })");
+        wbReq.set("inputSha256", Json::makeString(expSha));
+        const auto wbPlan = call("sed_model_lighting_plan", requestArgs("exported_sec0.3do", wbReq));
+        check(wbPlan.find("ok") && wbPlan.find("ok")->boolean
+                && stringField(wbPlan, "coordinateSpace") == "world-space-raytraced"
+                && wbPlan.find("worldBake") != nullptr,
+            "sed_model_lighting_plan runs world-space raytraced AO & bounce baking against a level");
     }
 }
 } // namespace

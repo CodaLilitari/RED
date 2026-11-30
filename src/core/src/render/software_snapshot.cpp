@@ -39,6 +39,100 @@ std::array<double, 3> uvRuler(double u, double v) noexcept
         : std::array<double, 3>{0.42, 0.45, 0.49};
 }
 
+// Cogking's 128x128 asymmetric "F" + texel graduation overlay.
+// Strictly asymmetric under U-mirror, V-flip, and 90/180/270-degree rotations,
+// with 16/32/64/128-texel graduations and directional +U/+V bars.
+std::array<double, 3> uvAsymmetricF(double u, double v) noexcept
+{
+    u -= std::floor(u);
+    v -= std::floor(v);
+    const double tx = u * 128.0;
+    const double ty = v * 128.0;
+    const int ix = std::clamp(static_cast<int>(tx), 0, 127);
+    const int iy = std::clamp(static_cast<int>(ty), 0, 127);
+
+    // 128-texel outer tile border (2 texels wide) in crisp yellow-gold.
+    if ( ix < 2 || ix >= 126 || iy < 2 || iy >= 126 )
+    {
+        // 16-texel graduation notches along the outer frame.
+        if ( (ix % 16 == 0) || (iy % 16 == 0) )
+        {
+            return { 0.08, 0.08, 0.10 };
+        }
+        return { 0.96, 0.88, 0.18 };
+    }
+
+    // Directional +U arrow bar along top edge (orange) and +V arrow bar along left edge (cyan).
+    const bool uShaft = (iy >= 5 && iy < 10 && ix >= 12 && ix < 92);
+    const bool uHead = (ix >= 84 && ix < 98 && std::abs(iy - 7) <= (97 - ix) / 2);
+    if ( uShaft || uHead )
+    {
+        return { 1.0, 0.45, 0.08 };
+    }
+    const bool vShaft = (ix >= 5 && ix < 10 && iy >= 12 && iy < 76);
+    const bool vHead = (iy >= 68 && iy < 82 && std::abs(ix - 7) <= (81 - iy) / 2);
+    if ( vShaft || vHead )
+    {
+        return { 0.08, 0.85, 1.0 };
+    }
+
+    // Bold asymmetric "F" glyph with top-bar right serif drop (unique under all 8 dihedral symmetries).
+    auto inGlyph = [](const int x, const int y, const int pad) noexcept -> bool {
+        const bool stem = (x >= 32 - pad && x < 48 + pad && y >= 24 - pad && y < 106 + pad);
+        const bool topBar = (x >= 32 - pad && x < 100 + pad && y >= 24 - pad && y < 40 + pad);
+        const bool topSerif = (x >= 88 - pad && x < 100 + pad && y >= 40 - pad && y < 50 + pad);
+        const bool midBar = (x >= 32 - pad && x < 80 + pad && y >= 58 - pad && y < 72 + pad);
+        return stem || topBar || topSerif || midBar;
+    };
+    if ( inGlyph(ix, iy, 0) )
+    {
+        return { 0.98, 0.98, 0.98 };
+    }
+    if ( inGlyph(ix, iy, 2) )
+    {
+        return { 0.06, 0.06, 0.08 };
+    }
+
+    // 64-texel quadrant crosshairs & 16-texel graduation ticks.
+    if ( ix == 64 || iy == 64 )
+    {
+        return { 0.80, 0.80, 0.82 };
+    }
+    if ( (ix % 16 == 0) || (iy % 16 == 0) )
+    {
+        const bool major32 = (ix % 32 == 0) || (iy % 32 == 0);
+        return major32 ? std::array<double, 3>{ 0.56, 0.58, 0.62 }
+                       : std::array<double, 3>{ 0.34, 0.36, 0.40 };
+    }
+
+    // Distinct quadrant-tinted 16-texel checker for instant orientation + density read.
+    const bool even = ((ix / 16) + (iy / 16)) % 2 == 0;
+    const bool rightHalf = ix >= 64;
+    const bool bottomHalf = iy >= 64;
+    if ( !rightHalf && !bottomHalf )
+    {
+        return even ? std::array<double, 3>{ 0.16, 0.22, 0.32 } : std::array<double, 3>{ 0.26, 0.34, 0.46 };
+    }
+    if ( rightHalf && !bottomHalf )
+    {
+        return even ? std::array<double, 3>{ 0.30, 0.23, 0.16 } : std::array<double, 3>{ 0.44, 0.35, 0.25 };
+    }
+    if ( !rightHalf && bottomHalf )
+    {
+        return even ? std::array<double, 3>{ 0.14, 0.28, 0.26 } : std::array<double, 3>{ 0.22, 0.40, 0.38 };
+    }
+    return even ? std::array<double, 3>{ 0.28, 0.18, 0.24 } : std::array<double, 3>{ 0.40, 0.28, 0.35 };
+}
+
+UvDiagnosticMode effectiveUvDiagnosticMode(const SoftwareSnapshotOptions& options) noexcept
+{
+    if ( options.uvDiagnosticMode != UvDiagnosticMode::none )
+    {
+        return options.uvDiagnosticMode;
+    }
+    return options.uvDiagnostic ? UvDiagnosticMode::ruler : UvDiagnosticMode::none;
+}
+
 struct ViewVertex
 {
     double x{}; // view-space (right)
@@ -193,9 +287,10 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
     {
         throw std::invalid_argument("snapshot dimensions must be positive");
     }
+    const UvDiagnosticMode diagMode = effectiveUvDiagnosticMode(options);
     if (options.indexed8bit)
     {
-        if ( options.uvDiagnostic )
+        if ( diagMode != UvDiagnosticMode::none )
         {
             throw std::invalid_argument("uvDiagnostic is not an indexed8bit render");
         }
@@ -372,9 +467,10 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
             {
                 material = materials(surface.material);
             }
-            const bool drawRuler = options.uvDiagnostic && !thing && surface.geo >= 4
-                && material && !material->image.empty()
-                && !(surface.surfaceFlags & (SF_SkyHorizon | SF_SkyCeiling));
+            const bool drawRuler = !thing && surface.geo >= 4
+                && !(surface.surfaceFlags & (SF_SkyHorizon | SF_SkyCeiling))
+                && ((diagMode == UvDiagnosticMode::ruler && material && !material->image.empty())
+                    || diagMode == UvDiagnosticMode::asymmetricF);
             if (material || indexed) ++result.materialsUsed; else ++result.materialsMissing;
 
             std::vector<ViewVertex> poly{};
@@ -641,7 +737,18 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
                         }
                         if ( drawRuler )
                         {
-                            rgb = uvRuler(u, v);
+                            double du = u;
+                            double dv = v;
+                            if ( diagMode == UvDiagnosticMode::asymmetricF
+                                && (!material || material->image.empty())
+                                && uvSpace == UvCoordinateSpace::TexturePixels )
+                            {
+                                du /= 128.0;
+                                dv /= 128.0;
+                            }
+                            rgb = (diagMode == UvDiagnosticMode::asymmetricF)
+                                ? uvAsymmetricF(du, dv)
+                                : uvRuler(du, dv);
                             lightR = lightG = lightB = 1.0;
                         }
                         const std::array<double, 3> lit{ std::clamp(rgb[0] * lightR, 0.0, 1.0) * 255.0,
