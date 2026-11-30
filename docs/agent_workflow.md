@@ -1082,6 +1082,97 @@ white is entry 16 (fullbright) and entry 255 (lit). The wall then has white spec
   `lightingAdjustments`), `cog-check` retail source `hazards`, and `validate` (`sed_diagnose`) `cog-difficulty-recycling`
   and `jk-extended-rgb-non-retail` warnings.
 
+### Using the community operations
+
+What the operations and commands of the section above take and do, written down after running them; lowering
+logical COG bindings (`lower-split-cogs`) is described from its source and tests, not from a run. The schema
+(`red-agent schema <operation>`) has the exact types and limits.
+
+**Where they keep their data.** Spotlights, lighting adjustments, emissive overrides, the extended-RGB switch,
+selection sets, linked prefabs, logical COG bindings and editor flags are stored in a `.sed` project (its `lmet`,
+`wmet` and `lcog` sections) and nowhere in a JKL. On a JKL these operations run, a bake later in the same patch does
+use them, and the output does not hold them: the receipt of `plan`, `apply` and `convert` lists what was left out in
+`projectMetadataDropped`. To keep them, `convert` the level to a `.sed`, patch that, and `convert` to JKL to export.
+
+**Geometry**
+
+- `compileCsgBrushes {brushes, autoAdjoin?}`: each brush is `{op: "add" | "subtract", min, max, material?,
+  logicalSectorId?, logicalFaceId?}`, a box by its corners. Order matters. The first additive brush is a whole room;
+  a later additive brush keeps only what lies outside the earlier ones; a subtractive brush is cut out of every room
+  made so far. Every piece is convex and, with `autoAdjoin`, joined to its neighbours. A brush pushed a little way
+  into a room therefore makes a doorway. The report lists `createdSectors` and `adjoinsCreated`.
+- `importConvexMeshSector {modelFile, meshIndex?, material?, autoAdjoin?}`: one mesh of a 3DO becomes a room. The
+  mesh must be closed and convex; faces that point outward, as a model's do, are turned inward. `modelFile` is a
+  path read at `plan` and again at `apply`; the output hash catches a file that changed in between.
+- `cleaveSectorByThreeVertices {sector, a, b, c}`: `a`, `b` and `c` are `[sector, vertex]` pairs naming three
+  corners; the room is cut by the plane through them. Refused when they lie on one line or the plane misses the room.
+- `extrudeSurfaceDirectional {sector, surface, offset, capScale?}`: a new room from a free face, pushed along the
+  vector `offset` and not only along the face's normal; `capScale` below 1 narrows the far end.
+- `buildOptimizedTerrain {origin, cellSize, headroom, columns, rows, heights, heightTolerance?}`: `heights` has one
+  value per cell, `columns * rows` of them, row by row (`row * columns + column`). Neighbouring cells of one height
+  (within `heightTolerance`) are merged into one rectangular room, so a 6 by 6 grid of two flat halves is two rooms.
+- `scatterThings {surfaces, templates, count, seed, minSpacing?, wallClearance?, maxSlopeDegrees?, heightOffset?,
+  randomYaw?, layer?}`: places `count` Things on the listed faces, the same places for the same `seed`.
+  `wallClearance` is measured to the edge of the whole floor a face is part of, so seams in a cut-up floor do not
+  count as walls. The report gives `attempts` and how many points each rule refused; fewer Things than asked means
+  the faces are full at that spacing.
+- `buildFlowingWater {sectors, thrustSpeed?, surfaceScrollSpeed?, tint?, waterMaterial?, floodgateDoorThing?}`:
+  marks the rooms as water, gives them a current and writes a COG for it (`generatedScriptText` in the report). One
+  direction serves every room listed: a channel that turns needs one call per straight run.
+
+**Light (kept in a `.sed`)**
+
+- `setSpotlight {light, direction?, innerConeDeg?, outerConeDeg?, clear?}`: narrows a light to a cone for the bake.
+  Full strength inside the inner cone, none outside the outer. The `lights` query shows it as `spotlight`.
+- `setLightingAdjustment {sector, surface, corner, rgb, override?}`: a correction to one corner's baked light that
+  outlives bakes: added to what the bake computes, or with `override` put in its place. It is applied at the next
+  `bakeLighting`, `relightSurfaces` or `relightLayers`, not when it is set, and it is applied once however many
+  times the level is baked. On a JK level, which stores one light value per corner, the value is the mean of `rgb`.
+  `clearLightingAdjustments {sectors?}` removes the records; the corners keep their light until the next bake.
+- `relightSurfaces {surfaces, angleShading?, waterAbsorption?}` and `relightLayers {layers, ...}` bake only those
+  faces, with the default bake settings. They do not know the intensity, range, bounce or sky your last
+  `bakeLighting` used, so use them on a level baked with defaults, or bake the level again.
+- `setEmissiveOverride {material, enabled?, rgb?, intensity?, range?, remove?}`: makes the bake treat a material as
+  a light source, or stops it treating one as such. `query emissiveOverrides` lists them.
+- `setExtendedRgbLightingForJk {enabled}`: stores coloured light in a JK level for OpenJKDF2. Retail JK ignores it,
+  and `validate` says so with `jk-extended-rgb-non-retail`.
+
+**Project bookkeeping (kept in a `.sed`)**
+
+- `registerLinkedPrefab {name, sectors, primarySector?}` reports a `definitionId`; `placeLinkedPrefab {definitionId,
+  origin, rotation?, materialOverrides?}` builds a copy and reports its `instanceId` and rooms; `detachLinkedPrefab
+  {instanceId}` keeps the rooms and drops the link. `query linkedPrefabs` lists definitions with their instances.
+- `upsertSelectionSet {name, sectors?, surfaces?, things?, lights?}` and `removeSelectionSet {name}`; `query
+  selectionSets`. `query {"collection":"adjoinHops","seedSectors":[...],"maxHops":n}` lists the rooms within `n`
+  portals of the seeds.
+- `setEditorFlags {sectors?, things?, pinned?, ghost?, doNotExport?}`: `doNotExport` marks guide Things and rooms.
+  `convert --strip-do-not-export` and `play-from-here` leave them out of the JKL they write.
+- `ensureLogicalCogBindings {}` and `setCogSplitPolicy {cog, parameter, policy}` (`auto`, `protect`, `fanOut`,
+  `routerProxy`, `primaryOnly`) prepare COG bindings that survive a face being split; `lower-split-cogs <level>
+  <request> [output.jkl]` turns them into placed COGs the retail game can run.
+
+**Commands**
+
+- `play-from-here <level> <x> <y> <z> <yawDeg> <new-output.jkl>`: a copy with the player start moved there.
+- `model-transplant-hierarchy <target.3do> <donor.3do> <request> <new-output.3do>`: the request is `{mappings:
+  [{donorNodeName, targetMeshIndex, pivotOffset?}]}`. A target mesh no mapping names is shown by no node afterwards,
+  and `model-lint` reports it as `unusedMesh`: map every mesh you want drawn.
+- `model-dissolve <input.3do> <new-output.3do>`: joins pairs of coplanar triangles into quads where material, flags,
+  light and texture mapping agree; `pairsDissolved` may be 0.
+- `mat-recipe-compile <request> <new-output.mat>`: `{recipe, cels, palette?}`. `recipe` is the `.redmat.json` text or
+  a bound file `{path, sha256}`; `cels` are bound PNG or JPEG files; `palette` is a bound CMP and is required for an
+  `indexed8` recipe.
+- `terrain-3do-tiles <request> <output-dir>`: `{origin, cellSize, headroom, columns, rows, heights, tileCells?,
+  material?, sculptStrokes?}` writes one 3DO per tile of `tileCells` cells; a stroke is `{op: "raise" | "lower" |
+  "smooth" | "flatten", centerX, centerY, radius, strength, flattenHeight?}`.
+- `cutscene-dialogue-script <request> <new-output.cog>`: `{speed?, hold?, once?, dialogueCues: [{uniStringKey,
+  duration?, skippable?}]}`. The script shows each cue for its `duration`, holds the view for `hold` after the camera
+  arrives, and returns it when both are done. Sending the COG `user0` skips, unless the cue on screen has
+  `skippable: false`. `speed`, `hold` and `once` are the script's defaults; a placed COG can still set them.
+- `cog-trace-parse <trace.txt>` reads lines of the form `cogtrace t=<sec> cog=<n> msg=<name> sender=<type>:<ref>
+  source=<type>:<ref>` and `cogstatus cog=<n> script=<name> state=<state> pulse=<sec>`; other lines are counted in
+  `skippedLines`.
+
 ### Round rooms and texture runs
 
 Two things level editors have asked for since the first editors: a room that is not a box, and a texture that runs

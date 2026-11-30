@@ -50,6 +50,8 @@
   health, the drop that kills, and each height asked, by the engine's landing rule and free-fall step with the
   level's gravity and the player template's `airdrag` and `health`.
   [Agent workflow](docs/agent_workflow.md#lessons-from-lumen-cistern)
+- The workflow documents what each community operation and command takes and does, and where its data is kept.
+  [Agent workflow](docs/agent_workflow.md#using-the-community-operations)
 - **Full GUI / CLI (`red-agent`) / MCP (`red-mcp`) 1:1 parity.** Added 22 new schema-validated patch operations (128
   total with `remapAxis`), 10 new standalone CLI subcommands (77 total), 11 new named MCP tools (70 total), 6 read-only `query`
   collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,
