@@ -121,6 +121,20 @@ set_tests_properties(sed_agent_basic_operations PROPERTIES
   TIMEOUT 60
 )
 
+add_executable(sed_agent_project_metadata_tests
+  tests/project_metadata_tests.cpp
+)
+target_link_libraries(sed_agent_project_metadata_tests PRIVATE sed_agent_domain)
+target_compile_features(sed_agent_project_metadata_tests PRIVATE cxx_std_20)
+if(MSVC)
+  target_compile_options(sed_agent_project_metadata_tests PRIVATE /FS)
+endif()
+add_test(NAME sed_agent_project_metadata COMMAND sed_agent_project_metadata_tests)
+set_tests_properties(sed_agent_project_metadata PROPERTIES
+  LABELS "integration;agent;preservation"
+  TIMEOUT 60
+)
+
 add_executable(sed_agent_atomic_output_tests
   tests/atomic_output_tests.cpp
 )

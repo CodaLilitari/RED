@@ -19,6 +19,13 @@
 - `scatterThings` measures `wallClearance` to the edge of the whole floor a face belongs to. It measured to the picked
   face's own edges, so on a floor cut into several faces every seam counted as a wall and almost every point was
   refused. Clearance is also measured at the floor, not at `heightOffset` above it.
+- A `.sed` project that holds `lcog`, `lmet` or `wmet` metadata stays editable. Every patch after the first one that
+  wrote such a section was refused with `nativeWorkspaceEditUnsupported`, so a linked prefab registered in one patch
+  could not be placed in the next.
+- A JKL cannot store spotlights, lighting adjustments, emissive overrides, selection sets, linked prefabs, logical
+  COG bindings or editor flags. A `plan`, `apply` or `convert` whose output is a JKL now lists what it leaves out in
+  `projectMetadataDropped`; these operations used to report success on a JKL and the metadata was silently gone.
+- The `lights` query shows a spotlight's `direction`, `innerConeDeg` and `outerConeDeg`.
 - **Full GUI / CLI (`red-agent`) / MCP (`red-mcp`) 1:1 parity.** Added 22 new schema-validated patch operations (128
   total with `remapAxis`), 10 new standalone CLI subcommands (77 total), 11 new named MCP tools (70 total), 6 read-only `query`
   collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,

@@ -386,8 +386,15 @@ std::string buildNativeOutput(const OpenedDocument& doc, const sed::Level& level
         else if ( std::any_of(doc.nativeSections.begin(), doc.nativeSections.end(),
             [](const sed::assets::SedOptionalSection& section)
             {
+                // These sections are rebuilt from the Level on every write, so a document that
+                // carries them stays editable: without the three extension types, the patch that
+                // first stored a spotlight, a selection set or a linked prefab was also the last
+                // patch the agent would accept for that project.
                 return section.type != sed::assets::SedLightRgbSectionType
-                    && section.type != sed::assets::SedArchAuthoringSectionType;
+                    && section.type != sed::assets::SedArchAuthoringSectionType
+                    && section.type != sed::assets::SedLogicalCogSectionType
+                    && section.type != sed::assets::SedLightingMetaSectionType
+                    && section.type != sed::assets::SedWorkspaceMetaSectionType;
             }) )
         {
             failCoded(kExitRefusal, "nativeWorkspaceEditUnsupported",
@@ -402,6 +409,7 @@ std::string buildNativeOutput(const OpenedDocument& doc, const sed::Level& level
     auto reopened = sed::assets::loadSedFileBytes(bytes);
     (void)sed::assets::applySedLightRgbSection(reopened.level, reopened.optionalSections);
     (void)sed::assets::applySedArchAuthoringSection(reopened.level, reopened.optionalSections);
+    sed::assets::applySedExtendedSections(reopened.level, reopened.optionalSections);
     if ( reopenedLevel )
     {
         *reopenedLevel = std::move(reopened.level);
@@ -3890,6 +3898,34 @@ OpenedDocument openPatchDocument(const fs::path& inputPath, const fs::path& requ
     return openDocumentBytes(inputPath, bytes, pathToUtf8, read);
 }
 
+// What a level carries that only a .sed project can store: one row per kind with its count.
+Json projectMetadataNotInOutput(const sed::Level& level)
+{
+    Json rows = Json::makeArray();
+    const auto row = [&rows](const char* kind, const std::size_t count)
+    {
+        if ( count == 0 ) return;
+        Json entry = Json::makeObject();
+        entry.set("kind", Json::makeString(kind));
+        entry.set("count", Json::makeNumber(static_cast<double>(count)));
+        rows.array.push_back(std::move(entry));
+    };
+    row("spotlights", static_cast<std::size_t>(std::count_if(level.lights.begin(), level.lights.end(),
+        [](const sed::SedLight& light) { return light.spotDirection.has_value(); })));
+    row("lightingAdjustments", level.lightingAdjustments.size());
+    row("emissiveOverrides", level.emissiveMaterialOverrides.size());
+    row("extendedRgbLightingForJk", level.extendedRgbLightingForJk ? 1u : 0u);
+    row("selectionSets", level.selectionSets.size());
+    row("linkedPrefabDefinitions", level.linkedPrefabDefinitions.size());
+    row("linkedPrefabInstances", level.linkedPrefabInstances.size());
+    row("cogLogicalBindings", level.cogLogicalBindings.size());
+    std::size_t flagged = 0;
+    for ( const sed::Sector& sector : level.sectors ) flagged += sector.editorFlags != 0 ? 1u : 0u;
+    for ( const sed::Thing& thing : level.things ) flagged += thing.editorFlags != 0 ? 1u : 0u;
+    row("editorFlags", flagged);
+    return rows;
+}
+
 Json planOrApply(const std::vector<std::string>& args, bool isApply)
 {
     if (args.size() < (isApply ? 3u : 2u))
@@ -3991,6 +4027,19 @@ Json planOrApply(const std::vector<std::string>& args, bool isApply)
     if (!doc.isSed && !writeJed)
     {
         setExportBuffersReceipt(out, exportScan);
+        // A JKL has no place for RED's project metadata. An operation that stores some still
+        // reports success, and a bake later in the same patch does use a spotlight or an emissive
+        // override, but nothing of it is in the file this plan writes. Name the loss so it is
+        // never silent.
+        if ( Json dropped = projectMetadataNotInOutput(edited); !dropped.array.empty() )
+        {
+            Json loss = Json::makeObject();
+            loss.set("kinds", std::move(dropped));
+            loss.set("note", Json::makeString(
+                "This level is a JKL, which cannot store these. They took part in this patch and are not in its "
+                "output. To keep them between patches, convert the level to a .sed project and patch that."));
+            out.set("projectMetadataDropped", std::move(loss));
+        }
         // A patch that is not lighting-only writes just the templates its dependency scan can
         // reach. Without the scan, that drops templates an earlier scanned export added for what
         // item and weapon scripts create. Name the loss so it is never silent.
@@ -4921,6 +4970,19 @@ Json cmdConvert(const std::vector<std::string>& args)
     out.set("command", Json::makeString("convert"));
     if (outExt == ".jed") out.set("jedLosses", jedLosses);
     if (stripDoNotExport) out.set("strippedDoNotExport", Json::makeBool(true));
+    if ( outExt != ".sed" )
+    {
+        // Spotlights, lighting adjustments, selection sets, linked prefabs and the rest of a
+        // project's own metadata live only in a .sed. Converting away from one leaves them behind.
+        if ( Json dropped = projectMetadataNotInOutput(doc.level); !dropped.array.empty() )
+        {
+            Json loss = Json::makeObject();
+            loss.set("kinds", std::move(dropped));
+            loss.set("note", Json::makeString(
+                "Only a .sed project stores these. They are not in the converted file; the .sed still has them."));
+            out.set("projectMetadataDropped", std::move(loss));
+        }
+    }
     out.set("inputSha256", Json::makeString(doc.inputSha256));
     out.set("sourceRevision", Json::makeString(doc.sourceRevision));
     out.set("output", Json::makeString(outputPath.string()));

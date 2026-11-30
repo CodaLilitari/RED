@@ -279,6 +279,19 @@ Json describeLightDetails(const sed::Level& level, const std::size_t index)
     result.set("legacyRgbRange", optionalNumber(light.legacyRgbRange));
     result.set("flags", number(static_cast<std::uint32_t>(light.flags)));
     result.set("layer", number(light.layer));
+    // A spotlight's cone, when the light has one (a .sed project stores it; a JKL cannot).
+    if ( light.spotDirection )
+    {
+        Json spot = Json::makeObject();
+        Json direction = Json::makeArray();
+        direction.array.push_back(number(light.spotDirection->x));
+        direction.array.push_back(number(light.spotDirection->y));
+        direction.array.push_back(number(light.spotDirection->z));
+        spot.set("direction", std::move(direction));
+        spot.set("innerConeDeg", number(light.spotInnerConeDeg));
+        spot.set("outerConeDeg", number(light.spotOuterConeDeg));
+        result.set("spotlight", std::move(spot));
+    }
     return result;
 }
 
