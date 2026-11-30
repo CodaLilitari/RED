@@ -313,7 +313,7 @@ void catalogAndDiscovery()
         "sed_campaign_check", "sed_archive_create", "sed_dependencies", "sed_package_plan", "sed_package_apply", "sed_snapshot", "sed_overview", "sed_bindings",
         "sed_cog_links", "sed_cog_check", "sed_cog_compile", "sed_cog_run", "sed_cog_templates", "sed_cog_template_write",
         "sed_mots_bake_delta", "sed_item_placement_check", "sed_projectile_audit",
-        "sed_assistant_check", "sed_assistant_script", "sed_model_hierarchy", "sed_model_hierarchy_edit", "sed_key_from_model", "sed_prefab_capture", "sed_export_dxf", "sed_export_sectors_model", "sed_dxf_inspect", "sed_dxf_import", "sed_mat_inspect",
+        "sed_assistant_check", "sed_assistant_script", "sed_model_hierarchy", "sed_model_hierarchy_edit", "sed_key_from_model", "sed_prefab_capture", "sed_export_dxf", "sed_export_sectors_model", "sed_model_clip_sectors", "sed_dxf_inspect", "sed_dxf_import", "sed_mat_inspect",
         "sed_mat_export_png", "sed_mat_create", "sed_cmp_create", "sed_cmp_master_create", "sed_model_import", "sed_terrain_3do", "sed_model_lighting_inspect",
         "sed_model_lighting_plan", "sed_model_lighting_apply", "sed_model_native_inspect", "sed_model_native_plan", "sed_model_native_apply", "sed_model_collision_compare", "sed_key_inspect", "sed_key_plan", "sed_key_apply",
         "sed_jo_ja_inspect", "sed_jo_ja_plan", "sed_jo_ja_apply",
@@ -1407,6 +1407,27 @@ void communityParityRoutes()
         check(mcpObj.find("ok") && mcpObj.find("ok")->boolean
                 && sed_agent::readFileBytes(g_workspace / "exported_sec0.obj").find("usemtl ") != std::string::npos,
             "sed_export_sectors_model OBJ exports valid Wavefront OBJ text");
+
+        // sed_model_clip_sectors (clip exported_sec0.3do against level.jkl + place Things into new level)
+        Json clipArgs = requestArgs("level.jkl", object(R"({"namePrefix":"secclip","sortWalkableFacesFirst":true,"placeThings":true})"));
+        clipArgs.set("modelPath", Json::makeString("exported_sec0.3do"));
+        clipArgs.set("output", Json::makeString("clipped_parts"));
+        clipArgs.set("levelOutput", Json::makeString("level_clipped.jkl"));
+        const auto mcpClip = call("sed_model_clip_sectors", clipArgs);
+        check(mcpClip.find("ok") && mcpClip.find("ok")->boolean
+                && mcpClip.find("partCount") && mcpClip.find("partCount")->number >= 1.0
+                && fs::exists(g_workspace / "level_clipped.jkl"),
+            "sed_model_clip_sectors clips 3DO to sectors and publishes updated level");
+
+        // buildArchitecturalRelief + carveWallFixture via sed_plan (surface 2 is a wall in the starter cube)
+        const auto lumenPlan = call("sed_plan", requestArgs("level.jkl", object(R"({
+            "operations": [
+                {"op": "buildArchitecturalRelief", "sector": 0, "surface": 2, "pilasters": true, "plinth": true, "cornice": true},
+                {"op": "carveWallFixture", "sector": 0, "surface": 2, "width": 0.3, "height": 0.3, "lightMode": 0, "addPointLight": true}
+            ]
+        })")));
+        check(lumenPlan.find("ok") && lumenPlan.find("ok")->boolean,
+            "buildArchitecturalRelief and carveWallFixture plan cleanly via sed_plan");
     }
 }
 } // namespace

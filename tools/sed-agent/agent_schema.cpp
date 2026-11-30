@@ -1054,6 +1054,39 @@ Json operationShape(const std::string_view name)
             { "maxSlopeDegrees", numeric(0, 90) }, { "wallClearance", numeric(0, 100) },
             { "heightOffset", numeric(-100, 100) }, { "randomYaw", type("boolean") },
             { "layer", index() } }, { "surfaces", "templates" });
+    if ( name == "buildArchitecturalRelief" )
+    {
+        auto archSchema = object({ { "halfWidth", numeric(0.05, 100) }, { "bandWidth", numeric(0.01, 20) },
+            { "springHeight", numeric(0.05, 100) }, { "chamfer", numeric(0, 50) }, { "depth", numeric(0.005, 5) },
+            { "centerY", numeric(-100, 100) }, { "includeField", type("boolean") },
+            { "includeImposts", type("boolean") }, { "includeKeystone", type("boolean") } }, {});
+        auto portalSchema = object({ { "y0", numeric(-100, 100) }, { "y1", numeric(-100, 100) },
+            { "height", numeric(0.1, 100) }, { "jambLeft", type("boolean") }, { "jambRight", type("boolean") },
+            { "litMaterial", text(1, 63) } }, {});
+        auto panelSchema = object({ { "y0", numeric(-100, 100) }, { "y1", numeric(-100, 100) },
+            { "z0", numeric(0, 100) }, { "z1", numeric(0, 100) }, { "bandWidth", numeric(0.01, 10) },
+            { "depth", numeric(0.005, 5) }, { "includeGrille", type("boolean") },
+            { "grilleMaterial", text(1, 63) }, { "grilleFullbright", type("boolean") } }, {});
+        return object({ { "sector", index() }, { "surface", index() }, { "mitreAngleDeg", numeric(0, 60) },
+            { "stoneMaterial", text(1, 63) }, { "darkMaterial", text(1, 63) }, { "fieldMaterial", text(1, 63) },
+            { "trimMaterial", text(1, 63) }, { "texelsPerUnit", numeric(1, 4096) },
+            { "lightGain", numeric(0.05, 3) }, { "pilasters", type("boolean") },
+            { "pilasterLeft", type("boolean") }, { "pilasterRight", type("boolean") },
+            { "plinth", type("boolean") }, { "cornice", type("boolean") },
+            { "arch", std::move(archSchema) }, { "portal", std::move(portalSchema) },
+            { "panels", array(std::move(panelSchema), 0, 32) }, { "namePrefix", text(1, 63) },
+            { "placeThing", type("boolean") } }, { "sector", "surface" });
+    }
+    if ( name == "carveWallFixture" )
+        return object({ { "sector", index() }, { "surface", index() }, { "width", numeric(1e-4, 1000) },
+            { "height", numeric(1e-4, 1000) }, { "offsetAlong", numeric(-1000, 1000) },
+            { "centerZ", numeric(-1000, 1000) }, { "materialIndex", index() },
+            { "uvSize", tuple(numeric(1e-3, 65536), 2) }, { "lightMode", numeric(0, 3, true) },
+            { "fixtureExtraLight", choice("oneOf", { numeric(0, 2), tuple(numeric(0, 2), 3) }) },
+            { "addPointLight", type("boolean") }, { "lightOffsetFromWall", numeric(0.005, 10) },
+            { "lightIntensity", numeric(0, 100) }, { "lightRange", numeric(0.01, 100) },
+            { "lightColor", choice("oneOf", { numeric(0, 1), tuple(numeric(0, 1), 3) }) } },
+            { "sector", "surface", "width", "height" });
     throw std::logic_error("Missing schema for registered operation: " + std::string(name));
 }
 struct StoredOperation
@@ -1199,6 +1232,8 @@ const std::vector<StoredOperation>& operations()
             "cleaveSectorByThreeVertices{sector,a,b,c}",
             "extrudeSurfaceDirectional{sector,surface,offset,capScale?}",
             "scatterThings{surfaces,templates,seed?,count?,minSpacing?,maxSlopeDegrees?,wallClearance?,heightOffset?,randomYaw?,layer?}",
+            "buildArchitecturalRelief{sector,surface,mitreAngleDeg?,stoneMaterial?,darkMaterial?,fieldMaterial?,trimMaterial?,texelsPerUnit?,lightGain?,pilasters?,pilasterLeft?,pilasterRight?,plinth?,cornice?,arch?,portal?,panels?,namePrefix?,placeThing?}",
+            "carveWallFixture{sector,surface,width,height,offsetAlong?,centerZ?,materialIndex?,uvSize?,lightMode?,fixtureExtraLight?,addPointLight?,lightOffsetFromWall?,lightIntensity?,lightRange?,lightColor?}",
         };
         std::vector<StoredOperation> result;
         result.reserve(std::size(descriptors));
@@ -1249,6 +1284,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "prefab-capture", "red-agent prefab-capture <level> <request.json|-> <new-output.prefab>", "Capture selected sectors as an internally hash-checked prefab." },
         { "export-dxf", "red-agent export-dxf <level> <new-output.dxf>", "Write world geometry to a fresh DXF output." },
         { "export-sectors-model", "red-agent export-sectors-model <level> <request.json|-> <new-output.3do|.obj>", "Export selected sectors (or all sectors) as a deterministic 3DO or Wavefront OBJ model without Qt." },
+        { "model-clip-sectors", "red-agent model-clip-sectors <level> <input.3do> <request.json|-> <output-dir> [new-level-output]", "Clip a world-space 3DO against convex sector boundary planes, auto-split meshes within retail limits, optionally sort walkable faces first, and place per-sector Things." },
         { "dxf-inspect", "red-agent dxf-inspect <file.dxf>", "Inspect supported DXF faces and bounds." },
         { "dxf-import", "red-agent dxf-import <input.dxf> <height> <new-output.jkl>", "Extrude supported horizontal DXF footprints into a new JK level." },
         { "cog-check", "red-agent cog-check <file.cog> <jk|mots|ijim> [--strict]", "Run bounded COG preflight for the declared game; this is not a compiler or runtime." },

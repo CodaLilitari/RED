@@ -59,6 +59,8 @@ add_library(sed_core
   src/level/seam_conform.cpp
   src/level/recipes.cpp
   src/level/sector_import_export.cpp
+  src/level/model_sector_clip.cpp
+  src/level/architectural_relief.cpp
   src/level/prefab.cpp
   src/level/linked_prefabs.cpp
   src/level/csg_sectors.cpp
@@ -613,3 +615,8 @@ add_executable(sed_progression_routes_tests tests/level/progression_routes_tests
 target_link_libraries(sed_progression_routes_tests PRIVATE sed_core)
 add_test(NAME sed_progression_routes COMMAND sed_progression_routes_tests)
 set_tests_properties(sed_progression_routes PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_lumen_primitives_tests tests/level/lumen_primitives_tests.cpp)
+target_link_libraries(sed_lumen_primitives_tests PRIVATE sed_core)
+add_test(NAME sed_lumen_primitives COMMAND sed_lumen_primitives_tests)
+set_tests_properties(sed_lumen_primitives PROPERTIES LABELS "unit;level" TIMEOUT 60)

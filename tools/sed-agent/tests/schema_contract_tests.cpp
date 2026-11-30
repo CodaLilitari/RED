@@ -277,12 +277,19 @@ void focusedContracts()
             name + " has an exact operation discriminator");
         check(schema.find("additionalProperties") != nullptr, name + " explicitly documents unknown-field admission");
     }
-    check(operationNames.size() == 130 && operationNames.contains("makeMotsGeometryCopy")
+    check(operationNames.size() == 132 && operationNames.contains("makeMotsGeometryCopy")
             && operationNames.contains("setExtraBuffers") && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("buildFlowingWater")
             && operationNames.contains("scatterThings") && operationNames.contains("setSpotlight")
-            && operationNames.contains("remapAxis"),
-        "all 130 patch operations including remapAxis, stitchConnected, addPrism and the community parity ops are discoverable");
+            && operationNames.contains("remapAxis")
+            && operationNames.contains("buildArchitecturalRelief") && operationNames.contains("carveWallFixture"),
+        "all 132 patch operations including remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops and the community parity ops are discoverable");
+    fixture(sed_agent::runCommand("schema", { "buildArchitecturalRelief" }),
+        R"({"op":"buildArchitecturalRelief","sector":0,"surface":0,"mitreAngleDeg":11.25,"pilasters":true,"plinth":true,"cornice":true})",
+        true, "buildArchitecturalRelief schema admits valid relief request");
+    fixture(sed_agent::runCommand("schema", { "carveWallFixture" }),
+        R"({"op":"carveWallFixture","sector":0,"surface":0,"width":0.3,"height":0.4,"lightMode":0,"addPointLight":true})",
+        true, "carveWallFixture schema admits valid fixture carve request");
     fixture(sed_agent::runCommand("schema", { "compileCsgBrushes" }),
         R"({"op":"compileCsgBrushes","brushes":[{"op":"add","min":[0,0,0],"max":[2,2,2]}],"autoAdjoin":true})",
         true, "compileCsgBrushes schema admits valid Add brush");

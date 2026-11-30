@@ -37,6 +37,7 @@
 #include "sed/assets/mat_write.hpp"
 #include "sed/assets/material_dimensions.hpp"
 #include "sed/level/sector_import_export.hpp"
+#include "sed/level/model_sector_clip.hpp"
 #include "sed/assets/jpeg.hpp"
 #include "sed/assets/obj_import.hpp"
 #include "sed/assets/png.hpp"
@@ -1977,7 +1978,7 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
             "cutsceneAssistant", "pursuitAssistant", "cleaveSector", "mirrorFloor", "placeSectorLights",
             "duplicateSector", "placeLinkedPrefab", "compileCsgBrushes", "importConvexMeshSector",
             "buildOptimizedTerrain", "buildFlowingWater", "cleaveSectorByThreeVertices",
-            "extrudeSurfaceDirectional", "scatterThings" };
+            "extrudeSurfaceDirectional", "scatterThings", "buildArchitecturalRelief", "carveWallFixture" };
         if (!appendIdentityChecked && std::find(std::begin(allocatingOperations),
                 std::end(allocatingOperations), name->str) != std::end(allocatingOperations))
         {
@@ -7590,6 +7591,187 @@ Json cmdExportSectorsModel(const std::vector<std::string>& args)
     return out;
 }
 
+Json cmdModelClipSectors(const std::vector<std::string>& args)
+{
+    if ( args.size() != 4 && args.size() != 5 )
+        fail(kExitUsage, "model-clip-sectors requires <level> <input.3do> <request.json|-> <output-dir> [new-level-output]");
+    const fs::path inputLevelPath = args[0];
+    const fs::path inputModelPath = args[1];
+    const Json request = readRequest(args[2]);
+    if ( !request.isObject() ) fail(kExitUsage, "model-clip-sectors request must be a JSON object");
+    checkSchemaVersion(request);
+    for ( const auto& [key, value] : request.object )
+    {
+        (void)value;
+        if ( key != "schemaVersion" && key != "inputSha256" && key != "origin" && key != "yawDeg"
+            && key != "sectors" && key != "maxVerticesPerMesh" && key != "maxTexVerticesPerMesh"
+            && key != "maxFacesPerMesh" && key != "sortWalkableFacesFirst" && key != "namePrefix"
+            && key != "placeThings" && key != "templateParent" && key != "collide" && key != "thingFlags" )
+        {
+            fail(kExitUsage, "Unknown field '" + key + "' in model-clip-sectors request");
+        }
+    }
+
+    auto doc = openDocument(inputLevelPath);
+    checkRevision(doc, request);
+
+    const std::string modelBytes = sed_agent::detail::readBoundedFile(inputModelPath, 64u * 1024u * 1024u);
+    const std::string modelSha = sha256Hex(modelBytes);
+    sed::assets::Model3doLoadOptions loadOpts{};
+    loadOpts.applyHierarchyTransforms = true;
+    sed::assets::Model3do sourceModel;
+    try
+    {
+        sourceModel = sed::assets::loadFrom3DO(toBytes(modelBytes), loadOpts);
+    }
+    catch ( const std::exception& ex )
+    {
+        failCoded(kExitRefusal, "invalidModel3do", std::string("Failed to load 3DO model: ") + ex.what());
+    }
+
+    sed::level::ModelSectorClipOptions opts{};
+    if ( const Json* origin = request.find("origin") )
+    {
+        if ( origin->type != Json::Type::Array || origin->array.size() != 3 )
+            fail(kExitUsage, "'origin' must be [x, y, z]");
+        for ( std::size_t i = 0; i < 3; ++i )
+        {
+            if ( origin->array[i].type != Json::Type::Number || !std::isfinite(origin->array[i].number) )
+                fail(kExitUsage, "'origin' coordinates must be finite numbers");
+        }
+        opts.origin = { origin->array[0].number, origin->array[1].number, origin->array[2].number };
+    }
+    if ( const Json* yaw = request.find("yawDeg") )
+    {
+        if ( yaw->type != Json::Type::Number || !std::isfinite(yaw->number) )
+            fail(kExitUsage, "'yawDeg' must be a finite number");
+        opts.yawDeg = yaw->number;
+    }
+    if ( const Json* secs = request.find("sectors") )
+    {
+        if ( secs->type != Json::Type::Array || secs->array.size() > 4096 )
+            fail(kExitUsage, "'sectors' must be an array of at most 4096 sector indices");
+        for ( const Json& item : secs->array )
+        {
+            if ( item.type != Json::Type::Number || !std::isfinite(item.number)
+                || std::floor(item.number) != item.number || item.number < 0
+                || item.number >= static_cast<double>(doc.level.sectors.size()) )
+                fail(kExitUsage, "model-clip-sectors sector index out of range");
+            opts.sectors.push_back(static_cast<std::int32_t>(item.number));
+        }
+    }
+    auto readLimit = [&](const char* key, std::size_t& dst, const std::size_t hi) {
+        if ( const Json* v = request.find(key) )
+        {
+            if ( v->type != Json::Type::Number || !std::isfinite(v->number)
+                || std::floor(v->number) != v->number || v->number < 3 || v->number > static_cast<double>(hi) )
+                fail(kExitUsage, std::string("'") + key + "' must be an integer in 3.." + std::to_string(hi));
+            dst = static_cast<std::size_t>(v->number);
+        }
+    };
+    readLimit("maxVerticesPerMesh", opts.maxVerticesPerMesh, 512);
+    readLimit("maxTexVerticesPerMesh", opts.maxTexVerticesPerMesh, 768);
+    readLimit("maxFacesPerMesh", opts.maxFacesPerMesh, 512);
+    if ( const Json* sw = request.find("sortWalkableFacesFirst") )
+    {
+        if ( sw->type != Json::Type::Bool ) fail(kExitUsage, "'sortWalkableFacesFirst' must be a boolean");
+        opts.sortWalkableFacesFirst = sw->boolean;
+    }
+    if ( const Json* np = request.find("namePrefix") )
+    {
+        if ( np->type != Json::Type::String || np->str.empty() || np->str.size() > 32 )
+            fail(kExitUsage, "'namePrefix' must be a 1..32 character string");
+        opts.namePrefix = np->str;
+    }
+    if ( const Json* pt = request.find("placeThings") )
+    {
+        if ( pt->type != Json::Type::Bool ) fail(kExitUsage, "'placeThings' must be a boolean");
+        opts.placeThings = pt->boolean;
+    }
+    else
+    {
+        opts.placeThings = (args.size() == 5);
+    }
+    if ( const Json* tp = request.find("templateParent") )
+    {
+        if ( tp->type != Json::Type::String || tp->str.empty() || tp->str.size() > 63 )
+            fail(kExitUsage, "'templateParent' must be a 1..63 character string");
+        opts.templateParent = tp->str;
+    }
+    if ( const Json* col = request.find("collide") )
+    {
+        if ( col->type != Json::Type::Number || !std::isfinite(col->number)
+            || std::floor(col->number) != col->number || col->number < 0 || col->number > 3 )
+            fail(kExitUsage, "'collide' must be an integer in 0..3");
+        opts.collide = static_cast<std::int32_t>(col->number);
+    }
+    if ( const Json* tf = request.find("thingFlags") )
+    {
+        if ( tf->type != Json::Type::Number || !std::isfinite(tf->number)
+            || std::floor(tf->number) != tf->number || tf->number < 0 || tf->number > 4294967295.0 )
+            fail(kExitUsage, "'thingFlags' must be a uint32");
+        opts.thingFlags = static_cast<std::uint32_t>(tf->number);
+    }
+
+    sed::Level edited = doc.level;
+    const sed::level::ModelSectorClipResult clipped = sed::level::clipModelToSectorPlanes(edited, sourceModel, opts);
+    if ( !clipped.ok )
+        failCoded(kExitRefusal, "modelClipSectorsFailed", clipped.error.empty() ? "Model clip failed" : clipped.error);
+
+    const fs::path outDir = args[3];
+    std::error_code ec;
+    fs::create_directories(outDir, ec);
+    Json partsJson = Json::makeArray();
+    for ( const auto& part : clipped.parts )
+    {
+        const fs::path partPath = outDir / part.modelFileName;
+        checkNewOutputTarget(inputModelPath, partPath, true);
+        writeNewFileAtomic(partPath, part.model3doText);
+        Json row = Json::makeObject();
+        row.set("sector", Json::makeNumber(static_cast<double>(part.sector)));
+        Json originArr = Json::makeArray();
+        originArr.array = { Json::makeNumber(part.origin.x), Json::makeNumber(part.origin.y), Json::makeNumber(part.origin.z) };
+        row.set("origin", std::move(originArr));
+        row.set("modelFileName", Json::makeString(part.modelFileName));
+        row.set("output", Json::makeString(partPath.string()));
+        row.set("outputSha256", Json::makeString(sha256Hex(part.model3doText)));
+        row.set("templateName", Json::makeString(part.templateName));
+        row.set("thingIndex", Json::makeNumber(static_cast<double>(part.thingIndex)));
+        row.set("radius", Json::makeNumber(part.radius));
+        row.set("vertices", Json::makeNumber(static_cast<double>(part.totalVertices)));
+        row.set("texVertices", Json::makeNumber(static_cast<double>(part.totalTexVertices)));
+        row.set("faces", Json::makeNumber(static_cast<double>(part.totalFaces)));
+        row.set("meshes", Json::makeNumber(static_cast<double>(part.model.meshes.size())));
+        row.set("walkableFacesFirst", Json::makeNumber(static_cast<double>(part.walkableFacesFirst)));
+        partsJson.array.push_back(std::move(row));
+    }
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("model-clip-sectors"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("modelSha256", Json::makeString(modelSha));
+    out.set("sectorsTested", Json::makeNumber(static_cast<double>(clipped.sectorsTested)));
+    out.set("partCount", Json::makeNumber(static_cast<double>(clipped.parts.size())));
+    out.set("totalFaces", Json::makeNumber(static_cast<double>(clipped.totalFaces)));
+    out.set("totalMeshes", Json::makeNumber(static_cast<double>(clipped.totalMeshes)));
+    out.set("parts", std::move(partsJson));
+
+    if ( args.size() == 5 )
+    {
+        const fs::path levelOutPath = levelPath(args[4]);
+        ExportDependencyScan scan{};
+        scan.preserveDocumentTemplates = true;
+        sed::Level persisted{};
+        const std::string levelOutText = buildOutput(doc, edited, &scan, &persisted);
+        checkNewOutputTarget(inputLevelPath, levelOutPath, true);
+        writeNewFileAtomic(levelOutPath, levelOutText);
+        out.set("levelOutput", Json::makeString(pathForDiagnostic(levelOutPath)));
+        out.set("levelOutputSha256", Json::makeString(sha256Hex(levelOutText)));
+    }
+    return out;
+}
+
 Json cmdExportDxf(const std::vector<std::string>& args)
 {
     if (args.size() < 2)
@@ -11431,6 +11613,7 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "prefab-capture") return cmdPrefabCapture(args);
     if (command == "export-dxf") return cmdExportDxf(args);
     if (command == "export-sectors-model") return cmdExportSectorsModel(args);
+    if (command == "model-clip-sectors") return cmdModelClipSectors(args);
     if (command == "terrain-3do") return cmdTerrain3do(args);
     if (command == "statistics") return cmdStatistics(args);
     if (command == "level-metrics") return cmdLevelMetrics(args);

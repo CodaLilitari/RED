@@ -1249,6 +1249,25 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         return runWrite(name, arguments, "model-transplant-hierarchy",
             { workspaceRelativeArg(path), workspaceRelativeArg(donor), "-", workspaceRelativeArg(output) }, isError, request);
     }
+    if (name == "sed_model_clip_sectors")
+    {
+        std::string modelPath, levelOutput;
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!requiredPathArg(arguments, "modelPath", modelPath)) { isError = true; return missingArg(name.c_str(), "modelPath"); }
+        if (!requiredPathArg(arguments, "output", output)) { isError = true; return missingArg(name.c_str(), "output"); }
+        const bool hasLevelOut = requiredPathArg(arguments, "levelOutput", levelOutput);
+        if (!readOk() || !checkReadable(modelPath, policyError) || !writeOk(output)
+            || (hasLevelOut && !writeOk(levelOutput)))
+        { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_model_clip_sectors requires a 'request' object"); }
+        std::vector<std::string> cmdArgs{
+            workspaceRelativeArg(path), workspaceRelativeArg(modelPath), "-", workspaceRelativeArg(output)
+        };
+        if (hasLevelOut) cmdArgs.push_back(workspaceRelativeArg(levelOutput));
+        return runWrite(name, arguments, "model-clip-sectors", std::move(cmdArgs), isError, request);
+    }
     if (name == "sed_mat_recipe_compile" || name == "sed_terrain_3do_tiles" || name == "sed_cutscene_dialogue_script")
     {
         if (!requiredPathArg(arguments, "output", output)) { isError = true; return missingArg(name.c_str(), "output"); }
@@ -1974,6 +1993,8 @@ Json toolCatalog()
         schema({ "path", "output" }, { "path", "output", "operationId" })));
     tools.array.push_back(tool("sed_export_sectors_model", "Export selected sectors (or all sectors) as a deterministic 3DO or Wavefront OBJ model (agent export-sectors-model).",
         schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_model_clip_sectors", "Clip a world-space 3DO against convex sector boundary planes, auto-split meshes within retail limits, optionally sort walkable faces first, and place per-sector Things (agent model-clip-sectors).",
+        schema({ "path", "modelPath", "request", "output" }, { "path", "modelPath", "request", "output", "levelOutput", "operationId" })));
     tools.array.push_back(tool("sed_dxf_inspect", "Inspect a DXF face inventory (agent dxf-inspect).",
         schema({ "path" }, { "path" })));
     tools.array.push_back(tool("sed_dxf_import", "Import DXF outlines at an explicit numeric height into a fresh level (agent dxf-import).",
