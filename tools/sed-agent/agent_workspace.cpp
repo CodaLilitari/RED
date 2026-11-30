@@ -57,6 +57,7 @@
 #include "sed/assets/sed_extensions.hpp"
 #include "sed/level.hpp"
 #include "sed/level/build.hpp"
+#include "sed/level/fall_damage.hpp"
 #include "sed/level/geometry.hpp"
 #include "sed/level/cog_bindings.hpp"
 #include "sed/level/gameplay_assistants.hpp"
@@ -3625,6 +3626,100 @@ Json cmdQuery(const std::vector<std::string>& args)
             items.array.push_back(std::move(aObj));
         }
     }
+    else if (coll->str == "fallDamage")
+    {
+        // What a drop costs a player in this level, by the engine's own landing rule and free-fall
+        // step, with the level's gravity and the player template's airdrag and health.
+        if (level.kind != sed::ProjectType::JKDF2 && level.kind != sed::ProjectType::MOTS)
+            fail(kExitUsage, "fallDamage requires a JK or MotS level");
+        std::string templateName;
+        if (const Json* t = request.find("template"))
+        {
+            if (t->type != Json::Type::String || t->str.empty()) fail(kExitUsage, "fallDamage 'template' must be a template name");
+            templateName = t->str;
+        }
+        else
+        {
+            for (const auto& thing : level.things)
+            {
+                const auto* type = sed::level::thingFindValue(level, thing, "type");
+                const std::string typeText = type ? (type->stringValue.empty() ? type->asString() : type->stringValue) : std::string{};
+                if (sed::text::iequalsAscii(typeText, "player")) { templateName = thing.templateName; break; }
+            }
+            if (templateName.empty()) templateName = "walkplayer";
+        }
+        sed::Thing probe;
+        probe.templateName = templateName;
+        const bool known = std::any_of(level.templates.begin(), level.templates.end(),
+            [&](const sed::ThingTemplate& tpl) { return sed::text::iequalsAscii(tpl.name, templateName); });
+        if (request.find("template") && !known) fail(kExitUsage, "fallDamage template '" + templateName + "' is not defined in this level");
+        const auto templateNumber = [&](const char* key, const double fallback)
+        {
+            const auto* value = known ? sed::level::thingFindValue(level, probe, key) : nullptr;
+            if (!value) return fallback;
+            const std::string text = value->stringValue.empty() ? value->asString() : value->stringValue;
+            char* end = nullptr;
+            const double parsed = std::strtod(text.c_str(), &end);
+            return end != text.c_str() && std::isfinite(parsed) ? parsed : fallback;
+        };
+        sed::level::FallParameters fall{};
+        fall.gravity = level.header.gravity > 0.0 ? level.header.gravity : 4.0;
+        fall.airDrag = templateNumber("airdrag", 0.5);
+        const double health = templateNumber("health", 100.0);
+        std::vector<double> heights;
+        if (const Json* list = request.find("heights"))
+        {
+            if (list->type != Json::Type::Array || list->array.size() > 64) fail(kExitUsage, "fallDamage 'heights' must list at most 64 numbers");
+            for (const Json& h : list->array)
+            {
+                if (h.type != Json::Type::Number || !(h.number > 0.0) || h.number > 100000.0)
+                    fail(kExitUsage, "fallDamage heights must be numbers above 0, at most 100000");
+                heights.push_back(h.number);
+            }
+        }
+        const auto base = [&](const char* kind)
+        {
+            Json r = Json::makeObject();
+            r.set("kind", Json::makeString(kind));
+            r.set("template", Json::makeString(templateName));
+            r.set("templateDefined", Json::makeBool(known));
+            r.set("gravity", Json::makeNumber(fall.gravity));
+            r.set("airDrag", Json::makeNumber(fall.airDrag));
+            r.set("health", Json::makeNumber(health));
+            return r;
+        };
+        // The two heights a designer asks for first: the highest free drop, and the drop that kills.
+        for (const auto& [kind, damage] : { std::pair<const char*, double>{ "firstDamage", 1.0000001 },
+                                            std::pair<const char*, double>{ "lethal", health } })
+        {
+            Json r = base(kind);
+            if (const auto height = sed::level::fallHeightForDamage(damage, fall))
+            {
+                const double speed = sed::level::fallImpactSpeed(*height, fall);
+                r.set("height", Json::makeNumber(*height));
+                r.set("impactSpeed", Json::makeNumber(speed));
+                r.set("damage", Json::makeNumber(sed::level::fallDamageAtSpeed(speed)));
+            }
+            else
+            {
+                r.set("height", Json{});
+                r.set("note", Json::makeString("No fall in this gravity gets that fast: air drag holds a falling Thing under gravity / airDrag."));
+            }
+            items.array.push_back(std::move(r));
+        }
+        for (const double height : heights)
+        {
+            Json r = base("drop");
+            const double speed = sed::level::fallImpactSpeed(height, fall);
+            const double damage = sed::level::fallDamageAtSpeed(speed);
+            r.set("height", Json::makeNumber(height));
+            r.set("impactSpeed", Json::makeNumber(speed));
+            r.set("damage", Json::makeNumber(damage));
+            r.set("healthLeft", Json::makeNumber(std::max(0.0, health - damage)));
+            r.set("lethal", Json::makeBool(damage >= health));
+            items.array.push_back(std::move(r));
+        }
+    }
     else fail(kExitUsage, "unknown query collection '" + coll->str + "'");
 
     Json out = paginate(items, request, items.array.size());
@@ -4579,13 +4674,57 @@ Json cmdValidate(const std::vector<std::string>& args)
         // second player joined. LucasArts' six FFA maps each keep 32 spare.
         constexpr std::uint32_t kRecommendedSpareMaterials = 32;
         std::size_t playerStarts = 0;
+        std::map<std::int32_t, std::size_t> startsBySector;
         for (const auto& thing : doc.level.things)
         {
             const auto* type = sed::level::thingFindValue(doc.level, thing, "type");
             const std::string typeText = type ? (type->stringValue.empty() ? type->asString() : type->stringValue)
                                               : std::string{};
             if (sed::text::iequalsAscii(typeText, "player") || sed::text::iequalsAscii(thing.templateName, "walkplayer"))
+            {
                 ++playerStarts;
+                if (thing.sector >= 0 && static_cast<std::size_t>(thing.sector) < doc.level.sectors.size())
+                    ++startsBySector[thing.sector];
+            }
+        }
+        {
+            // The engine lights a player, and the weapon in the player's hand, by the ambient light of the
+            // room they stand in plus its extra light: the baked light on the walls does not reach them.
+            // A start in a room left near zero by a bake spawns a black figure holding a black weapon.
+            constexpr double kUnlitStart = 0.1;
+            Json rooms = Json::makeArray();
+            std::size_t unlitStarts = 0, unlitRooms = 0;
+            for (const auto& [sectorIndex, count] : startsBySector)
+            {
+                const sed::Sector& sector = doc.level.sectors[static_cast<std::size_t>(sectorIndex)];
+                const double light = static_cast<double>(sector.ambient.r) + static_cast<double>(sector.extraLight.r);
+                if (light >= kUnlitStart) continue;
+                unlitStarts += count;
+                if (++unlitRooms > 32) continue;
+                Json room = Json::makeObject();
+                room.set("sector", Json::makeNumber(sectorIndex));
+                room.set("ambient", Json::makeNumber(sector.ambient.r));
+                room.set("extraLight", Json::makeNumber(sector.extraLight.r));
+                room.set("starts", Json::makeNumber(static_cast<double>(count)));
+                rooms.array.push_back(std::move(room));
+            }
+            if (unlitStarts != 0)
+            {
+                Json row = Json::makeObject();
+                row.set("severity", Json::makeString("warning"));
+                row.set("code", Json::makeString("player-start-unlit"));
+                row.set("starts", Json::makeNumber(static_cast<double>(unlitStarts)));
+                row.set("sectorCount", Json::makeNumber(static_cast<double>(unlitRooms)));
+                row.set("threshold", Json::makeNumber(kUnlitStart));
+                row.set("sectors", std::move(rooms));
+                row.set("message", Json::makeString(
+                    std::to_string(unlitStarts) + " player start(s) stand in " + std::to_string(unlitRooms)
+                    + " room(s) whose ambient light plus extra light is under 0.1. The engine lights a player and the "
+                    "weapon in hand by the room's ambient light, not by the light baked on its walls, so they are drawn "
+                    "black there. Raise those rooms with setSectorAmbient; the walls keep their baked light."));
+                row.set("repairAuthorized", Json::makeBool(false));
+                issues.array.push_back(std::move(row));
+            }
         }
         const std::uint32_t spare = doc.level.exportBufferExtras.materials;
         if (playerStarts >= 2 && spare < kRecommendedSpareMaterials)

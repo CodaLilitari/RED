@@ -5,6 +5,7 @@
 #include "sed/assets/holocron_interop.hpp"
 #include "sed/assets/jkl.hpp"
 #include "sed/assets/runtime_cog_trace.hpp"
+#include "sed/level/fall_damage.hpp"
 #include "sed/level/build.hpp"
 #include "sed/level/cleave.hpp"
 #include "sed/level/game_launch.hpp"
@@ -221,6 +222,36 @@ void runInteropMetricsCutsceneTests()
             check(vm.world().cameraFocus == 0 && (vm.world().things[0].actorFlags & 0xa00000u) == 0u,
                 "interop-metrics-cutscene: nothing of a skipped cutscene fires afterwards");
         }
+    }
+
+    // 4b. Fall damage by the engine's landing rule and free-fall step.
+    {
+        const level::FallParameters stock{};
+        check(level::fallDamageAtSpeed(2.5) == 0.0 && level::fallDamageAtSpeed(2.6) == 0.0
+                && std::abs(level::fallDamageAtSpeed(3.5) - 45.0) < 1e-9,
+            "fall-damage: nothing up to 2.5, nothing for a point or less, (speed - 2.5)^2 * 45 above");
+        // Air drag matters: without it a 1.6 drop lands at about 3.58 and costs over 50.
+        const double withDrag = level::fallImpactSpeed(1.6, stock);
+        level::FallParameters noDrag{};
+        noDrag.airDrag = 0.0;
+        check(withDrag > 3.0 && withDrag < 3.12 && level::fallImpactSpeed(1.6, noDrag) > 3.55,
+            "fall-damage: the stock player's air drag slows a 1.6 drop to about 3.06");
+        check(level::fallDamageAtSpeed(level::fallImpactSpeed(0.8, stock)) == 0.0
+                && level::fallDamageAtSpeed(level::fallImpactSpeed(3.2, stock)) > 100.0,
+            "fall-damage: a 0.8 drop is free and a 3.2 drop kills a player with 100 health");
+        const auto first = level::fallHeightForDamage(1.0000001, stock);
+        const auto lethal = level::fallHeightForDamage(100.0, stock);
+        check(first && lethal && *first > 1.0 && *first < 1.3 && *lethal > 2.9 && *lethal < 3.2,
+            "fall-damage: the first costly drop is a little over 1.1 and the lethal one a little over 3");
+        check(first && level::fallDamageAtSpeed(level::fallImpactSpeed(*first, stock)) > 1.0
+                && level::fallDamageAtSpeed(level::fallImpactSpeed(*first - 0.001, stock)) == 0.0,
+            "fall-damage: the threshold is the lowest drop that costs anything");
+        level::FallParameters moon{};
+        moon.gravity = 1.0;
+        check(!level::fallHeightForDamage(1.0000001, moon) && level::fallImpactSpeed(1000.0, moon) < 2.01,
+            "fall-damage: at gravity 1 a falling player never passes 2 units a second and no drop hurts");
+        check(level::fallImpactSpeed(-1.0, stock) == 0.0 && level::fallImpactSpeed(0.0, stock) == 0.0,
+            "fall-damage: no fall, no speed");
     }
 
     // 5. Play-From-Here builds stripped copy with walkplayer moved to camera pose without mutating authored Level

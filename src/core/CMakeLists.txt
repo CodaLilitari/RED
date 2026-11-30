@@ -63,6 +63,7 @@ add_library(sed_core
   src/level/csg_sectors.cpp
   src/level/workspace_sets.cpp
   src/level/terrain_water_tools.cpp
+  src/level/fall_damage.cpp
   src/level/geometry_accelerators.cpp
   src/level/level_health_metrics.cpp
   src/level/statistics.cpp

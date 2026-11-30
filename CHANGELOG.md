@@ -44,6 +44,12 @@
 - `stitchConnected {reference, surfaces, allowPartial?}` carries one face's texture mapping outward over every listed
   face along shared edges, round corners and across rooms: the editor's Stitch UV Across Connected Selection in one
   operation. 130 patch operations. [Agent workflow](docs/agent_workflow.md#round-rooms-and-texture-runs)
+- `validate` warns `player-start-unlit` when a player start stands in a room whose ambient plus extra light is under
+  0.1: the engine lights a player and the weapon in hand by the room's ambient light, not by the walls' baked light.
+- `query {"collection":"fallDamage","heights":[...]}` says what a drop costs in this level: the first drop that costs
+  health, the drop that kills, and each height asked, by the engine's landing rule and free-fall step with the
+  level's gravity and the player template's `airdrag` and `health`.
+  [Agent workflow](docs/agent_workflow.md#lessons-from-lumen-cistern)
 - **Full GUI / CLI (`red-agent`) / MCP (`red-mcp`) 1:1 parity.** Added 22 new schema-validated patch operations (128
   total with `remapAxis`), 10 new standalone CLI subcommands (77 total), 11 new named MCP tools (70 total), 6 read-only `query`
   collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,

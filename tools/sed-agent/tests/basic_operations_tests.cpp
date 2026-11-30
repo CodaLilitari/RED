@@ -1852,6 +1852,46 @@ void stitchConnected(const fs::path& root, const fs::path& starter)
     expectRefusal(root, rooms, R"({"op":"stitchConnected","reference":[0,99],"surfaces":[[0,0]]})", "parityOperationInvalid");
 }
 
+// validate warns when a player start stands in a room with almost no ambient light: the engine
+// lights the player by that, not by the walls' baked light.
+void unlitPlayerStart(const fs::path& root, const fs::path& starter)
+{
+    const auto warned = [](const fs::path& level) -> const double
+    {
+        const auto receipt = sed_agent::runCommand("validate", { level.string() });
+        const auto* issues = receipt.find("issues");
+        for ( const auto& issue : issues->array )
+        {
+            if ( issue.find("code")->str == "player-start-unlit" )
+            {
+                return issue.find("starts")->number * 100.0 + issue.find("sectorCount")->number;
+            }
+        }
+        return 0.0;
+    };
+    const std::string start = R"({"op":"defineTemplate","name":"mpstart","parent":"none","values":{"type":"player"}},)"
+        R"({"op":"addThing","sector":0,"template":"mpstart","name":"start1","position":[0,0,0]},)"
+        R"({"op":"addThing","sector":0,"template":"mpstart","name":"start2","position":[0.2,0,0]})";
+    const auto dark = root / "start-dark.jkl";
+    apply(root, starter, dark, start + R"(,{"op":"setSectorAmbient","sector":0,"value":0.02})");
+    check(warned(dark) == 201.0, "validate warns of two player starts in one room with ambient 0.02");
+    const auto lit = root / "start-lit.jkl";
+    apply(root, dark, lit, R"({"op":"setSectorAmbient","sector":0,"value":0.3})");
+    check(warned(lit) == 0.0 && levelValid(lit), "the warning goes once the room has ambient light");
+
+    // fallDamage reads the level's gravity and the player template's airdrag and health.
+    const auto fallQuery = root / "fall-query.json";
+    writeText(fallQuery, R"({"schemaVersion":1,"collection":"fallDamage","heights":[0.8,3.2]})");
+    const auto asked = sed_agent::runCommand("query", { lit.string(), fallQuery.string() });
+    const auto* rows = asked.find("items");
+    const bool four = rows && rows->array.size() == 4;
+    check(four && rows->array[0].find("kind")->str == "firstDamage" && rows->array[1].find("kind")->str == "lethal"
+            && rows->array[0].find("template")->str == "mpstart" && rows->array[0].find("templateDefined")->boolean
+            && rows->array[0].find("height")->number > 1.0 && rows->array[1].find("height")->number > 2.9
+            && rows->array[2].find("damage")->number == 0 && rows->array[3].find("lethal")->boolean,
+        "fallDamage gives the first costly drop, the lethal drop and each asked height for the level's player template");
+}
+
 // addPrism builds an upright room on a regular polygon: sides, radius to the corners or to the walls, a turn.
 void addPrism(const fs::path& root, const fs::path& starter)
 {
@@ -1927,6 +1967,14 @@ void runTests(const fs::path& root)
     catch ( const sed_agent::AgentError& error )
     {
         check(false, "stitchConnected/addPrism: " + error.message);
+    }
+    try
+    {
+        unlitPlayerStart(root, starter);
+    }
+    catch ( const sed_agent::AgentError& error )
+    {
+        check(false, "unlit start and fall damage: " + error.message);
     }
     const auto jk = root / "mots-copy-source.jkl";
     (void)sed_agent::runCommand("new", {jk.string(), "jk"});

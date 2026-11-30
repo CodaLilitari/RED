@@ -796,6 +796,18 @@ retail game unless a line says otherwise.
 - **A baked snapshot shows a model's stored light.** `snapshot` with baked lighting lights a model face as the
   engine does, by its room's ambient plus the light stored at the model's vertices. It used to take the ambient
   alone, so a model in a dim room looked far darker in a snapshot than in the game.
+- **A player is lit by the room too.** The same rule lights a player and the weapon in the player's hand. Lumen's
+  bakes left the service loop at ambient 0.0 and the rooms at the water's edge, where eight starts stood, under 0.11:
+  a player spawned there as a black figure holding a black weapon. `validate` now warns `player-start-unlit` when a
+  start stands in a room whose ambient plus extra light is under 0.1, with the rooms and their values. Raising a
+  room's ambient (`setSectorAmbient`) changes how Things in it are lit and leaves the walls' baked light alone.
+- **Taller storeys make drops cost health.** The engine hurts a landing faster than 2.5 units a second by
+  (speed - 2.5)^2 * 45, and the stock player's air drag of 0.5 slows a fall enough to matter. Ask the level:
+  `query {"collection":"fallDamage","heights":[1.6,3.2]}` returns the first drop that costs anything (`firstDamage`,
+  a little over 1.15 at stock gravity), the drop that kills (`lethal`, a little over 3.0 for 100 health) and a row
+  for each height asked, from the level's gravity and its player template's `airdrag` and `health`. The retail game
+  measured in Lumen Cistern took 17 health for a 1.6 drop where the model says 14, and killed at 3.2 as the model
+  says; allow a few points either way. At the old 0.8 storeys a one-storey drop was free.
 
 ### Optional stair rise warning
 
