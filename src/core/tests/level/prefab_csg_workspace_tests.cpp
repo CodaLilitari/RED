@@ -164,6 +164,56 @@ void runPrefabCsgWorkspaceTests()
         check(piecesWithLogical401 == 4, "prefab-csg: all 4 carved room sectors inherited logicalId 401");
     }
 
+    // 2b. Additive brushes that overlap: the later brush keeps only the part outside the earlier one,
+    //     so no two rooms share volume and they meet at a portal.
+    {
+        Level level{};
+        const std::vector<CsgBrushBox> brushes{
+            CsgBrushBox{ CsgBrushOp::Add, { 4, 0, 0 }, { 8, 4, 2 }, "room.mat", 0, 0 },
+            CsgBrushBox{ CsgBrushOp::Add, { 7, 1, 0 }, { 10, 3, 2 }, "hall.mat", 0, 0 },
+            CsgBrushBox{ CsgBrushOp::Add, { 6, 2, 0 }, { 9, 6, 2 }, "wing.mat", 0, 0 },
+        };
+        const CsgCompileResult res = levelCompileCsgBrushes(level, brushes, true);
+        check(res.ok && res.createdSectors.size() >= 3, "prefab-csg: overlapping additive brushes compiled");
+        check(res.adjoinsCreated >= 2, "prefab-csg: overlapping additive brushes are joined by portals");
+
+        struct Bounds
+        {
+            TVector lo{};
+            TVector hi{};
+        };
+        std::vector<Bounds> bounds{};
+        double volume = 0.0;
+        for ( const std::int32_t idx : res.createdSectors )
+        {
+            const Sector& sec = level.sectors[static_cast<std::size_t>(idx)];
+            check(sectorIsConvex(sec), "prefab-csg: every piece of an overlapping brush is convex");
+            Bounds b{ { 1e9, 1e9, 1e9 }, { -1e9, -1e9, -1e9 } };
+            for ( const Vertex& v : sec.vertices )
+            {
+                b.lo = { std::min(b.lo.x, v.x), std::min(b.lo.y, v.y), std::min(b.lo.z, v.z) };
+                b.hi = { std::max(b.hi.x, v.x), std::max(b.hi.y, v.y), std::max(b.hi.z, v.z) };
+            }
+            volume += (b.hi.x - b.lo.x) * (b.hi.y - b.lo.y) * (b.hi.z - b.lo.z);
+            bounds.push_back(b);
+        }
+        bool shareVolume = false;
+        for ( std::size_t i = 0; i < bounds.size(); ++i )
+        {
+            for ( std::size_t j = i + 1; j < bounds.size(); ++j )
+            {
+                const double dx = std::min(bounds[i].hi.x, bounds[j].hi.x) - std::max(bounds[i].lo.x, bounds[j].lo.x);
+                const double dy = std::min(bounds[i].hi.y, bounds[j].hi.y) - std::max(bounds[i].lo.y, bounds[j].lo.y);
+                const double dz = std::min(bounds[i].hi.z, bounds[j].hi.z) - std::max(bounds[i].lo.z, bounds[j].lo.z);
+                shareVolume = shareVolume || (dx > 1e-6 && dy > 1e-6 && dz > 1e-6);
+            }
+        }
+        check(!shareVolume, "prefab-csg: no two rooms from overlapping additive brushes share volume");
+        // Union of the three boxes: 32 + (2 x 2 x 2) + (3 x 4 x 2 - the 2 x 2 x 2 inside the first - the 1 x 1 x 2 inside the second)
+        check(std::abs(volume - (32.0 + 8.0 + (24.0 - 8.0 - 2.0))) < 1e-6,
+            "prefab-csg: the rooms fill exactly the union of the additive brushes");
+    }
+
     // 3. Convex 3DO mesh -> negative-space sector (auto-flips outward normals + auto-adjoins)
     {
         Level level{};

@@ -9,6 +9,9 @@
 - A baked `snapshot` lights a model by its room's ambient plus the light stored at the model's vertices, as the
   engine does. It used the ambient alone, so models in dim rooms looked darker than they are in the game.
 - The workflow notes that a ramp steeper than a rise over run of 0.75 lets a standing player slide.
+- `compileCsgBrushes`: an additive brush that overlaps an earlier one now keeps only the part outside it, and the two
+  rooms meet at a portal. Overlapping additive brushes used to leave two rooms occupying the same space with no
+  portal between them, and `validate` passed the result.
 - **Full GUI / CLI (`red-agent`) / MCP (`red-mcp`) 1:1 parity.** Added 22 new schema-validated patch operations (128
   total with `remapAxis`), 10 new standalone CLI subcommands (77 total), 11 new named MCP tools (70 total), 6 read-only `query`
   collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,

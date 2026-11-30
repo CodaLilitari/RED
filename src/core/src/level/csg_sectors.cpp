@@ -44,6 +44,79 @@ std::size_t countTotalAdjoins(const Level& level) noexcept
     return count;
 }
 
+// Cuts the sectors named in `pieces` along the six planes of `box` and deletes every piece that
+// lies inside it. New pieces are added to `pieces`; deleted ones are removed from it.
+void carveBox(Level& candidate, std::vector<std::int32_t>& pieces, const TBox& box)
+{
+    const auto indexOf = [&candidate](const std::int32_t id) -> std::int32_t
+    {
+        for ( std::size_t i = 0; i < candidate.sectors.size(); ++i )
+        {
+            if ( candidate.sectors[i].id == id )
+            {
+                return static_cast<std::int32_t>(i);
+            }
+        }
+        return -1;
+    };
+    const std::pair<TVector, TVector> planes[6] = {
+        { TVector{ 1.0, 0.0, 0.0 }, TVector{ box.x1, 0.0, 0.0 } },
+        { TVector{ 1.0, 0.0, 0.0 }, TVector{ box.x2, 0.0, 0.0 } },
+        { TVector{ 0.0, 1.0, 0.0 }, TVector{ 0.0, box.y1, 0.0 } },
+        { TVector{ 0.0, 1.0, 0.0 }, TVector{ 0.0, box.y2, 0.0 } },
+        { TVector{ 0.0, 0.0, 1.0 }, TVector{ 0.0, 0.0, box.z1 } },
+        { TVector{ 0.0, 0.0, 1.0 }, TVector{ 0.0, 0.0, box.z2 } },
+    };
+    for ( const auto& [normal, point] : planes )
+    {
+        const std::vector<std::int32_t> targets = pieces;
+        for ( const std::int32_t targetId : targets )
+        {
+            const std::int32_t targetIdx = indexOf(targetId);
+            if ( targetIdx < 0 || !boxesOverlap(sectorCalcBBox(candidate.sectors[static_cast<std::size_t>(targetIdx)]), box) )
+            {
+                continue;
+            }
+            const std::size_t beforeCount = candidate.sectors.size();
+            if ( levelCleaveSector(candidate, targetIdx, normal, point.x, point.y, point.z)
+                && candidate.sectors.size() > beforeCount )
+            {
+                for ( std::size_t k = beforeCount; k < candidate.sectors.size(); ++k )
+                {
+                    const std::int32_t newId = candidate.sectors[k].id;
+                    if ( std::find(pieces.begin(), pieces.end(), newId) == pieces.end() )
+                    {
+                        pieces.push_back(newId);
+                    }
+                }
+            }
+        }
+    }
+    constexpr double eps = 1e-5;
+    for ( auto it = pieces.begin(); it != pieces.end(); )
+    {
+        const std::int32_t idx = indexOf(*it);
+        if ( idx < 0 )
+        {
+            it = pieces.erase(it);
+            continue;
+        }
+        const TBox b = sectorCalcBBox(candidate.sectors[static_cast<std::size_t>(idx)]);
+        const TVector mid{ 0.5 * (b.x1 + b.x2), 0.5 * (b.y1 + b.y2), 0.5 * (b.z1 + b.z2) };
+        if ( mid.x > box.x1 + eps && mid.x < box.x2 - eps
+            && mid.y > box.y1 + eps && mid.y < box.y2 - eps
+            && mid.z > box.z1 + eps && mid.z < box.z2 - eps )
+        {
+            (void)levelDeleteSector(candidate, idx);
+            it = pieces.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+}
+
 } // namespace
 
 CsgCompileResult levelCompileCsgBrushes(
@@ -62,7 +135,11 @@ CsgCompileResult levelCompileCsgBrushes(
     const std::size_t initialAdjoins = countTotalAdjoins(candidate);
     std::vector<std::int32_t> createdIds{};
 
-    // Pass 1: materialize all additive room volumes
+    // Pass 1: additive room volumes. Two rooms cannot share space, so a brush that overlaps an
+    // earlier additive brush is cut along that brush's planes and loses the part inside it: what is
+    // left touches the earlier room face to face and the auto-adjoin pass joins them. Left whole,
+    // the two boxes would be overlapping sectors with no portal between them.
+    std::vector<TBox> addedBoxes{};
     for ( const CsgBrushBox& brush : brushes )
     {
         if ( !validBox(brush.minCorner, brush.maxCorner) )
@@ -91,100 +168,39 @@ CsgCompileResult levelCompileCsgBrushes(
             }
             surf.logicalId = brush.logicalFaceId;
         }
-        createdIds.push_back(sec.id);
+        std::vector<std::int32_t> pieces{ sec.id };
+        const TBox box{
+            brush.minCorner.x, brush.minCorner.y, brush.minCorner.z,
+            brush.maxCorner.x, brush.maxCorner.y, brush.maxCorner.z,
+        };
+        for ( const TBox& earlier : addedBoxes )
+        {
+            if ( boxesOverlap(box, earlier) )
+            {
+                carveBox(candidate, pieces, earlier);
+            }
+        }
+        addedBoxes.push_back(box);
+        createdIds.insert(createdIds.end(), pieces.begin(), pieces.end());
     }
 
-    if ( createdIds.empty() )
+    if ( addedBoxes.empty() )
     {
         out.error = "CSG brush list must contain at least one additive brush.";
         return out;
     }
 
-    // Pass 2: carve subtractive brushes out of overlapping additive sectors by
-    // cleaving along the 6 bounding planes of each subtractive box and removing
-    // the sub-sector whose interior lies inside the subtracted volume.
+    // Pass 2: carve subtractive brushes out of the additive sectors they overlap.
     for ( const CsgBrushBox& brush : brushes )
     {
         if ( brush.op != CsgBrushOp::Subtract )
         {
             continue;
         }
-        const TBox subBox{
+        carveBox(candidate, createdIds, TBox{
             brush.minCorner.x, brush.minCorner.y, brush.minCorner.z,
             brush.maxCorner.x, brush.maxCorner.y, brush.maxCorner.z,
-        };
-        const std::pair<TVector, TVector> planes[6] = {
-            { TVector{ 1.0, 0.0, 0.0 }, TVector{ brush.minCorner.x, 0.0, 0.0 } },
-            { TVector{ 1.0, 0.0, 0.0 }, TVector{ brush.maxCorner.x, 0.0, 0.0 } },
-            { TVector{ 0.0, 1.0, 0.0 }, TVector{ 0.0, brush.minCorner.y, 0.0 } },
-            { TVector{ 0.0, 1.0, 0.0 }, TVector{ 0.0, brush.maxCorner.y, 0.0 } },
-            { TVector{ 0.0, 0.0, 1.0 }, TVector{ 0.0, 0.0, brush.minCorner.z } },
-            { TVector{ 0.0, 0.0, 1.0 }, TVector{ 0.0, 0.0, brush.maxCorner.z } },
-        };
-
-        for ( const auto& [normal, point] : planes )
-        {
-            std::vector<std::int32_t> overlappingTargets{};
-            for ( std::size_t i = 0; i < candidate.sectors.size(); ++i )
-            {
-                if ( std::find(createdIds.begin(), createdIds.end(), candidate.sectors[i].id) == createdIds.end() )
-                {
-                    continue;
-                }
-                if ( boxesOverlap(sectorCalcBBox(candidate.sectors[i]), subBox) )
-                {
-                    overlappingTargets.push_back(candidate.sectors[i].id);
-                }
-            }
-            for ( const std::int32_t targetId : overlappingTargets )
-            {
-                std::int32_t targetIdx = -1;
-                for ( std::size_t i = 0; i < candidate.sectors.size(); ++i )
-                {
-                    if ( candidate.sectors[i].id == targetId )
-                    {
-                        targetIdx = static_cast<std::int32_t>(i);
-                        break;
-                    }
-                }
-                if ( targetIdx < 0 )
-                {
-                    continue;
-                }
-                const std::size_t beforeCount = candidate.sectors.size();
-                if ( levelCleaveSector(candidate, targetIdx, normal, point.x, point.y, point.z)
-                    && candidate.sectors.size() > beforeCount )
-                {
-                    for ( std::size_t k = beforeCount; k < candidate.sectors.size(); ++k )
-                    {
-                        const std::int32_t newId = candidate.sectors[k].id;
-                        if ( std::find(createdIds.begin(), createdIds.end(), newId) == createdIds.end() )
-                        {
-                            createdIds.push_back(newId);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Delete every created piece whose bbox center falls inside the subtracted box
-        for ( std::ptrdiff_t i = static_cast<std::ptrdiff_t>(candidate.sectors.size()) - 1; i >= 0; --i )
-        {
-            const std::size_t idx = static_cast<std::size_t>(i);
-            if ( std::find(createdIds.begin(), createdIds.end(), candidate.sectors[idx].id) == createdIds.end() )
-            {
-                continue;
-            }
-            const TBox b = sectorCalcBBox(candidate.sectors[idx]);
-            const TVector mid{ 0.5 * (b.x1 + b.x2), 0.5 * (b.y1 + b.y2), 0.5 * (b.z1 + b.z2) };
-            constexpr double eps = 1e-5;
-            if ( mid.x > subBox.x1 + eps && mid.x < subBox.x2 - eps
-                && mid.y > subBox.y1 + eps && mid.y < subBox.y2 - eps
-                && mid.z > subBox.z1 + eps && mid.z < subBox.z2 - eps )
-            {
-                (void)levelDeleteSector(candidate, static_cast<std::int32_t>(idx));
-            }
-        }
+        });
     }
 
     // Collect final indices of all surviving CSG sectors
