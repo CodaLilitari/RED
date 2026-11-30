@@ -16,6 +16,9 @@
   both per vertex, so every hard edge is drawn that way; ordinary models drew dozens to hundreds of
   `microDistanceVertices` warnings. Pairs that are near but apart keep that code, and a vertex stored twice with the
   same light and normal is the new `duplicateVertices`.
+- `scatterThings` measures `wallClearance` to the edge of the whole floor a face belongs to. It measured to the picked
+  face's own edges, so on a floor cut into several faces every seam counted as a wall and almost every point was
+  refused. Clearance is also measured at the floor, not at `heightOffset` above it.
 - **Full GUI / CLI (`red-agent`) / MCP (`red-mcp`) 1:1 parity.** Added 22 new schema-validated patch operations (128
   total with `remapAxis`), 10 new standalone CLI subcommands (77 total), 11 new named MCP tools (70 total), 6 read-only `query`
   collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,

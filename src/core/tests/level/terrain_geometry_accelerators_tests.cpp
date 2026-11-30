@@ -233,6 +233,56 @@ void runTerrainGeometryAcceleratorsTests()
             }
         }
     }
+
+    // 6b. A floor cut into strips: the seams between the strips are not walls, the room's real
+    //     walls still are, and a narrow strip along a wall does not let a Thing stand against it.
+    {
+        Level level{};
+        (void)levelCreateSectorPrimitiveBox(level, SectorPrimitive::Cube, { 0, 0, 0 }, { 10, 10, 4 });
+        const auto floorFaces = [&level]()
+        {
+            std::vector<SurfaceRef> faces{};
+            const Sector& sector = level.sectors[0];
+            for ( std::size_t f = 0; f < sector.surfaces.size(); ++f )
+            {
+                if ( sector.surfaces[f].normal.z > 0.999 )
+                {
+                    faces.push_back(SurfaceRef{ 0, static_cast<std::int32_t>(f) });
+                }
+            }
+            return faces;
+        };
+        // Strips 0.2 wide: under the old rule no point of a strip is 0.5 from that strip's own edges.
+        bool cut = true;
+        for ( int strip = 1; strip < 50 && cut; ++strip )
+        {
+            cut = false;
+            for ( const SurfaceRef face : floorFaces() )
+            {
+                cut = levelCleaveSurface(level, face, { 1.0, 0.0, 0.0 }, 0.2 * strip, 0.0, 0.0) || cut;
+            }
+        }
+        const std::vector<SurfaceRef> strips = floorFaces();
+        check(strips.size() == 50, "terrain-accel: the floor is cut into fifty strips");
+
+        ThingScatterOptions opts{};
+        opts.targetSurfaces = strips;
+        opts.templates = { "crate01" };
+        opts.seed = 99ull;
+        opts.count = 12;
+        opts.minSpacing = 1.0;
+        opts.wallClearance = 0.5;
+        const ThingScatterResult result = levelScatterThings(level, opts);
+        check(result.ok && result.placedThings.size() == 12,
+            "terrain-accel: scatter places the whole count on a floor made of strips");
+        check(result.rejectedClearance > 0, "terrain-accel: scatter still refuses points near the room's walls");
+        for ( const std::int32_t index : result.placedThings )
+        {
+            const Thing& thing = level.things[static_cast<std::size_t>(index)];
+            check(thing.x >= 0.5 - 1e-6 && thing.x <= 9.5 + 1e-6 && thing.y >= 0.5 - 1e-6 && thing.y <= 9.5 + 1e-6,
+                "terrain-accel: scatter on strips keeps wallClearance from the room's walls");
+        }
+    }
 }
 
 } // namespace sed::tests

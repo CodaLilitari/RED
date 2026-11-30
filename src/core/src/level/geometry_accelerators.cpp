@@ -6,7 +6,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numbers>
+#include <utility>
+#include <vector>
 
 namespace sed::level
 {
@@ -332,6 +335,52 @@ ThingScatterResult levelScatterThings(
     const std::size_t maxAttempts = std::max<std::size_t>(options.count * 32u, 256u);
     const double minSpacing2 = options.minSpacing * options.minSpacing;
 
+    using Segment = std::pair<TVector, TVector>;
+    std::map<std::pair<std::int32_t, std::int32_t>, std::vector<Segment>> boundaryByFace{};
+    const auto floorBoundary = [&candidate, &boundaryByFace](const std::int32_t sectorIndex, const std::int32_t surfaceIndex)
+        -> const std::vector<Segment>&
+    {
+        const auto key = std::make_pair(sectorIndex, surfaceIndex);
+        if ( const auto found = boundaryByFace.find(key); found != boundaryByFace.end() )
+        {
+            return found->second;
+        }
+        const Sector& sec = candidate.sectors[static_cast<std::size_t>(sectorIndex)];
+        const Surface& surf = sec.surfaces[static_cast<std::size_t>(surfaceIndex)];
+        const auto planeOffset = [&sec](const Surface& face)
+        {
+            const Vertex& v = sec.vertices[static_cast<std::size_t>(face.vertices.front())];
+            return face.normal.Dot(TVector{ v.x, v.y, v.z });
+        };
+        const double offset = planeOffset(surf);
+        std::map<std::pair<std::int32_t, std::int32_t>, int> uses{};
+        for ( const Surface& face : sec.surfaces )
+        {
+            if ( face.vertices.size() < 3 || face.normal.Dot(surf.normal) < 0.999 || std::abs(planeOffset(face) - offset) > 1e-4 )
+            {
+                continue;
+            }
+            for ( std::size_t k = 0; k < face.vertices.size(); ++k )
+            {
+                const std::int32_t a = face.vertices[k];
+                const std::int32_t b = face.vertices[(k + 1) % face.vertices.size()];
+                ++uses[std::minmax(a, b)];
+            }
+        }
+        std::vector<Segment> segments{};
+        for ( const auto& [edge, count] : uses )
+        {
+            if ( count != 1 )
+            {
+                continue;
+            }
+            const Vertex& va = sec.vertices[static_cast<std::size_t>(edge.first)];
+            const Vertex& vb = sec.vertices[static_cast<std::size_t>(edge.second)];
+            segments.emplace_back(TVector{ va.x, va.y, va.z }, TVector{ vb.x, vb.y, vb.z });
+        }
+        return boundaryByFace.emplace(key, std::move(segments)).first->second;
+    };
+
     while ( placedPositions.size() < options.count && out.attempts < maxAttempts )
     {
         ++out.attempts;
@@ -356,17 +405,18 @@ ThingScatterResult levelScatterThings(
             it->a.z * w0 + it->b.z * w1 + it->c.z * w2 + options.heightOffset,
         };
 
-        // Check wall clearance against surface boundary edges
-        const Sector& sec = candidate.sectors[static_cast<std::size_t>(it->sector)];
-        const Surface& surf = sec.surfaces[static_cast<std::size_t>(it->surface)];
+        // Check wall clearance against the edge of the floor the face is part of: every edge of the
+        // room's faces lying in the face's plane, except the edges two of them share. A floor cut
+        // into many faces has seams, and a seam is not a wall; measuring to the picked face's own
+        // edges would refuse almost every point on such a floor.
+        const auto& walls = floorBoundary(it->sector, it->surface);
+        const TVector onFloor{ pos.x, pos.y, pos.z - options.heightOffset };
         bool tooCloseToEdge = false;
         if ( options.wallClearance > 0.0 )
         {
-            for ( std::size_t e = 0; e < surf.vertices.size(); ++e )
+            for ( const auto& [from, to] : walls )
             {
-                const Vertex& va = sec.vertices[static_cast<std::size_t>(surf.vertices[e])];
-                const Vertex& vb = sec.vertices[static_cast<std::size_t>(surf.vertices[(e + 1) % surf.vertices.size()])];
-                if ( pointToSegmentDistance3d(pos, { va.x, va.y, va.z }, { vb.x, vb.y, vb.z }) < options.wallClearance )
+                if ( pointToSegmentDistance3d(onFloor, from, to) < options.wallClearance )
                 {
                     tooCloseToEdge = true;
                     break;
