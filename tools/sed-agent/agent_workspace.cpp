@@ -2480,8 +2480,18 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
             {
                 (void)value;
                 if (key != "op" && key != "origin" && key != "direction" && key != "width" && key != "run"
-                    && key != "rise" && key != "headroom")
+                    && key != "rise" && key != "headroom" && key != "walkability")
                     fail(kExitUsage, "Unknown field '" + key + "' in buildRamp");
+            }
+            std::string walkability = "warn";
+            bool explicitWalkability = false;
+            if ( const Json* w = op.find("walkability") )
+            {
+                if ( w->type != Json::Type::String
+                    || (w->str != "warn" && w->str != "refuse" && w->str != "off") )
+                    fail(kExitUsage, "buildRamp 'walkability' must be \"warn\", \"refuse\" or \"off\"");
+                walkability = w->str;
+                explicitWalkability = true;
             }
             const std::string directionText = stringField(op, "direction", idx);
             sed::level::RampParameters parameters{};
@@ -2495,10 +2505,42 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
             parameters.run = numberField(op, "run", idx);
             parameters.rise = numberField(op, "rise", idx);
             parameters.headroom = numberField(op, "headroom", idx);
-            if (!sed::level::levelBuildRamp(level, parameters))
+            const double slope = parameters.run > 0.0 ? std::abs(parameters.rise) / parameters.run : 0.0;
+            const double normalZ = sed::level::rampSlopeNormalZ(parameters.run, parameters.rise);
+            const bool steep = slope > sed::level::kRampWalkableSlopeWarn
+                || normalZ <= sed::level::kRampWalkableNormalZWarn;
+            if ( steep && walkability == "refuse" )
+            {
+                failCoded(kExitRefusal, "rampSlideSlopeExceeded",
+                    "rampSlideSlopeExceeded: ramp slope exceeds walkable rise/run <= 0.72 (normal.z > 0.81); "
+                    "retail JK/MotS slides standing players at rise/run >= 0.75 (normal.z <= 0.80)");
+            }
+            const auto createdSector = sed::level::levelBuildRamp(level, parameters);
+            if (!createdSector)
                 failCoded(kExitRefusal, "invalidRampParameters",
                     "invalidRampParameters: width, run and headroom must be within 0.001..100 and the rise no "
                     "larger than the run in magnitude");
+            if ( walkability != "off" && (steep || explicitWalkability) )
+            {
+                Json report = Json::makeObject();
+                report.set("operation", Json::makeNumber(static_cast<double>(i)));
+                report.set("op", Json::makeString("buildRamp"));
+                report.set("sector", Json::makeNumber(static_cast<double>(*createdSector)));
+                report.set("rise", Json::makeNumber(parameters.rise));
+                report.set("run", Json::makeNumber(parameters.run));
+                report.set("slope", Json::makeNumber(slope));
+                report.set("normalZ", Json::makeNumber(normalZ));
+                report.set("walkable", Json::makeBool(!steep));
+                report.set("retailSlideThresholdSlope", Json::makeNumber(sed::level::kRampRetailSlideSlope));
+                report.set("retailSlideThresholdNormalZ", Json::makeNumber(sed::level::kRampRetailSlideNormalZ));
+                if ( steep )
+                {
+                    report.set("warning", Json::makeString(
+                        "Ramp slope rise/run exceeds 0.72 (normal.z <= 0.81). Retail JK/MotS slides standing "
+                        "players at rise/run >= 0.75 (normal.z <= 0.80); lengthen run or reduce rise."));
+                }
+                editReports.array.push_back(std::move(report));
+            }
         }
         else if (name->str == "buildStairs" || name->str == "buildSwitchbackStairs")
         {
@@ -2795,6 +2837,7 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
             double skyRange = sed::level::kDefaultEmissiveRange;
             if (op.find("skyIntensity")) skyIntensity = numberField(op, "skyIntensity", idx);
             if (op.find("skyRange")) skyRange = numberField(op, "skyRange", idx);
+            sed::ColorF recordedSkyColor = sed::ColorWhite;
             if (!ray && skyIntensity > 0.0)
             {
                 if (!sed::level::emissiveProfileValid(skyIntensity, skyRange))
@@ -2810,6 +2853,7 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
                         checkedFloat(v->array[1].number, "skyColor"), checkedFloat(v->array[2].number, "skyColor"),
                         v->array.size() == 4 ? checkedFloat(v->array[3].number, "skyColor") : 1.0f };
                 }
+                recordedSkyColor = skyColor;
                 const auto sky = sed::level::resolveSkyEmissiveSurfaces(
                     level, skyColor, skyIntensity, skyRange);
                 emissiveSurfaces.insert(emissiveSurfaces.end(),
@@ -2898,6 +2942,27 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
                 != sed::level::LightLimitsStatus::Ok )
                 failCoded(kExitRefusal, "nonFiniteBakedLighting",
                     "bakeLighting cannot apply limits to nonfinite stored RGB");
+            {
+                sed::LastLightingBakeParameters lastBake{};
+                lastBake.rayTransport = ray;
+                lastBake.angleShading = bakeOptions.angleShading;
+                lastBake.waterAbsorption = bakeOptions.waterAbsorption;
+                lastBake.emissiveIntensity = intensity;
+                lastBake.emissiveRange = range;
+                lastBake.bounceStrength = bounceStrength;
+                lastBake.bounceRange = bounceRange;
+                lastBake.skyIntensity = ray ? rayOptions.skyIntensity : skyIntensity;
+                lastBake.skyRange = skyRange;
+                lastBake.skyColor = ray ? rayOptions.skyColor : recordedSkyColor;
+                lastBake.mirrorReflectivity = mirrorReflectivity;
+                lastBake.hasLightLimits = applyLimits;
+                lastBake.lightFloor = limits.floor;
+                lastBake.lightCap = limits.cap;
+                lastBake.raySamples = rayOptions.samples;
+                lastBake.rayBounces = rayOptions.bounces;
+                lastBake.rayReflectivity = rayOptions.reflectivity;
+                level.lastLightingBake = lastBake;
+            }
             sed::level::LightDiagnosticOptions diagnosticOptions;
             diagnosticOptions.cap = limits.cap;
             diagnosticOptions.nearBlack = std::min(0.01, limits.cap);
@@ -4722,6 +4787,72 @@ Json cmdValidate(const std::vector<std::string>& args)
                     + " room(s) whose ambient light plus extra light is under 0.1. The engine lights a player and the "
                     "weapon in hand by the room's ambient light, not by the light baked on its walls, so they are drawn "
                     "black there. Raise those rooms with setSectorAmbient; the walls keep their baked light."));
+                row.set("repairAuthorized", Json::makeBool(false));
+                issues.array.push_back(std::move(row));
+            }
+            // Steep walkable ramp slide guard: retail JK/MotS slides standing players on floors
+            // with normal.z <= 0.80 (rise/run >= 0.75); warn once normal.z <= 0.81 (rise/run > 0.72).
+            Json steepRamps = Json::makeArray();
+            std::size_t steepRampCount = 0;
+            for (std::size_t s = 0; s < doc.level.sectors.size(); ++s)
+            {
+                const sed::Sector& sector = doc.level.sectors[s];
+                double secMinZ = std::numeric_limits<double>::infinity();
+                double secMaxZ = -std::numeric_limits<double>::infinity();
+                for (const sed::Vertex& v : sector.vertices)
+                {
+                    secMinZ = std::min(secMinZ, v.z);
+                    secMaxZ = std::max(secMaxZ, v.z);
+                }
+                for (std::size_t f = 0; f < sector.surfaces.size(); ++f)
+                {
+                    const sed::Surface& surf = sector.surfaces[f];
+                    if (surf.adjoin || surf.geo == 0
+                        || (surf.surfaceFlags & (sed::SF_SkyHorizon | sed::SF_SkyCeiling)) != 0)
+                        continue;
+                    if (surf.normal.z <= 0.50 || surf.normal.z > sed::level::kRampWalkableNormalZWarn)
+                        continue;
+                    const bool flaggedFloor = (surf.surfaceFlags & sed::SF_Floor) != 0;
+                    bool touchesBottom = false;
+                    if (!flaggedFloor && !surf.vertices.empty() && std::isfinite(secMinZ))
+                    {
+                        double surfMinZ = std::numeric_limits<double>::infinity();
+                        for (const std::int32_t vi : surf.vertices)
+                        {
+                            if (vi >= 0 && static_cast<std::size_t>(vi) < sector.vertices.size())
+                                surfMinZ = std::min(surfMinZ, sector.vertices[static_cast<std::size_t>(vi)].z);
+                        }
+                        touchesBottom = std::abs(surfMinZ - secMinZ) <= 0.05;
+                    }
+                    if (!flaggedFloor && !touchesBottom)
+                        continue;
+                    {
+                        ++steepRampCount;
+                        if (steepRamps.array.size() < 32)
+                        {
+                            Json entry = Json::makeObject();
+                            entry.set("sector", Json::makeNumber(static_cast<double>(s)));
+                            entry.set("surface", Json::makeNumber(static_cast<double>(f)));
+                            entry.set("normalZ", Json::makeNumber(surf.normal.z));
+                            const double horiz = std::hypot(surf.normal.x, surf.normal.y);
+                            entry.set("slope", Json::makeNumber(surf.normal.z > 1e-9 ? horiz / surf.normal.z : 0.0));
+                            steepRamps.array.push_back(std::move(entry));
+                        }
+                    }
+                }
+            }
+            if (steepRampCount != 0)
+            {
+                Json row = Json::makeObject();
+                row.set("severity", Json::makeString("warning"));
+                row.set("code", Json::makeString("ramp-steep-slope"));
+                row.set("surfaceCount", Json::makeNumber(static_cast<double>(steepRampCount)));
+                row.set("thresholdNormalZ", Json::makeNumber(sed::level::kRampWalkableNormalZWarn));
+                row.set("retailSlideNormalZ", Json::makeNumber(sed::level::kRampRetailSlideNormalZ));
+                row.set("surfaces", std::move(steepRamps));
+                row.set("message", Json::makeString(
+                    std::to_string(steepRampCount) + " floor-flagged ramp surface(s) have normal.z <= 0.81 "
+                    "(rise/run > 0.72). Retail JK/MotS slides standing players at normal.z <= 0.80 (rise/run >= 0.75)."));
                 row.set("repairAuthorized", Json::makeBool(false));
                 issues.array.push_back(std::move(row));
             }
@@ -10878,14 +11009,19 @@ Json cmdMatBatchCmp(const std::vector<std::string>& args)
     };
     if (requantize)
     {
-        const auto results = sed::assets::batchConvertMatsToColormap(inputs, srcCmp.palette, dstCmp.palette, options);
+        const auto results = sed::assets::batchConvertMatsToColormap(inputs, srcCmp, dstCmp, options);
         for (std::size_t i = 0; i < results.size(); ++i)
         {
             const auto& r = results[i];
             Json row = Json::makeObject();
             row.set("name", Json::makeString(r.name));
             row.set("ok", Json::makeBool(r.ok));
-            if (r.ok) publish(row, i, r.matBytes, r.meanError);
+            if (r.ok)
+            {
+                publish(row, i, r.matBytes, r.meanError);
+                row.set("fullbrightTexelsBefore", Json::makeNumber(static_cast<double>(r.fullbrightTexelsBefore)));
+                row.set("fullbrightTexelsAfter", Json::makeNumber(static_cast<double>(r.fullbrightTexelsAfter)));
+            }
             else row.set("error", Json::makeString(r.error));
             items.array.push_back(std::move(row));
         }

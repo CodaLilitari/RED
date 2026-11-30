@@ -98,6 +98,20 @@ class ArchiveAdmissionTests(unittest.TestCase):
                 source = make_source(root, 'truncated.gob', data)
                 with self.assertRaises(runner.CaptureError):
                     runner.validate_episode_archive(request, source)
+            # Retail GOB v0x14 with trailing directory at non-12 offset must be accepted.
+            ep_data, jkl_data = b'EPISODE', b'LEVEL'
+            dir_off = 12 + len(ep_data) + len(jkl_data)
+            trailing = (
+                b'GOB ' + struct.pack('<II', 20, dir_off)
+                + ep_data + jkl_data
+                + struct.pack('<I', 2)
+                + struct.pack('<II128s', 12, len(ep_data), b'episode.jk')
+                + struct.pack('<II128s', 12 + len(ep_data), len(jkl_data), b'jkl\\level.jkl')
+            )
+            trailing_source = make_source(root, 'trailing.gob', trailing)
+            trailing_report = runner.validate_episode_archive(request, trailing_source)
+            self.assertEqual(trailing_report['entries'], 2)
+            self.assertEqual(trailing_report['mapEntry'], 'jkl\\level.jkl')
 
     def test_invalid_archive_fails_before_engine_start_and_keeps_receipt(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -86,6 +86,7 @@ struct FlowingWaterResult
     bool ok{ false };
     std::size_t sectorsConfigured{};
     std::size_t waterSurfacesConfigured{};
+    std::vector<TVector> sectorFlowDirections{};
     std::int32_t placedCogIndex{ -1 };
     std::string generatedScriptName{};
     std::string generatedScriptText{};

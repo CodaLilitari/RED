@@ -1,6 +1,7 @@
 #include "agent_model_native.hpp"
 #include "agent_map_requirements.hpp"
 #include "agent_schema.hpp"
+#include "sed/level/ray_lighting.hpp"
 #include "agent_campaign.hpp"
 
 #include "agent_workspace.hpp"
@@ -903,7 +904,9 @@ Json operationShape(const std::string_view name)
     if ( name == "buildRamp" )
         return object({ { "origin", coordinate() }, { "direction", enumeration({ "+x", "-x", "+y", "-y" }) },
             { "width", numeric(0.001, 100) }, { "run", numeric(0.001, 100) }, { "rise", numeric(-100, 100) },
-            { "headroom", numeric(0.001, 100) } }, { "origin", "direction", "width", "run", "rise", "headroom" });
+            { "headroom", numeric(0.001, 100) },
+            { "walkability", enumeration({ "warn", "refuse", "off" }) } },
+            { "origin", "direction", "width", "run", "rise", "headroom" });
     if ( name == "buildStairs" || name == "buildSwitchbackStairs" )
     {
         Json result = object({ { "origin", coordinate() }, { "direction", enumeration({ "+x", "-x", "+y", "-y" }) },
@@ -965,12 +968,27 @@ Json operationShape(const std::string_view name)
             { "override", type("boolean") } }, { "sector", "surface", "corner", "rgb" });
     if ( name == "clearLightingAdjustments" )
         return object({ { "sectors", array(index(), 1, 65536) } });
-    if ( name == "relightSurfaces" )
-        return object({ { "surfaces", array(tuple(index(), 2), 1, 4096) },
-            { "angleShading", type("boolean") }, { "waterAbsorption", type("boolean") } }, { "surfaces" });
-    if ( name == "relightLayers" )
-        return object({ { "layers", array(index(), 1, 4096) },
-            { "angleShading", type("boolean") }, { "waterAbsorption", type("boolean") } }, { "layers" });
+    if ( name == "relightSurfaces" || name == "relightLayers" )
+    {
+        const bool byLayers = name == "relightLayers";
+        return object({
+            { byLayers ? "layers" : "surfaces", byLayers ? array(index(), 1, 4096) : array(tuple(index(), 2), 1, 4096) },
+            { "transport", enumeration({ "legacy", "ray" }) },
+            { "raySamples", numeric(1, sed::level::kRayLightingMaxSamples, true) },
+            { "rayBounces", numeric(0, sed::level::kRayLightingMaxBounces, true) },
+            { "rayReflectivity", numeric(0, 1) },
+            { "intensity", positive(1000) },
+            { "range", positive(10000) },
+            { "bounceStrength", numeric(0, 100) },
+            { "bounceRange", positive(10000) },
+            { "skyIntensity", numeric(0, 1000) },
+            { "skyRange", positive(10000) },
+            { "skyColor", tuple(numeric(0, 1), 3) },
+            { "lightFloor", numeric(0, 1) },
+            { "lightCap", numeric(0, 1) },
+            { "angleShading", type("boolean") },
+            { "waterAbsorption", type("boolean") } }, { byLayers ? "layers" : "surfaces" });
+    }
     if ( name == "setEmissiveOverride" )
         return object({ { "material", text(1, 63) }, { "enabled", type("boolean") },
             { "rgb", tuple(numeric(0, 1), 3) }, { "intensity", numeric(0, 100) },

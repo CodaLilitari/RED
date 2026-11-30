@@ -502,7 +502,8 @@ MeshSlots parseMesh(Cursor& cursor, const std::size_t index, const std::string_v
     {
         const auto row = cursor.next();
         require(row.size() == 8 || (!rgb && row.size() == 5), "unsupported vertex row layout.");
-        require(!nativeSlots || row.size() == 5, "native model requires scalar 2.1 vertex lighting.");
+        require(!nativeSlots || row.size() == 5 || row.size() == 8,
+            "native model requires scalar or equal-RGB 2.1 vertex lighting.");
         coordinateIndex(row[0], v, positionSlots, mode);
         std::array<detail::NativeToken<double>, 3> xyz;
         for ( std::size_t axis = 0; axis < xyz.size(); ++axis )

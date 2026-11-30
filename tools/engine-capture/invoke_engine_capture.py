@@ -316,12 +316,19 @@ def validate_episode_archive(request, path):
     size = path.stat().st_size
     require(16 <= size <= (2 << 30), "Episode archive must contain 16 bytes to 2 GiB.")
     with path.open("rb") as stream:
-        header = stream.read(16)
-        require(len(header) == 16, "Truncated episode archive header.")
-        magic, version, index_offset, count = struct.unpack("<4sIII", header)
-        require((magic, version, index_offset) == (b"GOB ", 20, 12),
-                "Only JK GOB/GOO v0x14 archives with the native index layout are supported.")
-        require(1 <= count <= 65536 and 16 + count * 136 <= size,
+        header = stream.read(12)
+        require(len(header) == 12, "Truncated episode archive header.")
+        magic, version, index_offset = struct.unpack("<4sII", header)
+        require((magic, version) == (b"GOB ", 20),
+                "Only JK GOB/GOO v0x14 archives are supported.")
+        require(12 <= index_offset <= size - 4,
+                "Episode archive directory offset is out of range.")
+        stream.seek(index_offset)
+        count_bytes = stream.read(4)
+        require(len(count_bytes) == 4, "Truncated episode archive directory count.")
+        (count,) = struct.unpack("<I", count_bytes)
+        index_end = index_offset + 4 + count * 136
+        require(1 <= count <= 65536 and index_end <= size,
                 "Episode archive index is oversized or truncated.")
         names = set()
         for _ in range(count):
@@ -335,8 +342,11 @@ def validate_episode_archive(request, path):
             require(name == name.lower() and all(p not in (b"", b".", b"..") for p in name.split(b"\\")),
                     "Episode archive names must be lowercase native backslash paths without traversal.")
             require(name not in names, "Duplicate episode archive entry.")
-            require(offset >= 16 + count * 136 and offset <= size and length <= size - offset,
+            payload_end = offset + length
+            require(offset <= size and length <= size - offset,
                     "Episode archive entry is outside its payload bounds.")
+            require(length == 0 or (offset >= 12 and (payload_end <= index_offset or offset >= index_end)),
+                    "Episode archive entry overlaps header or directory.")
             names.add(name)
     level = ("jkl\\" + request["map"].lower()).encode("ascii")
     require(b"episode.jk" in names, "Episode archive has no episode.jk entry.")

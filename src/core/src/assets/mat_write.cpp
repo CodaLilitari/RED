@@ -166,19 +166,102 @@ MatDimensions matDimensions(const std::vector<RgbaImage>& cels, const std::int32
     return { w, h, std::clamp(requestedMipmaps, 1, std::max(1, std::min(maxMips, 4))) };
 }
 
-} // namespace
+std::vector<std::uint8_t> mapToPaletteSplit(
+    std::vector<Rgbf> pixels, const int w, const int h,
+    const PaletteMap& litMap, const PaletteMap& fbMap,
+    const bool dither, double* errorSum,
+    const std::span<const std::uint8_t> visible,
+    const std::span<const std::uint8_t> fullbrightMask)
+{
+    std::vector<std::uint8_t> out(pixels.size());
+    const std::vector<Rgbf> original = pixels;
+    const auto isFb = [&](const std::size_t idx) noexcept
+    {
+        return !fullbrightMask.empty() && fullbrightMask[idx] != 0u;
+    };
+    for ( int y = 0; y < h; ++y )
+    {
+        for ( int x = 0; x < w; ++x )
+        {
+            const std::size_t i = static_cast<std::size_t>(y * w + x);
+            if ( !visible.empty() && !visible[i] ) continue;
+            Rgbf c = pixels[i];
+            c.r = std::clamp(c.r, 0.0f, 255.0f);
+            c.g = std::clamp(c.g, 0.0f, 255.0f);
+            c.b = std::clamp(c.b, 0.0f, 255.0f);
+            const bool fb = isFb(i);
+            const PaletteMap& map = fb ? fbMap : litMap;
+            const int index = map.nearest(c);
+            out[i] = static_cast<std::uint8_t>(index);
+            const CmpColor& p = map.colour(index);
+            if ( errorSum )
+            {
+                *errorSum += (std::abs(original[i].r - p.r) + std::abs(original[i].g - p.g)
+                    + std::abs(original[i].b - p.b)) / 3.0;
+            }
+            if ( !dither ) continue;
+            const Rgbf e{ c.r - p.r, c.g - p.g, c.b - p.b };
+            const auto spread = [&](const int dx, const int dy, const float f)
+            {
+                const int nx = x + dx;
+                const int ny = y + dy;
+                if ( nx < 0 || nx >= w || ny >= h ) return;
+                const std::size_t ni = static_cast<std::size_t>(ny * w + nx);
+                if ( isFb(ni) != fb ) return; // Never diffuse error across lit/fullbright boundary.
+                Rgbf& q = pixels[ni];
+                q.r += e.r * f;
+                q.g += e.g * f;
+                q.b += e.b * f;
+            };
+            spread(1, 0, 7.0f / 16.0f);
+            spread(-1, 1, 3.0f / 16.0f);
+            spread(0, 1, 5.0f / 16.0f);
+            spread(1, 1, 1.0f / 16.0f);
+        }
+    }
+    return out;
+}
 
-IndexedMatResult buildIndexedMat(const std::vector<RgbaImage>& cels, const CmpPalette& palette,
+std::vector<std::uint8_t> halveFullbrightMask(const std::vector<std::uint8_t>& src, const int w, const int h)
+{
+    const int nw = w / 2;
+    const int nh = h / 2;
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(nw) * static_cast<std::size_t>(nh), 0u);
+    for ( int y = 0; y < nh; ++y )
+    {
+        for ( int x = 0; x < nw; ++x )
+        {
+            int fbCount = 0;
+            for ( int dy = 0; dy < 2; ++dy )
+            {
+                for ( int dx = 0; dx < 2; ++dx )
+                {
+                    if ( src[static_cast<std::size_t>((y * 2 + dy) * w + x * 2 + dx)] != 0u )
+                    {
+                        ++fbCount;
+                    }
+                }
+            }
+            out[static_cast<std::size_t>(y * nw + x)] = fbCount >= 3 ? 1u : 0u;
+        }
+    }
+    return out;
+}
+
+IndexedMatResult buildIndexedMatImpl(
+    const std::vector<RgbaImage>& cels,
+    const CmpPalette& palette,
+    const PaletteMap& litMap,
+    const PaletteMap& fbMap,
+    const std::span<const std::vector<std::uint8_t>> celFullbrightMasks,
     const IndexedMatOptions& options)
 {
+    (void)palette;
     const auto [w, h, mips] = matDimensions(cels, options.mipmaps);
     if ( !options.colorKey && options.guardEdges.any() )
     {
         throw std::invalid_argument("MAT: transparent guard edges require color keying");
     }
-    auto allowed = options.allowed;
-    if ( options.colorKey ) allowed[0] = false;
-    const PaletteMap map(palette, allowed);
 
     IndexedMatResult result;
     std::string& out = result.bytes;
@@ -191,25 +274,30 @@ IndexedMatResult buildIndexedMat(const std::vector<RgbaImage>& cels, const CmpPa
     putI32(out, static_cast<std::int32_t>(cels.size()));
     putI32(out, 0);
     putI32(out, 8);
-    for (int i = 0; i < 12; ++i) putI32(out, 0);
+    for ( int i = 0; i < 12; ++i ) putI32(out, 0);
 
     std::vector<std::vector<std::uint8_t>> celData;
     std::array<bool, 256> used{};
     double errorSum = 0.0;
     std::size_t errorCount = 0;
     std::vector<int> solid;
-    for (const RgbaImage& cel : cels)
+    for ( std::size_t ci = 0; ci < cels.size(); ++ci )
     {
+        const RgbaImage& cel = cels[ci];
         std::vector<Rgbf> level = toFloat(cel);
+        std::vector<std::uint8_t> fbMask;
+        if ( ci < celFullbrightMasks.size() && celFullbrightMasks[ci].size() == level.size() )
+        {
+            fbMask = celFullbrightMasks[ci];
+        }
         std::vector<std::uint8_t> bytes;
         int lw = w;
         int lh = h;
-        for (int m = 0; m < mips; ++m)
+        for ( int m = 0; m < mips; ++m )
         {
             std::vector<std::uint8_t> visible;
             if ( options.colorKey )
             {
-                // Filter each mip from the source, before applying its one-texel border.
                 const RgbaImage smaller = m == 0 ? RgbaImage{} : resizeRgbaArea(cel, lw, lh, true);
                 const auto& image = m == 0 ? cel : smaller;
                 if ( m != 0 ) level = toFloat(image);
@@ -230,45 +318,48 @@ IndexedMatResult buildIndexedMat(const std::vector<RgbaImage>& cels, const CmpPa
             {
                 Rgbf mean{};
                 std::size_t count = 0;
+                std::size_t fbCount = 0;
                 for ( std::size_t i = 0; i < level.size(); ++i )
                 {
                     if ( !visible.empty() && !visible[i] ) continue;
                     mean.r += level[i].r;
                     mean.g += level[i].g;
                     mean.b += level[i].b;
+                    if ( !fbMask.empty() && fbMask[i] != 0u ) ++fbCount;
                     ++count;
                 }
                 const auto n = static_cast<float>(count);
-                solid.push_back(count ? map.nearest({ mean.r / n, mean.g / n, mean.b / n }) : 0);
+                const PaletteMap& solidMap = (count != 0 && fbCount == count) ? fbMap : litMap;
+                solid.push_back(count ? solidMap.nearest({ mean.r / n, mean.g / n, mean.b / n }) : 0);
                 errorCount += count;
             }
-            const auto mapped = mapToPalette(level, lw, lh, map, options.dither, m == 0 ? &errorSum : nullptr, visible);
-            for (const std::uint8_t index : mapped) used[index] = true;
+            const auto mapped = fbMask.empty()
+                ? mapToPalette(level, lw, lh, litMap, options.dither, m == 0 ? &errorSum : nullptr, visible)
+                : mapToPaletteSplit(level, lw, lh, litMap, fbMap, options.dither,
+                    m == 0 ? &errorSum : nullptr, visible, fbMask);
+            for ( const std::uint8_t index : mapped ) used[index] = true;
             bytes.insert(bytes.end(), mapped.begin(), mapped.end());
-            if (m + 1 < mips)
+            if ( m + 1 < mips )
             {
                 if ( !options.colorKey ) level = halve(level, lw, lh);
+                if ( !fbMask.empty() ) fbMask = halveFullbrightMask(fbMask, lw, lh);
                 lw /= 2;
                 lh /= 2;
             }
         }
         celData.push_back(std::move(bytes));
     }
-    // Texture headers: type 8, the cel's mean colour index, the words the
-    // stock JK MATs carry (1.0f x4, 0, 0, 0xBFF78482), and last the index of
-    // the texture this cel draws. Both engines point cel i at textures[word 9],
-    // and every stock MAT stores the cel's own index there.
-    for (std::size_t c = 0; c < cels.size(); ++c)
+    for ( std::size_t c = 0; c < cels.size(); ++c )
     {
         putI32(out, 8);
         putI32(out, solid[c]);
-        for (int i = 0; i < 4; ++i) putI32(out, 0x3F800000);
+        for ( int i = 0; i < 4; ++i ) putI32(out, 0x3F800000);
         putI32(out, 0);
         putI32(out, 0);
         putI32(out, static_cast<std::int32_t>(0xBFF78482u));
         putI32(out, static_cast<std::int32_t>(c));
     }
-    for (std::size_t c = 0; c < cels.size(); ++c)
+    for ( std::size_t c = 0; c < cels.size(); ++c )
     {
         putI32(out, w);
         putI32(out, h);
@@ -285,6 +376,49 @@ IndexedMatResult buildIndexedMat(const std::vector<RgbaImage>& cels, const CmpPa
     result.report.coloursUsed = static_cast<std::int32_t>(std::count(used.begin(), used.end(), true));
     result.report.meanError = errorCount ? errorSum / static_cast<double>(errorCount) : 0.0;
     return result;
+}
+
+} // namespace
+
+IndexedMatResult buildIndexedMat(const std::vector<RgbaImage>& cels, const CmpPalette& palette,
+    const IndexedMatOptions& options)
+{
+    auto allowed = options.allowed;
+    if ( options.colorKey ) allowed[0] = false;
+    const PaletteMap map(palette, allowed);
+    return buildIndexedMatImpl(cels, palette, map, map, {}, options);
+}
+
+IndexedMatResult buildIndexedMatSplitFullbright(
+    const std::vector<RgbaImage>& cels,
+    const CmpPalette& palette,
+    const std::array<bool, 256>& targetFullbright,
+    const std::span<const std::vector<std::uint8_t>> celFullbrightMasks,
+    const IndexedMatOptions& options)
+{
+    auto baseAllowed = options.allowed;
+    if ( options.colorKey ) baseAllowed[0] = false;
+    std::array<bool, 256> litAllowed{};
+    std::array<bool, 256> fbAllowed{};
+    bool anyLit = false;
+    bool anyFb = false;
+    for ( std::size_t i = 0; i < 256; ++i )
+    {
+        if ( !baseAllowed[i] ) continue;
+        if ( targetFullbright[i] )
+        {
+            fbAllowed[i] = true;
+            anyFb = true;
+        }
+        else
+        {
+            litAllowed[i] = true;
+            anyLit = true;
+        }
+    }
+    const PaletteMap litMap(palette, anyLit ? litAllowed : baseAllowed);
+    const PaletteMap fbMap(palette, anyFb ? fbAllowed : (anyLit ? litAllowed : baseAllowed));
+    return buildIndexedMatImpl(cels, palette, litMap, fbMap, celFullbrightMasks, options);
 }
 
 Rgb565MatResult buildRgb565Mat(const std::vector<RgbaImage>& cels, const Rgb565MatOptions& options)

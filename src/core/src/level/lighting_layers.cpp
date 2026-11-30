@@ -1,5 +1,8 @@
 #include "sed/level/lighting_layers.hpp"
 
+#include "sed/level/emissive_resolution.hpp"
+#include "sed/level/light_limits.hpp"
+#include "sed/level/ray_lighting.hpp"
 #include "sed/text.hpp"
 
 #include <algorithm>
@@ -244,6 +247,136 @@ std::size_t levelClearLightingAdjustments(
             }),
         level.lightingAdjustments.end());
     return before - level.lightingAdjustments.size();
+}
+
+namespace
+{
+void bakeTargetsWithProfile(
+    Level& targetLevel,
+    const std::span<const std::int32_t> sectors,
+    const LastLightingBakeParameters& params,
+    const std::span<const LightingEmissiveSurface> extraEmissives)
+{
+    LightingBakeOptions direct{};
+    direct.angleShading = params.angleShading;
+    direct.waterAbsorption = params.waterAbsorption;
+
+    if ( params.rayTransport )
+    {
+        RayLightingOptions rayOpts{};
+        rayOpts.samples = params.raySamples;
+        rayOpts.bounces = params.rayBounces;
+        rayOpts.reflectivity = params.rayReflectivity;
+        rayOpts.skyIntensity = params.skyIntensity;
+        rayOpts.skyColor = params.skyColor;
+        rayOpts.direct = direct;
+        const RayLightingResult rayRes = bakeRayLighting(targetLevel, sectors, rayOpts);
+        if ( !rayRes.succeeded )
+        {
+            throw std::runtime_error(rayRes.message.empty() ? "Ray relight failed." : rayRes.message);
+        }
+    }
+    else
+    {
+        std::vector<LightingEmissiveSurface> emissives(extraEmissives.begin(), extraEmissives.end());
+        if ( params.skyIntensity > 0.0 && emissiveProfileValid(params.skyIntensity, params.skyRange) )
+        {
+            const auto sky = resolveSkyEmissiveSurfaces(
+                targetLevel, params.skyColor, params.skyIntensity, params.skyRange);
+            emissives.insert(emissives.end(), sky.surfaces.begin(), sky.surfaces.end());
+        }
+        if ( params.bounceStrength > 0.0 && emissiveProfileValid(params.bounceStrength, params.bounceRange) )
+        {
+            (void)levelCalcLightingNewWithBounce(
+                targetLevel, sectors, emissives, params.bounceStrength, params.bounceRange, direct);
+        }
+        else
+        {
+            levelCalcLightingNew(targetLevel, sectors, emissives, direct);
+        }
+    }
+
+    if ( params.hasLightLimits && targetLevel.kind != ProjectType::DroidWorks )
+    {
+        LightLimits limits{};
+        limits.floor = params.lightFloor;
+        limits.cap = params.lightCap;
+        (void)applyLightLimits(targetLevel, limits);
+    }
+}
+} // namespace
+
+std::size_t levelBakeLightingSelectedSurfacesWithProfile(
+    Level& level,
+    const std::span<const SurfaceRef> surfaces,
+    const LastLightingBakeParameters& bakeParams,
+    const std::span<const LightingEmissiveSurface> emissives)
+{
+    std::set<std::pair<std::int32_t, std::int32_t>> selectedSet{};
+    std::set<std::int32_t> touchedSectors{};
+    for ( const SurfaceRef ref : surfaces )
+    {
+        if ( ref.sector < 0 || static_cast<std::size_t>(ref.sector) >= level.sectors.size() )
+        {
+            continue;
+        }
+        const Sector& sec = level.sectors[static_cast<std::size_t>(ref.sector)];
+        if ( ref.surface < 0 || static_cast<std::size_t>(ref.surface) >= sec.surfaces.size() )
+        {
+            continue;
+        }
+        selectedSet.emplace(ref.sector, ref.surface);
+        touchedSectors.insert(ref.sector);
+    }
+    if ( selectedSet.empty() )
+    {
+        return 0;
+    }
+
+    std::vector<std::int32_t> sectorList(touchedSectors.begin(), touchedSectors.end());
+    Level snapshot = level;
+    bakeTargetsWithProfile(snapshot, sectorList, bakeParams, emissives);
+
+    std::size_t updated = 0;
+    for ( const auto& [secIdx, surfIdx] : selectedSet )
+    {
+        level.sectors[static_cast<std::size_t>(secIdx)].surfaces[static_cast<std::size_t>(surfIdx)].texVertices =
+            snapshot.sectors[static_cast<std::size_t>(secIdx)].surfaces[static_cast<std::size_t>(surfIdx)].texVertices;
+        ++updated;
+    }
+    return updated;
+}
+
+std::size_t levelBakeLightingLayersWithProfile(
+    Level& level,
+    const std::span<const std::int32_t> layers,
+    const LastLightingBakeParameters& bakeParams,
+    const std::span<const LightingEmissiveSurface> emissives)
+{
+    std::unordered_set<std::int32_t> targetLayers(layers.begin(), layers.end());
+    std::vector<std::int32_t> targetSectors{};
+    for ( std::size_t i = 0; i < level.sectors.size(); ++i )
+    {
+        if ( targetLayers.contains(level.sectors[i].layer) )
+        {
+            targetSectors.push_back(static_cast<std::int32_t>(i));
+        }
+    }
+    if ( targetSectors.empty() )
+    {
+        return 0;
+    }
+    Level snapshot = level;
+    bakeTargetsWithProfile(snapshot, targetSectors, bakeParams, emissives);
+    for ( const std::int32_t secIdx : targetSectors )
+    {
+        const auto s = static_cast<std::size_t>(secIdx);
+        for ( std::size_t f = 0; f < level.sectors[s].surfaces.size(); ++f )
+        {
+            level.sectors[s].surfaces[f].texVertices = snapshot.sectors[s].surfaces[f].texVertices;
+        }
+    }
+    return targetSectors.size();
 }
 
 std::size_t levelBakeLightingSelectedSurfaces(

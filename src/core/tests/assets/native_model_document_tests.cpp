@@ -303,7 +303,7 @@ int main()
         refuses([&] { NativeModelDocument::open(unknown); });
         for ( const auto& [original, invalid] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
                 {"3DO 2.1", "3DO 2.3"}, {"3DO 2.1", "3DO 2.1\nOTHER 7"},
-                {"1.000000\n", "1.000000 1 1 1\n"}, {"0: -0.000", "0: 1e99"}} )
+                {"1.000000\n", "1.000000 0.5 0.25 1\n"}, {"0: -0.000", "0: 1e99"}} )
         {
             auto malformed = input;
             replace(malformed, original, invalid);
@@ -321,12 +321,24 @@ int main()
         replace(renamedInput, "0: relay_skin.mat", "0: relay_dark.mat");
         require(doc.applyMaterialRenames(dark).source() == renamedInput && renameModelMaterials(input, dark) == renamedInput,
             "A rename changed bytes outside the table entry.");
+        // Equal-RGB 2.1 RGBA vertex rows (as written by RED's 3DO writer and blender-sith)
+        // are accepted and preserved byte-for-byte by NativeModelDocument; unequal RGB in 2.1
+        // is still refused.
         auto rgba = input;
         replace(rgba, "1.000000\n", "1.000000 1 1 1\n");
-        refuses([&] { NativeModelDocument::open(rgba); }, "vertex lighting");
+        const auto rgbaDoc = NativeModelDocument::open(rgba);
         auto renamedRgba = rgba;
         replace(renamedRgba, "0: relay_skin.mat", "0: relay_dark.mat");
-        require(renameModelMaterials(rgba, dark) == renamedRgba, "An RGBA-lit rename changed bytes outside the table entry.");
+        require(rgbaDoc.applyMaterialRenames(dark).source() == renamedRgba
+                && renameModelMaterials(rgba, dark) == renamedRgba,
+            "An RGBA-lit rename changed bytes outside the table entry.");
+        const NativeTextureVertexEdit rgbaUv[]{ { 0, 0, 0, 2, 3 } };
+        const auto rgbaUvDoc = rgbaDoc.applyTextureVertexEdits(rgbaUv);
+        require(rgbaUvDoc.source().find("1.000000 1 1 1\n") != std::string_view::npos,
+            "Native UV edit did not preserve equal-RGB 2.1 RGBA vertex lighting rows.");
+        auto coloredRgba = input;
+        replace(coloredRgba, "1.000000\n", "1.000000 0.5 0.0 1\n");
+        refuses([&] { NativeModelDocument::open(coloredRgba); }, "grey");
         const auto reread = readModelGeosets(renamedRgba);
         require(reread.size() == 2 && reread[0].materials == std::vector<std::string>{ "relay_dark.mat" }
                 && reread[1].materials == reread[0].materials, "Renamed table did not read back in every geoset.");

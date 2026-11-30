@@ -79,6 +79,8 @@ struct BatchCmpConvertItem
     bool ok{ false };
     std::string matBytes{};
     double meanError{};
+    std::size_t fullbrightTexelsBefore{};
+    std::size_t fullbrightTexelsAfter{};
     std::string error{};
 };
 
@@ -120,6 +122,17 @@ struct MatColormapRemapResult
     std::span<const std::pair<std::string, std::vector<std::byte>>> inputs,
     const CmpPalette& sourcePalette,
     const CmpPalette& targetPalette,
+    const IndexedMatOptions& options = {});
+
+/**
+ * Light-table-aware overload: distinguishes lit vs fullbright entries via
+ * cmpFullbrightIndices(sourceCmp) and cmpFullbrightIndices(targetCmp) so
+ * requantized lit texels never land on glowing fullbright entries.
+ */
+[[nodiscard]] std::vector<BatchCmpConvertItem> batchConvertMatsToColormap(
+    std::span<const std::pair<std::string, std::vector<std::byte>>> inputs,
+    const CmpFile& sourceCmp,
+    const CmpFile& targetCmp,
     const IndexedMatOptions& options = {});
 
 } // namespace sed::assets

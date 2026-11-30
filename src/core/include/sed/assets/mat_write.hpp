@@ -78,6 +78,20 @@ struct IndexedMatResult
 IndexedMatResult buildIndexedMat(const std::vector<RgbaImage>& cels, const CmpPalette& palette,
     const IndexedMatOptions& options = {});
 
+/**
+ * Like buildIndexedMat, but keeps lit and fullbright texels separated according
+ * to `targetFullbright` (from cmpFullbrightIndices) and per-cel fullbright pixel
+ * masks (`celFullbrightMasks[c][y*w+x] != 0`). Lit pixels never quantize onto
+ * glowing fullbright palette entries, and dithering never diffuses error across
+ * the lit/fullbright boundary.
+ */
+IndexedMatResult buildIndexedMatSplitFullbright(
+    const std::vector<RgbaImage>& cels,
+    const CmpPalette& palette,
+    const std::array<bool, 256>& targetFullbright,
+    std::span<const std::vector<std::uint8_t>> celFullbrightMasks,
+    const IndexedMatOptions& options = {});
+
 struct Rgb565MatOptions
 {
     // Same 1..4 level/dimension clamping as indexed MAT creation.

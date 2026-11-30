@@ -124,6 +124,29 @@ void runTerrainGeometryAcceleratorsTests()
             assets::compileCog(res2.generatedScriptName, res2.generatedScriptText, assets::CogPreflightTarget::jk);
         check(compiled2.loads && compiled2.count(assets::CogDiagnosticSeverity::error) == 0,
             "terrain-accel: Milestone 2 floodgate flowing water COG compiles cleanly for retail JK");
+        check(res2.waterSurfacesConfigured >= 1,
+            "terrain-accel: re-running flowing water on already-underwater sectors still reports bound water surfaces");
+
+        // Curved L-shaped 3-sector chain: per-sector tangent flow vectors must differ along the bend
+        Level curved{};
+        curved.kind = ProjectType::JKDF2;
+        (void)levelCreateSectorPrimitiveBox(curved, SectorPrimitive::Cube, { 0, 0, 0 }, { 4, 4, 4 });
+        (void)levelCreateSectorPrimitiveBox(curved, SectorPrimitive::Cube, { 4, 0, 0 }, { 8, 4, 4 });
+        (void)levelCreateSectorPrimitiveBox(curved, SectorPrimitive::Cube, { 4, 4, 0 }, { 8, 8, 4 });
+        (void)levelCreateSectorPrimitiveBox(curved, SectorPrimitive::Cube, { 0, 0, 4 }, { 4, 4, 8 });
+        check(levelConnectSectors(curved, 0, 1) && levelConnectSectors(curved, 1, 2) && levelConnectSectors(curved, 0, 3),
+            "terrain-accel: adjoined L-shaped water chain");
+        FlowingWaterOptions optCurved{};
+        optCurved.sectorChain = { 0, 1, 2 };
+        optCurved.thrustSpeed = 2.0;
+        optCurved.surfaceScrollSpeed = 0.5;
+        const FlowingWaterResult resCurved = levelBuildFlowingWaterChannel(curved, optCurved);
+        check(resCurved.ok && resCurved.sectorFlowDirections.size() == 3
+                && resCurved.sectorFlowDirections[0].x > 0.9 && std::abs(resCurved.sectorFlowDirections[0].y) < 0.1
+                && resCurved.sectorFlowDirections[2].y > 0.9 && std::abs(resCurved.sectorFlowDirections[2].x) < 0.1
+                && resCurved.generatedScriptText.find("'1.0000 0.0000 0.0000'") != std::string::npos
+                && resCurved.generatedScriptText.find("'0.0000 1.0000 0.0000'") != std::string::npos,
+            "terrain-accel: curved flowing water emits distinct per-sector tangent flow vectors in sectors and COG");
     }
 
     // 4. Three-point sector cleave (valid diagonal plane cleaves; collinear triple refuses cleanly)

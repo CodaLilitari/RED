@@ -11,6 +11,7 @@
 #include "sed/level/csg_sectors.hpp"
 #include "sed/level/geometry_accelerators.hpp"
 #include "sed/level/lighting_layers.hpp"
+#include "sed/level/ray_lighting.hpp"
 #include "sed/level/linked_prefabs.hpp"
 #include "sed/level/shadow_cuts.hpp"
 #include "sed/level/terrain_water_tools.hpp"
@@ -1451,32 +1452,91 @@ Json clearLightingAdjustments(sed::Level& level, const Json& operation)
 
 Json relightPartial(sed::Level& level, const Json& operation, const bool byLayers)
 {
-    fields(operation, { "op", byLayers ? "layers" : "surfaces", "angleShading", "waterAbsorption" });
-    sed::level::LightingBakeOptions options{};
-    options.angleShading = optionalBool(operation, "angleShading", options.angleShading);
-    options.waterAbsorption = optionalBool(operation, "waterAbsorption", options.waterAbsorption);
-    std::size_t relit = 0;
-    if ( byLayers )
+    fields(operation, { "op", byLayers ? "layers" : "surfaces", "transport", "raySamples", "rayBounces",
+        "rayReflectivity", "intensity", "range", "bounceStrength", "bounceRange", "skyIntensity", "skyRange",
+        "skyColor", "lightFloor", "lightCap", "angleShading", "waterAbsorption" });
+    const bool reusedLastBake = level.lastLightingBake.has_value();
+    sed::LastLightingBakeParameters params = level.lastLightingBake.value_or(sed::LastLightingBakeParameters{});
+    if ( const auto* transport = operation.find("transport") )
     {
-        const auto& rawLayers = field(operation, "layers", Json::Type::Array).array;
-        if ( rawLayers.empty() || rawLayers.size() > kSelectionLimit )
-            invalid("'layers' must list 1..4096 layer indices");
-        std::vector<std::int32_t> layers;
-        for ( const auto& v : rawLayers )
-        {
-            const double num = bounded(v, 0.0, 1000000.0, "layers");
-            if ( std::floor(num) != num ) invalid("'layers' entries must be integers");
-            layers.push_back(static_cast<std::int32_t>(num));
-        }
-        relit = sed::level::levelBakeLightingLayers(level, layers, {}, options);
+        if ( transport->type != Json::Type::String || (transport->str != "legacy" && transport->str != "ray") )
+            invalid("transport must be 'legacy' or 'ray'");
+        params.rayTransport = (transport->str == "ray");
     }
-    else
+    params.angleShading = optionalBool(operation, "angleShading", params.angleShading);
+    params.waterAbsorption = optionalBool(operation, "waterAbsorption", params.waterAbsorption);
+    if ( const auto* v = operation.find("intensity") )
+        params.emissiveIntensity = bounded(*v, 1e-6, 1000.0, "intensity");
+    if ( const auto* v = operation.find("range") )
+        params.emissiveRange = bounded(*v, 1e-6, 10000.0, "range");
+    if ( const auto* v = operation.find("bounceStrength") )
+        params.bounceStrength = bounded(*v, 0.0, 100.0, "bounceStrength");
+    if ( const auto* v = operation.find("bounceRange") )
+        params.bounceRange = bounded(*v, 1e-6, 10000.0, "bounceRange");
+    if ( const auto* v = operation.find("skyIntensity") )
+        params.skyIntensity = bounded(*v, 0.0, 1000.0, "skyIntensity");
+    if ( const auto* v = operation.find("skyRange") )
+        params.skyRange = bounded(*v, 1e-6, 10000.0, "skyRange");
+    if ( const auto* v = operation.find("skyColor") )
+        params.skyColor = lightValue(*v, "skyColor", 1.0);
+    if ( const auto* v = operation.find("raySamples") )
     {
-        const auto surfaces = surfaceList(level, operation);
-        relit = sed::level::levelBakeLightingSelectedSurfaces(level, surfaces, {}, options);
+        const double n = bounded(*v, 1.0, static_cast<double>(sed::level::kRayLightingMaxSamples), "raySamples");
+        if ( std::floor(n) != n ) invalid("raySamples must be an integer");
+        params.raySamples = static_cast<std::uint32_t>(n);
+    }
+    if ( const auto* v = operation.find("rayBounces") )
+    {
+        const double n = bounded(*v, 0.0, static_cast<double>(sed::level::kRayLightingMaxBounces), "rayBounces");
+        if ( std::floor(n) != n ) invalid("rayBounces must be an integer");
+        params.rayBounces = static_cast<std::uint32_t>(n);
+    }
+    if ( const auto* v = operation.find("rayReflectivity") )
+        params.rayReflectivity = bounded(*v, 0.0, 1.0, "rayReflectivity");
+    if ( operation.find("lightFloor") || operation.find("lightCap") )
+    {
+        params.hasLightLimits = true;
+        if ( const auto* v = operation.find("lightFloor") )
+            params.lightFloor = bounded(*v, 0.0, 1.0, "lightFloor");
+        if ( const auto* v = operation.find("lightCap") )
+            params.lightCap = bounded(*v, 0.0, 1.0, "lightCap");
+        if ( params.lightFloor > params.lightCap )
+            invalid("relight requires 0 <= lightFloor <= lightCap <= 1");
+    }
+
+    std::size_t relit = 0;
+    try
+    {
+        if ( byLayers )
+        {
+            const auto& rawLayers = field(operation, "layers", Json::Type::Array).array;
+            if ( rawLayers.empty() || rawLayers.size() > kSelectionLimit )
+                invalid("'layers' must list 1..4096 layer indices");
+            std::vector<std::int32_t> layers;
+            for ( const auto& v : rawLayers )
+            {
+                const double num = bounded(v, 0.0, 1000000.0, "layers");
+                if ( std::floor(num) != num ) invalid("'layers' entries must be integers");
+                layers.push_back(static_cast<std::int32_t>(num));
+            }
+            relit = sed::level::levelBakeLightingLayersWithProfile(level, layers, params);
+        }
+        else
+        {
+            const auto surfaces = surfaceList(level, operation);
+            relit = sed::level::levelBakeLightingSelectedSurfacesWithProfile(level, surfaces, params);
+        }
+    }
+    catch ( const std::exception& error )
+    {
+        refuse("relightFailed", error.what());
     }
     Json report = Json::makeObject();
     report.set("relit", Json::makeNumber(static_cast<double>(relit)));
+    report.set("reusedLastBake", Json::makeBool(reusedLastBake));
+    report.set("transport", Json::makeString(params.rayTransport ? "ray" : "legacy"));
+    report.set("angleShading", Json::makeBool(params.angleShading));
+    report.set("waterAbsorption", Json::makeBool(params.waterAbsorption));
     return report;
 }
 
@@ -1815,6 +1875,16 @@ Json buildFlowingWater(sed::Level& level, const Json& operation)
     Json report = Json::makeObject();
     report.set("sectorsConfigured", Json::makeNumber(static_cast<double>(result.sectorsConfigured)));
     report.set("waterSurfacesConfigured", Json::makeNumber(static_cast<double>(result.waterSurfacesConfigured)));
+    Json flowDirs = Json::makeArray();
+    for ( const sed::TVector& dir : result.sectorFlowDirections )
+    {
+        Json v = Json::makeArray();
+        v.array.push_back(Json::makeNumber(dir.x));
+        v.array.push_back(Json::makeNumber(dir.y));
+        v.array.push_back(Json::makeNumber(dir.z));
+        flowDirs.array.push_back(std::move(v));
+    }
+    report.set("sectorFlowDirections", std::move(flowDirs));
     report.set("placedCogIndex", Json::makeNumber(static_cast<double>(result.placedCogIndex)));
     report.set("generatedScriptName", Json::makeString(result.generatedScriptName));
     report.set("generatedScriptText", Json::makeString(result.generatedScriptText));

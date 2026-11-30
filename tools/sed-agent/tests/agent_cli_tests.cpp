@@ -3083,8 +3083,16 @@ int main(int argc, char** argv)
         check(runAgent({ "model-native-plan", sourceFile.string(), "-" }, rgbaPrefix + rename + "]}", out, root) == 0
             && extractSha(out, "outputSha256") == sha256HexOf(rgbaRenamed) && contains(out, "\"changedOperations\":1"),
             "a rename takes an RGBA-lit 2.1 model and changes only the entry's bytes");
-        check(runAgent({ "model-native-plan", sourceFile.string(), "-" }, rgbaPrefix + uv + "]}", out, root) == 3,
-            "a UV edit on an RGBA-lit model still needs the native profile");
+        check(runAgent({ "model-native-plan", sourceFile.string(), "-" }, rgbaPrefix + uv + "]}", out, root) == 0
+            && contains(out, "\"changedOperations\":1"),
+            "a UV edit on an equal-RGB 2.1 RGBA-lit model succeeds and preserves vertex-light columns");
+        std::string coloredRgba = original;
+        coloredRgba.replace(coloredRgba.find("1.000000\n"), 9, "1.000000 0.5 0.0 1\n");
+        writeFile(sourceFile, coloredRgba);
+        const std::string coloredPrefix = "{\"schemaVersion\":1,\"profile\":\"classic2.1\",\"inputSha256\":\""
+            + sha256HexOf(coloredRgba) + "\",\"operations\":[";
+        check(runAgent({ "model-native-plan", sourceFile.string(), "-" }, coloredPrefix + uv + "]}", out, root) == 3,
+            "an unequal-RGB 2.1 RGBA-lit model is still refused");
         writeFile(sourceFile, original);
         check(apply(uv + ",{}", intent, candidate, root / "invalid.3do") == 2 && !fs::exists(root / "invalid.3do"),
             "invalid final operation cannot publish a partial batch");

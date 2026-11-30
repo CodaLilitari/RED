@@ -75,6 +75,16 @@ std::size_t levelBakeLightingSelectedSurfaces(
     const LightingBakeOptions& options = {});
 
 /**
+ * Like levelBakeLightingSelectedSurfaces, but honors full bake parameters
+ * (bounce, sky emission, ray transport, and light limits) from `bakeParams`.
+ */
+std::size_t levelBakeLightingSelectedSurfacesWithProfile(
+    Level& level,
+    std::span<const SurfaceRef> surfaces,
+    const LastLightingBakeParameters& bakeParams,
+    std::span<const LightingEmissiveSurface> emissives = {});
+
+/**
  * Bakes lighting only for sectors belonging to `layers`, preserving corner
  * colors on sectors in all other layers.
  */
@@ -83,6 +93,16 @@ std::size_t levelBakeLightingLayers(
     std::span<const std::int32_t> layers,
     std::span<const LightingEmissiveSurface> emissives = {},
     const LightingBakeOptions& options = {});
+
+/**
+ * Like levelBakeLightingLayers, but honors full bake parameters (bounce,
+ * sky emission, ray transport, and light limits) from `bakeParams`.
+ */
+std::size_t levelBakeLightingLayersWithProfile(
+    Level& level,
+    std::span<const std::int32_t> layers,
+    const LastLightingBakeParameters& bakeParams,
+    std::span<const LightingEmissiveSurface> emissives = {});
 
 /**
  * Adds or replaces an explicit emissive override for `material` (case-insensitive).

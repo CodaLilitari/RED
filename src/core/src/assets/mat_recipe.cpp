@@ -519,4 +519,100 @@ std::vector<BatchCmpConvertItem> batchConvertMatsToColormap(
     return results;
 }
 
+std::vector<BatchCmpConvertItem> batchConvertMatsToColormap(
+    const std::span<const std::pair<std::string, std::vector<std::byte>>> inputs,
+    const CmpFile& sourceCmp,
+    const CmpFile& targetCmp,
+    const IndexedMatOptions& options)
+{
+    const std::array<bool, 256> sourceFullbright = cmpFullbrightIndices(sourceCmp);
+    const std::array<bool, 256> targetFullbright = cmpFullbrightIndices(targetCmp);
+
+    std::vector<BatchCmpConvertItem> results{};
+    results.reserve(inputs.size());
+
+    for ( const auto& [name, bytes] : inputs )
+    {
+        BatchCmpConvertItem item{};
+        item.name = name;
+        try
+        {
+            const MatFile parsed = MatFile::parse(bytes, &sourceCmp.palette);
+            if ( parsed.isColor() || parsed.celCount() <= 0 )
+            {
+                item.error = "Input MAT has no texture cels to convert.";
+                results.push_back(std::move(item));
+                continue;
+            }
+
+            std::vector<RgbaImage> cels{};
+            cels.reserve(static_cast<std::size_t>(parsed.celCount()));
+            for ( std::int32_t ci = 0; ci < parsed.celCount(); ++ci )
+            {
+                const sed::Rgba8Image decoded = parsed.decodeCelRgba8(ci);
+                RgbaImage img{};
+                img.width = static_cast<std::int32_t>(decoded.width);
+                img.height = static_cast<std::int32_t>(decoded.height);
+                img.rgba = decoded.rgba;
+                cels.push_back(std::move(img));
+            }
+
+            const std::vector<std::vector<std::uint8_t>> rawCels = matCelMip0Indices(bytes);
+            std::vector<std::vector<std::uint8_t>> fbMasks{};
+            fbMasks.reserve(cels.size());
+            std::size_t fbBefore = 0;
+            for ( std::size_t ci = 0; ci < cels.size(); ++ci )
+            {
+                const std::size_t pixelCount = static_cast<std::size_t>(cels[ci].width)
+                    * static_cast<std::size_t>(cels[ci].height);
+                std::vector<std::uint8_t> mask(pixelCount, 0u);
+                if ( ci < rawCels.size() && rawCels[ci].size() == pixelCount )
+                {
+                    for ( std::size_t p = 0; p < pixelCount; ++p )
+                    {
+                        if ( sourceFullbright[rawCels[ci][p]] )
+                        {
+                            mask[p] = 1u;
+                            ++fbBefore;
+                        }
+                    }
+                }
+                fbMasks.push_back(std::move(mask));
+            }
+
+            IndexedMatOptions effOpts = options;
+            if ( parsed.hasColorKey() )
+            {
+                effOpts.colorKey = true;
+            }
+            if ( parsed.storedMipLevels() > 0 && effOpts.mipmaps > parsed.storedMipLevels() )
+            {
+                effOpts.mipmaps = std::min(parsed.storedMipLevels(), kRetailMatMipLevels);
+            }
+
+            const IndexedMatResult built = buildIndexedMatSplitFullbright(
+                cels, targetCmp.palette, targetFullbright, fbMasks, effOpts);
+            item.matBytes = built.bytes;
+            item.meanError = built.report.meanError;
+            item.fullbrightTexelsBefore = fbBefore;
+            const auto outHist = matPaletteHistogram(
+                std::as_bytes(std::span(built.bytes.data(), built.bytes.size())));
+            std::size_t fbAfter = 0;
+            for ( std::size_t i = 0; i < 256; ++i )
+            {
+                if ( targetFullbright[i] ) fbAfter += outHist[i];
+            }
+            item.fullbrightTexelsAfter = fbAfter;
+            item.ok = true;
+        }
+        catch ( const std::exception& ex )
+        {
+            item.error = ex.what();
+        }
+        results.push_back(std::move(item));
+    }
+
+    return results;
+}
+
 } // namespace sed::assets
