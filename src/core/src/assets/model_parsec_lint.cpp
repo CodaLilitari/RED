@@ -125,11 +125,33 @@ ModelParsecReport auditModel3doParsec(
                 "Mesh '" + mesh.name + "' exceeds retail vertex limit (" + std::to_string(mesh.vertices.size()) + ").", m);
         }
 
-        // Micro-distance unmerged vertices check
+        // Vertices closer together than the threshold. A 3DO stores light and a normal per vertex,
+        // so a hard edge or a face shaded on its own is drawn with vertices that share a place and
+        // differ in light or normal: those are deliberate and are not counted. Two that share a
+        // place, light and normal are one vertex stored twice. Two that are near but not on one
+        // another are the real hazard, a crack or a sliver.
         if ( options.microVertexThreshold > 0.0 && mesh.vertices.size() <= 4096 )
         {
             const double thresh2 = options.microVertexThreshold * options.microVertexThreshold;
+            const bool haveNormals = mesh.vertexNormals.size() == mesh.vertices.size();
+            const auto sameShading = [&mesh, haveNormals](const std::size_t i, const std::size_t j)
+            {
+                const auto& a = mesh.vertices[i];
+                const auto& b = mesh.vertices[j];
+                if ( a.color.r != b.color.r || a.color.g != b.color.g || a.color.b != b.color.b || a.color.a != b.color.a )
+                {
+                    return false;
+                }
+                if ( !haveNormals )
+                {
+                    return true;
+                }
+                const TVector& n = mesh.vertexNormals[i];
+                const TVector& m2 = mesh.vertexNormals[j];
+                return std::abs(n.x - m2.x) <= 1e-6 && std::abs(n.y - m2.y) <= 1e-6 && std::abs(n.z - m2.z) <= 1e-6;
+            };
             std::size_t microPairs = 0;
+            std::size_t duplicatePairs = 0;
             for ( std::size_t i = 0; i < mesh.vertices.size(); ++i )
             {
                 const auto& a = mesh.vertices[i];
@@ -139,9 +161,17 @@ ModelParsecReport auditModel3doParsec(
                     const double dx = a.x - b.x;
                     const double dy = a.y - b.y;
                     const double dz = a.z - b.z;
-                    if ( dx * dx + dy * dy + dz * dz < thresh2 )
+                    if ( !(dx * dx + dy * dy + dz * dz < thresh2) )
+                    {
+                        continue;
+                    }
+                    if ( dx != 0.0 || dy != 0.0 || dz != 0.0 )
                     {
                         ++microPairs;
+                    }
+                    else if ( sameShading(i, j) )
+                    {
+                        ++duplicatePairs;
                     }
                 }
             }
@@ -150,6 +180,12 @@ ModelParsecReport auditModel3doParsec(
                 addIssue(ModelLintSeverity::Warning, "microDistanceVertices",
                     "Mesh '" + mesh.name + "' has " + std::to_string(microPairs)
                     + " near-coincident unmerged vertex pair(s).", m);
+            }
+            if ( duplicatePairs > 0 )
+            {
+                addIssue(ModelLintSeverity::Warning, "duplicateVertices",
+                    "Mesh '" + mesh.name + "' stores " + std::to_string(duplicatePairs)
+                    + " vertex pair(s) twice: same place, light and normal.", m);
             }
         }
 

@@ -1,5 +1,7 @@
 #include "test_common.hpp"
 
+#include <set>
+
 #include "sed/assets/cmp.hpp"
 #include "sed/assets/mat.hpp"
 #include "sed/assets/mat_recipe.hpp"
@@ -107,6 +109,51 @@ void runLintsMatTopologyTests()
         check(hasCode("unusedVertices"), "lints-mat-topo: parsec flagged unused vertex");
         check(hasCode("unusedMaterial"), "lints-mat-topo: parsec flagged unused material");
         check(hasCode("nodeHierarchyCycle"), "lints-mat-topo: parsec flagged hierarchy parent cycle");
+        check(!hasCode("duplicateVertices"), "lints-mat-topo: a near miss is not reported as a stored duplicate");
+    }
+
+    // 1b. Vertices that share a place: split for shading is deliberate, stored twice is waste
+    {
+        assets::Model3do model{};
+        model.version = 2.1;
+        model.materials = { "stone.mat" };
+        assets::Model3doMesh mesh{};
+        mesh.name = "corner";
+        // Two faces meet along an edge. Each has its own copy of the edge's two vertices so that
+        // it can carry its own light: a lit front and a darker reveal.
+        mesh.vertices = {
+            { 0.0, 0.0, 0.0 }, { 1.0, 0.0, 0.0 }, { 1.0, 0.0, 1.0 }, { 0.0, 0.0, 1.0 },
+            { 1.0, 0.0, 0.0 }, { 1.0, 1.0, 0.0 }, { 1.0, 1.0, 1.0 }, { 1.0, 0.0, 1.0 },
+        };
+        for ( std::size_t i = 0; i < 4; ++i ) mesh.vertices[i].color = ColorF{ 0.5f, 0.5f, 0.5f, 1.0f };
+        for ( std::size_t i = 4; i < 8; ++i ) mesh.vertices[i].color = ColorF{ 0.3f, 0.3f, 0.3f, 1.0f };
+        assets::Model3doFace front{};
+        front.material = 0;
+        front.vertices = { 0, 1, 2, 3 };
+        assets::Model3doFace reveal{};
+        reveal.material = 0;
+        reveal.vertices = { 4, 5, 6, 7 };
+        mesh.faces = { front, reveal };
+        model.meshes.push_back(mesh);
+        assets::Model3doNode node{};
+        node.name = "corner";
+        node.mesh = 0;
+        node.parent = -1;
+        model.nodes = { node };
+
+        const auto codes = [](const assets::ModelParsecReport& rep)
+        {
+            std::set<std::string> out{};
+            for ( const auto& i : rep.issues ) out.insert(i.code);
+            return out;
+        };
+        const auto split = codes(assets::auditModel3doParsec(model, {}));
+        check(!split.contains("microDistanceVertices") && !split.contains("duplicateVertices"),
+            "lints-mat-topo: vertices split to carry different light are not reported");
+        for ( std::size_t i = 4; i < 8; ++i ) model.meshes[0].vertices[i].color = ColorF{ 0.5f, 0.5f, 0.5f, 1.0f };
+        const auto twice = codes(assets::auditModel3doParsec(model, {}));
+        check(twice.contains("duplicateVertices") && !twice.contains("microDistanceVertices"),
+            "lints-mat-topo: vertices stored twice with the same light are reported as duplicates");
     }
 
     // 2. Difficulty-aware COG Thing slot-recycling lint + raw byte/fallthrough COG hazards

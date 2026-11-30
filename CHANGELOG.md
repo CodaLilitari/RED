@@ -12,6 +12,10 @@
 - `compileCsgBrushes`: an additive brush that overlaps an earlier one now keeps only the part outside it, and the two
   rooms meet at a portal. Overlapping additive brushes used to leave two rooms occupying the same space with no
   portal between them, and `validate` passed the result.
+- `model-lint --parsec` no longer reports vertices that share a place and differ in light or normal. A 3DO stores
+  both per vertex, so every hard edge is drawn that way; ordinary models drew dozens to hundreds of
+  `microDistanceVertices` warnings. Pairs that are near but apart keep that code, and a vertex stored twice with the
+  same light and normal is the new `duplicateVertices`.
 - **Full GUI / CLI (`red-agent`) / MCP (`red-mcp`) 1:1 parity.** Added 22 new schema-validated patch operations (128
   total with `remapAxis`), 10 new standalone CLI subcommands (77 total), 11 new named MCP tools (70 total), 6 read-only `query`
   collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,
