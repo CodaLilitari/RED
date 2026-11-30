@@ -26,6 +26,11 @@
   COG bindings or editor flags. A `plan`, `apply` or `convert` whose output is a JKL now lists what it leaves out in
   `projectMetadataDropped`; these operations used to report success on a JKL and the metadata was silently gone.
 - The `lights` query shows a spotlight's `direction`, `innerConeDeg` and `outerConeDeg`.
+- The dialogue cutscene script (`cutscene-dialogue-script`, **Generate Dialogue Cutscene Script**) honours its
+  request: `speed`, `hold` and `once` are written into the script, the view holds for `hold` after the camera
+  arrives as the plain cutscene does, and a cue marked `skippable: false` holds through a skip. A skip now cancels the
+  script's timers; `KillTimerEx` does not cancel a plain `SetTimer`, so a leftover one could step the cues of the
+  next play.
 - **Full GUI / CLI (`red-agent`) / MCP (`red-mcp`) 1:1 parity.** Added 22 new schema-validated patch operations (128
   total with `remapAxis`), 10 new standalone CLI subcommands (77 total), 11 new named MCP tools (70 total), 6 read-only `query`
   collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,

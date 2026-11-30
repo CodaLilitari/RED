@@ -141,11 +141,17 @@ void runInteropMetricsCutsceneTests()
     {
         level::CutsceneAssistantRequest req{};
         req.camera = 1;
+        req.speed = 2.5;
+        req.hold = 0.5;
+        req.once = false;
         req.dialogueCues = {
-            level::CutsceneDialogueCue{ 101, 1.0, true },
+            level::CutsceneDialogueCue{ 101, 1.0, false },
             level::CutsceneDialogueCue{ 102, 1.5, true },
         };
         const std::string script = level::buildCutsceneDialogueScriptText(req);
+        check(script.find("flex speed=2.5\n") != std::string::npos && script.find("flex hold=0.5\n") != std::string::npos
+                && script.find("int once=0\n") != std::string::npos,
+            "interop-metrics-cutscene: the dialogue script carries the request's speed, hold and once");
         const assets::CogCompileResult compiled =
             assets::compileCog("red_cutscene_dialogue.cog", script, assets::CogPreflightTarget::jk);
         check(compiled.loads && compiled.count(assets::CogDiagnosticSeverity::error) == 0,
@@ -181,7 +187,11 @@ void runInteropMetricsCutsceneTests()
             vm.startup();
             check(vm.world().cameraFocus == 1 && (vm.world().things[0].actorFlags & 0xa00000u) != 0u,
                 "interop-metrics-cutscene: dialogue cutscene focused camera and held player on startup");
-            vm.advance(3.5);
+            // The cues take 2.5 s. The camera covers its 5 units at 2.5 a second in 2 s and holds 0.5 s.
+            vm.advance(2.3);
+            check(vm.world().cameraFocus == 1 && (vm.world().things[0].actorFlags & 0xa00000u) != 0u,
+                "interop-metrics-cutscene: dialogue cutscene still holds the view while the last cue is up");
+            vm.advance(0.5);
             check(vm.world().cameraFocus == 0 && (vm.world().things[0].actorFlags & 0xa00000u) == 0u,
                 "interop-metrics-cutscene: dialogue cutscene restored player camera and control after final cue");
         }
@@ -201,8 +211,15 @@ void runInteropMetricsCutsceneTests()
             vm.startup();
             vm.advance(0.2);
             vm.sendMessage(cid, "user0", 0, 0, 0, 0);
+            check(vm.world().cameraFocus == 1 && (vm.world().things[0].actorFlags & 0xa00000u) != 0u,
+                "interop-metrics-cutscene: a cue marked not skippable holds through user0");
+            vm.advance(1.0);
+            vm.sendMessage(cid, "user0", 0, 0, 0, 0);
             check(vm.world().cameraFocus == 0 && (vm.world().things[0].actorFlags & 0xa00000u) == 0u,
                 "interop-metrics-cutscene: skipping dialogue cutscene via user0 immediately restored camera and control");
+            vm.advance(5.0);
+            check(vm.world().cameraFocus == 0 && (vm.world().things[0].actorFlags & 0xa00000u) == 0u,
+                "interop-metrics-cutscene: nothing of a skipped cutscene fires afterwards");
         }
     }
 
