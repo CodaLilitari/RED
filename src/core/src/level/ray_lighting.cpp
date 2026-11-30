@@ -1,4 +1,5 @@
 #include "sed/level/ray_lighting.hpp"
+#include "sed/level/lighting_layers.hpp"
 #include "sed/level/mirror.hpp"
 
 #include <algorithm>
@@ -785,6 +786,7 @@ RayLightingResult bakeRayLightingWithReport(Level& level, std::span<const std::i
                 }
             }
         }
+        (void)levelApplyLightingAdjustments(level, targets);
         contributions = report;
         result.succeeded = true;
     }

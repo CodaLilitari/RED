@@ -1823,6 +1823,24 @@ Normal saves use `QSaveFile` with direct-write fallback disabled, so a crash or 
 file with a half-written one. The crash-recovery envelope and its scanning, forensic-retention, and autosave lifecycle are
 specified in [recovery_format.md](recovery_format.md).
 
+## Optional editor extension sections (`lcog`, `lmet`, `wmet`)
+
+Three optional, backward-compatible sections store extended authoring metadata using standard `sectv1` framing and
+striped parity. Levels that do not use any of these features omit the corresponding sections completely, keeping
+byte-identical `.sed` output for ordinary documents.
+
+- **`lcog`** (logical COG bindings): stores `Level::nextLogicalId`, sparse non-zero `Sector::logicalId` and
+  `Surface::logicalId` tags, and `Level::cogLogicalBindings` (`CogSplitPolicy` per binding).
+- **`lmet`** (lighting metadata): stores `Level::extendedRgbLightingForJk`, optional `SedLight` spotlight parameters
+  (`spotDirection`, `spotInnerConeDeg`, `spotOuterConeDeg`), non-destructive `Level::lightingAdjustments`, and explicit
+  `Level::emissiveMaterialOverrides`.
+- **`wmet`** (workspace metadata): stores sparse non-zero `Sector::editorFlags` and `Thing::editorFlags`
+  (`EF_Pinned`, `EF_Ghost`, `EF_DoNotExport`), named overlapping `Level::selectionSets`, `Level::linkedPrefabDefinitions`,
+  and `Level::linkedPrefabInstances`.
+
+Canonical codec implementation: [sed_extensions.hpp](../../src/core/include/sed/assets/sed_extensions.hpp) and
+[sed_extensions.cpp](../../src/core/src/assets/sed_extensions.cpp).
+
 ## Limits and implementation
 
 - complete native file: 256 MiB maximum;

@@ -1694,6 +1694,23 @@ For implementation summaries, also see:
 - [Architecture](architecture.md)
 - [Porting checklist](porting_guide.md#lighting)
 
+### Non-destructive lighting adjustments, partial relight, emissive overrides, and spotlights
+
+RED stores optional extended lighting authoring data in the `.sed` `lmet` section (see
+[sed_binary_format.md](formats/sed_binary_format.md#optional-editor-extension-sections-lcog-lmet-wmet)):
+
+- **Lighting adjustment layer (`Level::lightingAdjustments`):** per-corner additive deltas or exact color overrides
+  applied automatically at the end of both compatibility (`levelCalcLightingNew`) and ray-traced lighting bakes,
+  allowing hand-painted touch-ups to survive repeated rebakes without double-applying.
+- **Partial relight:** `levelBakeLightingSelectedSurfaces` (**Edit → Light → Relight Selected Surfaces**) and
+  `levelBakeLightingLayers` recalculate only the requested faces or layers while leaving untouched geometry intact.
+- **Emissive material overrides (`Level::emissiveMaterialOverrides`):** explicitly disable baked emission for dark
+  `FULLYLIT` stock textures or force emission with custom color, intensity, and range on specific materials.
+- **Directional spotlights:** any `SedLight` with `spotDirection` set applies smooth cone attenuation between
+  `spotInnerConeDeg` and `spotOuterConeDeg` during baking.
+- **OpenJKDF2 extended RGB lighting for JKDF2:** opt-in `Level::extendedRgbLightingForJk` bakes MotS-style RGB channels
+  in a JKDF2 project and is explicitly flagged as non-retail by the Consistency Checker (`jk_extended_rgb_non_retail`).
+
 ### Compare exported MotS day and night bakes
 
 Export the two lighting states of the same level as version-one MotS JKLs, using the same

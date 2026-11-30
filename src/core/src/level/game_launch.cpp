@@ -1,8 +1,12 @@
 #include "sed/level/game_launch.hpp"
 
+#include "sed/level/geometry.hpp"
+#include "sed/level/workspace_sets.hpp"
 #include "sed/text.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace sed::level
@@ -140,5 +144,85 @@ GameLaunchPlan prepareGameLaunch(const GameLaunchRequest& request)
     plan.ready = plan.gameDirectoryExists && plan.executableExists && plan.levelExists
         && plan.episodeExists && plan.installMarkerExists;
     return plan;
+}
+
+PlayFromHereResult levelCreatePlayFromHereCopy(
+    const Level& level,
+    const TVector& cameraPos,
+    const double cameraYawDeg,
+    const bool stripDoNotExport)
+{
+    PlayFromHereResult out{};
+    if ( !std::isfinite(cameraPos.x) || !std::isfinite(cameraPos.y) || !std::isfinite(cameraPos.z)
+        || !std::isfinite(cameraYawDeg) )
+    {
+        out.error = "Camera pose contains non-finite coordinates.";
+        return out;
+    }
+
+    Level copy = stripDoNotExport ? levelStripDoNotExportEntities(level) : level;
+    if ( copy.sectors.empty() )
+    {
+        out.error = "Level has no exportable sectors to spawn in.";
+        return out;
+    }
+
+    std::int32_t sectorIdx = levelFindSectorForXYZ(copy, cameraPos.x, cameraPos.y, cameraPos.z);
+    TVector spawnPos = cameraPos;
+    if ( sectorIdx < 0 )
+    {
+        double bestDist2 = std::numeric_limits<double>::infinity();
+        for ( std::size_t i = 0; i < copy.sectors.size(); ++i )
+        {
+            const TVector c = sectorCalcCenter(copy.sectors[i]);
+            const TVector d = c.Sub(cameraPos);
+            const double d2 = d.Dot(d);
+            if ( d2 < bestDist2 )
+            {
+                bestDist2 = d2;
+                sectorIdx = static_cast<std::int32_t>(i);
+                spawnPos = c;
+            }
+        }
+    }
+    if ( sectorIdx < 0 )
+    {
+        out.error = "Could not determine a valid spawn sector.";
+        return out;
+    }
+
+    std::int32_t playerIdx = -1;
+    for ( std::size_t i = 0; i < copy.things.size(); ++i )
+    {
+        const std::string lowerTpl = sed::text::lowerAscii(
+            copy.things[i].templateName.empty() ? copy.things[i].name : copy.things[i].templateName);
+        if ( lowerTpl == "walkplayer" || lowerTpl == "shirtplayer" )
+        {
+            playerIdx = static_cast<std::int32_t>(i);
+            break;
+        }
+    }
+    if ( playerIdx < 0 )
+    {
+        Thing& created = copy.newThing();
+        created.templateName = "walkplayer";
+        created.name = "walkplayer";
+        playerIdx = static_cast<std::int32_t>(copy.things.size() - 1);
+    }
+
+    Thing& player = copy.things[static_cast<std::size_t>(playerIdx)];
+    player.sector = sectorIdx;
+    player.x = spawnPos.x;
+    player.y = spawnPos.y;
+    player.z = spawnPos.z;
+    player.pch = 0.0;
+    player.yaw = cameraYawDeg;
+    player.rol = 0.0;
+
+    out.spawnSector = sectorIdx;
+    out.spawnThingIndex = playerIdx;
+    out.level = std::move(copy);
+    out.ok = true;
+    return out;
 }
 } // namespace sed::level

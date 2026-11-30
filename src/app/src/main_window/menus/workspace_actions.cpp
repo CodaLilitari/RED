@@ -3,6 +3,7 @@
 #include "ui/recovery/document_recovery_utils.hpp"
 #include "ui/shortcuts/workspace_selection.hpp"
 #include "sed/level/geometry.hpp"
+#include "sed/level/workspace_sets.hpp"
 #include "ui/navigation/outliner_types.hpp"
 #include <QInputDialog>
 #include <QPushButton>
@@ -111,9 +112,93 @@ void MainWindow::setupWorkspaceActions(QMenu* edit, QMenu* view)
         glView_->setIsolatedSectorIds(scope.sectorIds);
         if ( scope.hasBounds ) frameBoundsWithNavigationPrefs(scope.minimum,scope.maximum,false);
     });
+    auto* isolateHops = sets->addAction(tr("Isolate Within N Adjoin Hops..."));
+    isolateHops->setObjectName("selection.isolate_adjoin_hops");
+    connect(isolateHops, &QAction::triggered, this, [this]()
+    {
+        const auto scope = ui::inspectSelection(document_.level(), document_.selection());
+        if ( scope.sectorIds.empty() )
+        {
+            statusBar()->showMessage(tr("Select a seed sector, surface or Thing first."), 5000);
+            return;
+        }
+        bool ok = false;
+        const int hops = QInputDialog::getInt(
+            this, tr("Isolate Adjoin Hops"), tr("Maximum adjoin hops from selection:"), 1, 0, 32, 1, &ok);
+        if ( !ok )
+        {
+            return;
+        }
+        std::vector<std::int32_t> seeds{};
+        const Level& lvl = document_.level();
+        for ( std::size_t i = 0; i < lvl.sectors.size(); ++i )
+        {
+            if ( scope.sectorIds.contains(lvl.sectors[i].id) )
+            {
+                seeds.push_back(static_cast<std::int32_t>(i));
+            }
+        }
+        const std::vector<std::int32_t> reachable = level::levelCollectAdjoinHopSectors(lvl, seeds, hops);
+        std::unordered_set<std::int32_t> ids{};
+        for ( const std::int32_t idx : reachable )
+        {
+            ids.insert(lvl.sectors[static_cast<std::size_t>(idx)].id);
+        }
+        glView_->setAdjoinHopIsolation(hops);
+        glView_->setIsolatedSectorIds(std::move(ids));
+        statusBar()->showMessage(
+            tr("Isolated %1 sector(s) within %2 adjoin hop(s).").arg(reachable.size()).arg(hops), 5000);
+    });
     auto* show = sets->addAction(tr("Show All Sector Geometry"));
     show->setObjectName("selection.clear_isolation");
-    connect(show, &QAction::triggered, this, [this](){ glView_->setIsolatedSectorIds({}); });
+    connect(show, &QAction::triggered, this, [this]()
+    {
+        glView_->setAdjoinHopIsolation(-1);
+        glView_->setIsolatedSectorIds({});
+    });
+    sets->addSeparator();
+    auto* pinSelected = sets->addAction(tr("Toggle Pin Lock on Selection"));
+    pinSelected->setObjectName("selection.toggle_pin");
+    connect(pinSelected, &QAction::triggered, this, [this]()
+    {
+        if ( !documentEditingAllowed() ) return;
+        const editor::Selection& sel = document_.selection();
+        std::vector<std::int32_t> secs(sel.sectors.begin(), sel.sectors.end());
+        std::vector<std::int32_t> thgs(sel.things.begin(), sel.things.end());
+        if ( secs.empty() && thgs.empty() ) return;
+        const bool unpin = (!secs.empty() && level::levelIsSectorPinned(document_.level(), secs[0]))
+            || (!thgs.empty() && level::levelIsThingPinned(document_.level(), thgs[0]));
+        (void)document_.applyUndoable(unpin ? "Workspace: Unpin selection" : "Workspace: Pin selection",
+            editor::DocumentDirty::LevelGeometry,
+            [&](editor::DocumentState& state) -> bool
+            {
+                bool changed = false;
+                changed |= level::levelSetSectorEditorFlags(state.level, secs, unpin ? 0u : EF_Pinned, unpin ? EF_Pinned : 0u);
+                changed |= level::levelSetThingEditorFlags(state.level, thgs, unpin ? 0u : EF_Pinned, unpin ? EF_Pinned : 0u);
+                return changed;
+            });
+    });
+    auto* doNotExportSelected = sets->addAction(tr("Toggle Guide / Do-Not-Export Flag"));
+    doNotExportSelected->setObjectName("selection.toggle_do_not_export");
+    connect(doNotExportSelected, &QAction::triggered, this, [this]()
+    {
+        if ( !documentEditingAllowed() ) return;
+        const editor::Selection& sel = document_.selection();
+        std::vector<std::int32_t> secs(sel.sectors.begin(), sel.sectors.end());
+        std::vector<std::int32_t> thgs(sel.things.begin(), sel.things.end());
+        if ( secs.empty() && thgs.empty() ) return;
+        const bool clear = (!secs.empty() && (document_.level().sectors[static_cast<std::size_t>(secs[0])].editorFlags & EF_DoNotExport) != 0u)
+            || (!thgs.empty() && (document_.level().things[static_cast<std::size_t>(thgs[0])].editorFlags & EF_DoNotExport) != 0u);
+        (void)document_.applyUndoable("Workspace: Toggle Do-Not-Export guide flag",
+            editor::DocumentDirty::LevelGeometry,
+            [&](editor::DocumentState& state) -> bool
+            {
+                bool changed = false;
+                changed |= level::levelSetSectorEditorFlags(state.level, secs, clear ? 0u : EF_DoNotExport, clear ? EF_DoNotExport : 0u);
+                changed |= level::levelSetThingEditorFlags(state.level, thgs, clear ? 0u : EF_DoNotExport, clear ? EF_DoNotExport : 0u);
+                return changed;
+            });
+    });
 
     auto* repair = edit->addAction(tr("Preview Adjoin Repair..."));
     repair->setObjectName("edit.preview_adjoin_repair");

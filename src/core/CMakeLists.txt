@@ -31,6 +31,9 @@ add_library(sed_core
   src/level/cleave.cpp
   src/level/clipboard.cpp
   src/level/cog_bindings.cpp
+  src/level/cog_logical_bindings.cpp
+  src/level/cog_lowering.cpp
+  src/level/cog_retail_lints.cpp
   src/level/spatial_selection.cpp
   src/level/arch_validation.cpp
   src/level/arch_authoring.cpp
@@ -56,6 +59,12 @@ add_library(sed_core
   src/level/seam_conform.cpp
   src/level/recipes.cpp
   src/level/prefab.cpp
+  src/level/linked_prefabs.cpp
+  src/level/csg_sectors.cpp
+  src/level/workspace_sets.cpp
+  src/level/terrain_water_tools.cpp
+  src/level/geometry_accelerators.cpp
+  src/level/level_health_metrics.cpp
   src/level/statistics.cpp
   src/level/semantic_preview.cpp
   src/level/fan_degeneracies.cpp
@@ -70,6 +79,7 @@ add_library(sed_core
   src/level/arch_lighting.cpp
   src/level/arch_lighting_clipboard.cpp
   src/level/lighting.cpp
+  src/level/lighting_layers.cpp
   src/level/ray_lighting.cpp
   src/level/ray_lighting_resources.cpp
   src/level/light_limits.cpp
@@ -91,6 +101,8 @@ add_library(sed_core
   src/assets/native_model_document.cpp
   src/assets/model_collision_compare.cpp
   src/assets/model_lighting.cpp
+  src/assets/model_parsec_lint.cpp
+  src/assets/model_topology_tools.cpp
   src/assets/cmp.cpp
   src/assets/asc.cpp
   src/assets/df2jk.cpp
@@ -100,6 +112,8 @@ add_library(sed_core
   src/assets/cog_preflight.cpp
   src/assets/cog_compiler.cpp
   src/assets/cog_runtime.cpp
+  src/assets/runtime_cog_trace.cpp
+  src/assets/holocron_interop.cpp
   src/assets/model_hierarchy.cpp
   src/assets/cog_template_library.cpp
   src/assets/gob.cpp
@@ -116,6 +130,7 @@ add_library(sed_core
   src/assets/lev.cpp
     src/assets/mat.cpp
     src/assets/mat_write.cpp
+    src/assets/mat_recipe.cpp
     src/assets/obj_import.cpp
     src/assets/gltf_import.cpp
     src/assets/jpeg_decode.cpp
@@ -176,6 +191,11 @@ add_executable(sed_core_tests
   tests/level/level_tests.cpp
   tests/level/level_geometry_tests.cpp
   tests/level/level_lighting_tests.cpp
+  tests/level/lighting_layers_tests.cpp
+  tests/level/prefab_csg_workspace_tests.cpp
+  tests/level/terrain_geometry_accelerators_tests.cpp
+  tests/assets/lints_mat_topology_tests.cpp
+  tests/level/interop_metrics_cutscene_tests.cpp
   tests/level/light_limits_tests.cpp
   tests/level/level_picking_tests.cpp
   tests/level/level_adjoin_tests.cpp
@@ -190,6 +210,7 @@ add_executable(sed_core_tests
   tests/level/level_connect_contract_tests.cpp
   tests/level/level_cog_reference_tests.cpp
   tests/level/cog_binding_tests.cpp
+  tests/level/cog_logical_bindings_tests.cpp
   tests/level/cog_mutation_tests.cpp
   tests/level/spatial_selection_tests.cpp
   tests/level/dynamic_vertex_color_tests.cpp

@@ -545,7 +545,9 @@ Json operationShape(const std::string_view name)
             { "surfaces", std::move(surfaces) },
             { "lights", array(index(), 1, 4096) }, { "maxEdge", numeric(0.001, 1000) },
             { "minPiece", numeric(0, 10) }, { "maxNewSurfaces", numeric(0, 100000, true) },
-            { "maxDepth", numeric(0, 64, true) } });
+            { "maxDepth", numeric(0, 64, true) },
+            { "skipCogBoundSurfaces", type("boolean") },
+            { "allowCogBindings", type("boolean") } });
         Json receiver = required({ "surfaces" });
         allOf(receiver, absent({ "lights", "minPiece", "maxDepth" }));
         Json rule = condition(hasProperty("mode", constant("selectedReceivers")), std::move(receiver));
@@ -928,6 +930,93 @@ Json operationShape(const std::string_view name)
     }
     if ( name == "insertPrefab" )
         return object({ { "prefabFile", text() }, { "target", vector() } }, { "prefabFile" }, false);
+    if ( name == "ensureLogicalCogBindings" )
+        return object({});
+    if ( name == "setCogSplitPolicy" )
+        return object({ { "cog", index() }, { "parameter", index() },
+            { "policy", enumeration({ "auto", "fanOut", "routerProxy", "primaryOnly", "protect" }) } },
+            { "cog", "parameter", "policy" });
+    if ( name == "setSpotlight" )
+        return object({ { "light", index() }, { "direction", nonzero(coordinate()) },
+            { "innerConeDeg", numeric(0, 179) }, { "outerConeDeg", numeric(0.1, 180) },
+            { "clear", type("boolean") } }, { "light" });
+    if ( name == "setLightingAdjustment" )
+        return object({ { "sector", index() }, { "surface", index() }, { "corner", index() },
+            { "rgb", choice("oneOf", { numeric(-10, 10), tuple(numeric(-10, 10), 3) }) },
+            { "override", type("boolean") } }, { "sector", "surface", "corner", "rgb" });
+    if ( name == "clearLightingAdjustments" )
+        return object({ { "sectors", array(index(), 1, 65536) } });
+    if ( name == "relightSurfaces" )
+        return object({ { "surfaces", array(tuple(index(), 2), 1, 4096) },
+            { "angleShading", type("boolean") }, { "waterAbsorption", type("boolean") } }, { "surfaces" });
+    if ( name == "relightLayers" )
+        return object({ { "layers", array(index(), 1, 4096) },
+            { "angleShading", type("boolean") }, { "waterAbsorption", type("boolean") } }, { "layers" });
+    if ( name == "setEmissiveOverride" )
+        return object({ { "material", text(1, 63) }, { "enabled", type("boolean") },
+            { "rgb", tuple(numeric(0, 1), 3) }, { "intensity", numeric(0, 100) },
+            { "range", numeric(0.001, 1000) }, { "remove", type("boolean") } }, { "material" });
+    if ( name == "setExtendedRgbLightingForJk" )
+        return object({ { "enabled", type("boolean") } }, { "enabled" });
+    if ( name == "registerLinkedPrefab" )
+        return object({ { "name", text(1, 64) }, { "sectors", array(index(), 1, 4096) },
+            { "primarySector", index() } }, { "name", "sectors" });
+    if ( name == "placeLinkedPrefab" )
+        return object({ { "definitionId", text(1, 128) }, { "origin", coordinate() },
+            { "rotation", coordinate() },
+            { "materialOverrides", array(object({ { "from", text(1, 63) }, { "to", text(1, 63) } },
+                { "from", "to" }), 0, 256) } }, { "definitionId", "origin" });
+    if ( name == "detachLinkedPrefab" )
+        return object({ { "instanceId", text(1, 128) } }, { "instanceId" });
+    if ( name == "compileCsgBrushes" )
+    {
+        Json brush = object({ { "op", enumeration({ "add", "subtract" }) },
+            { "min", coordinate() }, { "max", coordinate() },
+            { "material", text(1, 63) },
+            { "logicalSectorId", numeric(0, 9007199254740991.0, true) },
+            { "logicalFaceId", numeric(0, 9007199254740991.0, true) } }, { "op", "min", "max" });
+        return object({ { "brushes", array(std::move(brush), 1, 256) },
+            { "autoAdjoin", type("boolean") } }, { "brushes" });
+    }
+    if ( name == "importConvexMeshSector" )
+        return object({ { "modelFile", text(1) }, { "meshIndex", index() },
+            { "material", text(1, 63) }, { "autoAdjoin", type("boolean") } }, { "modelFile" });
+    if ( name == "upsertSelectionSet" )
+        return object({ { "name", text(1, 64) }, { "sectors", array(index(), 0, 4096) },
+            { "surfaces", array(tuple(index(), 2), 0, 4096) },
+            { "things", array(index(), 0, 4096) }, { "lights", array(index(), 0, 4096) } }, { "name" });
+    if ( name == "removeSelectionSet" )
+        return object({ { "name", text(1, 64) } }, { "name" });
+    if ( name == "setEditorFlags" )
+        return object({ { "sectors", array(index(), 1, 4096) }, { "things", array(index(), 1, 4096) },
+            { "pinned", type("boolean") }, { "ghost", type("boolean") },
+            { "doNotExport", type("boolean") } });
+    if ( name == "buildOptimizedTerrain" )
+        return object({ { "origin", coordinate() }, { "cellSize", numeric(0.001, 100) },
+            { "headroom", numeric(0.001, 100) }, { "columns", numeric(1, 128, true) },
+            { "rows", numeric(1, 128, true) }, { "heights", array(numeric(-1000, 1000), 1, 16384) },
+            { "heightTolerance", numeric(0, 10) } },
+            { "origin", "cellSize", "headroom", "columns", "rows", "heights" });
+    if ( name == "buildFlowingWater" )
+        return object({ { "sectors", array(index(), 1, 256) }, { "thrustSpeed", numeric(0, 100) },
+            { "surfaceScrollSpeed", numeric(0, 100) },
+            { "tint", choice("oneOf", { numeric(0, 1), tuple(numeric(0, 1), 3) }) },
+            { "waterMaterial", text(1, 63) }, { "floodgateDoorThing", index() } }, { "sectors" });
+    if ( name == "cleaveSectorByThreeVertices" )
+        return object({ { "sector", index() }, { "a", tuple(index(), 2) },
+            { "b", tuple(index(), 2) }, { "c", tuple(index(), 2) } }, { "sector", "a", "b", "c" });
+    if ( name == "extrudeSurfaceDirectional" )
+        return object({ { "sector", index() }, { "surface", index() },
+            { "offset", nonzero(coordinate()) }, { "capScale", numeric(0.01, 100) } },
+            { "sector", "surface", "offset" });
+    if ( name == "scatterThings" )
+        return object({ { "surfaces", array(tuple(index(), 2), 1, 4096) },
+            { "templates", array(text(1, 63), 1, 64) },
+            { "seed", numeric(0, 9007199254740991.0, true) },
+            { "count", numeric(1, 1024, true) }, { "minSpacing", numeric(0, 100) },
+            { "maxSlopeDegrees", numeric(0, 90) }, { "wallClearance", numeric(0, 100) },
+            { "heightOffset", numeric(-100, 100) }, { "randomYaw", type("boolean") },
+            { "layer", index() } }, { "surfaces", "templates" });
     throw std::logic_error("Missing schema for registered operation: " + std::string(name));
 }
 struct StoredOperation
@@ -1047,8 +1136,30 @@ const std::vector<StoredOperation>& operations()
             "rotateLights{lights,pivot,angleDegrees,axis?}",
             "mirrorThings{things,normal,point}",
             "mirrorLights{lights,normal,point}",
-            "shadowCuts{mode?,lights?,surfaces?,maxEdge?,minPiece?,maxNewSurfaces?,maxDepth?}",
+            "shadowCuts{mode?,lights?,surfaces?,maxEdge?,minPiece?,maxNewSurfaces?,maxDepth?,skipCogBoundSurfaces?,allowCogBindings?}",
             "removeShadowCuts{sectors?}",
+            "ensureLogicalCogBindings{}",
+            "setCogSplitPolicy{cog,parameter,policy}",
+            "setSpotlight{light,direction?,innerConeDeg?,outerConeDeg?,clear?}",
+            "setLightingAdjustment{sector,surface,corner,rgb,override?}",
+            "clearLightingAdjustments{sectors?}",
+            "relightSurfaces{surfaces,angleShading?,waterAbsorption?}",
+            "relightLayers{layers,angleShading?,waterAbsorption?}",
+            "setEmissiveOverride{material,enabled?,rgb?,intensity?,range?,remove?}",
+            "setExtendedRgbLightingForJk{enabled}",
+            "registerLinkedPrefab{name,sectors,primarySector?}",
+            "placeLinkedPrefab{definitionId,origin,rotation?,materialOverrides?}",
+            "detachLinkedPrefab{instanceId}",
+            "compileCsgBrushes{brushes,autoAdjoin?}",
+            "importConvexMeshSector{modelFile,meshIndex?,material?,autoAdjoin?}",
+            "upsertSelectionSet{name,sectors?,surfaces?,things?,lights?}",
+            "removeSelectionSet{name}",
+            "setEditorFlags{sectors?,things?,pinned?,ghost?,doNotExport?}",
+            "buildOptimizedTerrain{origin,cellSize,headroom,columns,rows,heights,heightTolerance?}",
+            "buildFlowingWater{sectors,thrustSpeed?,surfaceScrollSpeed?,tint?,waterMaterial?,floodgateDoorThing?}",
+            "cleaveSectorByThreeVertices{sector,a,b,c}",
+            "extrudeSurfaceDirectional{sector,surface,offset,capScale?}",
+            "scatterThings{surfaces,templates,seed?,count?,minSpacing?,maxSlopeDegrees?,wallClearance?,heightOffset?,randomYaw?,layer?}",
         };
         std::vector<StoredOperation> result;
         result.reserve(std::size(descriptors));
@@ -1079,7 +1190,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "plan", "red-agent plan <level> <patch.json|->", "Prepare a patch and return the proposed output hash; publish nothing." },
         { "apply", "red-agent apply <level> <patch.json|-> <new-output> [expected-output-sha256]", "Recompute a patch, check an optional reviewed output hash and publish a new level." },
         { "new", "red-agent new <new-output.jkl|new-output.sed> [mots|jk|droidworks|new.json|-]", "Create an asset-free closed-room scaffold with placeholder resources." },
-        { "convert", "red-agent convert <input> <new-output> [expected-output-sha256]", "Convert a supported document container through preservation admission; project identity is retained." },
+        { "convert", "red-agent convert <input> <new-output> [expected-output-sha256] [--strip-do-not-export]", "Convert a supported document container through preservation admission; project identity is retained and --strip-do-not-export omits EF_DoNotExport guide entities on JKL export." },
         { "archive", "red-agent archive <archive.gob|archive.goo>", "List archive entry identities and hashes." },
         { "extract", "red-agent extract <archive> <exact-entry-name> <new-output>", "Extract one exact archive entry into a fresh output." },
         { "launch-plan", "red-agent launch-plan <launch-request.json|->", "Prepare an engine launch plan without exporting a level or starting a process." },
@@ -1129,11 +1240,21 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "statistics", "red-agent statistics <level>", "Read level statistics and per-project limits." },
         { "key-inspect", "red-agent key-inspect <file.key> [file.3do]", "Inspect KEY timeline data and optionally compare model hierarchy compatibility; with a model, modelIssues lists joints the model lacks, renamed parts, entries past the end and stale deltas." },
         { "key-plan", "red-agent key-plan <input.key> <request.json|->", "Plan supported standalone KEY timeline edits without publication: insertEntry, eraseEntry and computeDeltas (every entry's deltas from the next one, angles the short way)." },
-        { "model-lint", "red-agent model-lint [--check-materials] <model.3do> [...] [material.mat ...]", "Read-only batch audit of selected native models and loose material dependencies." },
+        { "model-lint", "red-agent model-lint [--check-materials] [--parsec] <model.3do> [...] [material.mat ...]", "Read-only batch audit of selected native models (including optional deep Parsec geometry/UV/normal/hierarchy checks) and loose material dependencies." },
         { "model-hierarchy", "red-agent model-hierarchy <model.3do>", "List a 3DO's hierarchy as a tree (name, parent, mesh, position, rotation, pivot) and what the engine would trip over: parents, cycles, meshes, the root and names." },
         { "model-hierarchy-edit", "red-agent model-hierarchy-edit <model.3do> <request.json|-> <new-output.3do>", "Rename, reparent, move, add and remove 3DO hierarchy nodes ({inputSha256, operations}); writes a fresh 3DO with the geometry unchanged, or refuses." },
         { "key-from-model", "red-agent key-from-model <model.3do> <new-output.key> [frames] [fps]", "Start a KEY for a model: one track per hierarchy node, named after it, at its rest pose." },
-        { "key-apply", "red-agent key-apply <input.key> <request.json|-> <expected-output-sha256> <new-output.key>", "Publish a fresh KEY after recomputing and matching the reviewed hash." }
+        { "key-apply", "red-agent key-apply <input.key> <request.json|-> <expected-output-sha256> <new-output.key>", "Publish a fresh KEY after recomputing and matching the reviewed hash." },
+        { "level-metrics", "red-agent level-metrics <level>", "Compute read-only structural level health metrics (lighting contrast, shadow coverage, verticality, sector graph loops, asset variety, and spawn/pickup density)." },
+        { "lower-split-cogs", "red-agent lower-split-cogs <level> <request.json|-> [new-output.jkl]", "Lower split logical COG bindings into retail-valid JK/MotS placed COGs and generated .cog scripts; optionally publish a fresh lowered JKL." },
+        { "play-from-here", "red-agent play-from-here <level> <x> <y> <z> <yawDeg> <new-output.jkl>", "Export a test-ready JKL copy with walkplayer positioned at (x, y, z, yawDeg) and EF_DoNotExport guides stripped, without mutating the source level." },
+        { "cog-trace-parse", "red-agent cog-trace-parse <trace.txt> [expected-revision]", "Parse bounded OpenJKDF2/OpenMotS runtime cogtrace/cogstatus captures into structured breakpoint and status JSON." },
+        { "model-dissolve", "red-agent model-dissolve <input.3do> <new-output.3do>", "Dissolve edge-connected coplanar triangle pairs in a 3DO into convex quads when material, flags, lighting, and affine UVs match." },
+        { "model-transplant-hierarchy", "red-agent model-transplant-hierarchy <target.3do> <donor.3do> <request.json|-> <new-output.3do>", "Transplant a donor 3DO's node hierarchy and pivots onto a target 3DO using explicit donor-node-to-target-mesh mappings." },
+        { "mat-recipe-compile", "red-agent mat-recipe-compile <request.json|-> <new-output.mat>", "Compile a reversible .redmat.json material recipe from captured image cels and an optional CMP palette into a fresh MAT." },
+        { "mat-batch-cmp", "red-agent mat-batch-cmp <request.json|->", "Batch-remap indexed8 MAT files from a captured source CMP palette to a target CMP palette, writing fresh output MATs." },
+        { "terrain-3do-tiles", "red-agent terrain-3do-tiles <request.json|-> <output-dir>", "Apply optional radial sculpt strokes and export per-sector 3DO heightmap terrain tiles sharing seamless boundary vertices." },
+        { "cutscene-dialogue-script", "red-agent cutscene-dialogue-script <request.json|-> <new-output.cog>", "Generate and retail-compile a skip-safe cutscene dialogue COG script with timed jkPrintUNIString cues." }
     };
     return commands;
 }

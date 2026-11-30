@@ -302,9 +302,21 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
                 const auto* op = operation.find("op");
                 if (!op || op->type != Json::Type::String) continue;
                 if (op->str == "insertPrefab" && !path(operation, "prefabFile")) return false;
+                if (op->str == "importConvexMeshSector" && !path(operation, "modelFile")) return false;
                 if (op->str == "bakeLighting"
                     && (!stringPaths(operation, "resourceRoots") || !stringPaths(operation, "gobs"))) return false;
             }
+    }
+    if (tool == "sed_lower_split_cogs" && !fileArray(request, "resourceArchives")) return false;
+    if (tool == "sed_mat_recipe_compile")
+        if (!boundFile(request, "recipe") || !fileArray(request, "cels") || !boundFile(request, "palette")) return false;
+    if (tool == "sed_mat_batch_cmp")
+    {
+        if (!boundFile(request, "sourcePalette") || !boundFile(request, "targetPalette")) return false;
+        auto inputs = request.object.find("inputs");
+        if (inputs != request.object.end() && inputs->second.type == Json::Type::Array)
+            for (auto& entry : inputs->second.array)
+                if (!path(entry, "path", false) || !path(entry, "output", true)) return false;
     }
     if ( tool == "sed_campaign_check" )
     {
@@ -1118,13 +1130,121 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
 
     // Additional domain commands use explicit routes. This deliberately does
     // not expose an arbitrary command/argv tool that could bypass file policy.
-    if (name == "sed_statistics" || name == "sed_dxf_inspect" || name == "sed_mat_inspect")
+    if (name == "sed_statistics" || name == "sed_level_metrics" || name == "sed_dxf_inspect" || name == "sed_mat_inspect")
     {
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
         if (!readOk()) { isError = true; return policyError; }
         const std::string command = name == "sed_statistics" ? "statistics"
+            : name == "sed_level_metrics" ? "level-metrics"
             : name == "sed_dxf_inspect" ? "dxf-inspect" : "mat-inspect";
         return runAgent(command, { workspaceRelativeArg(path) }, isError);
+    }
+    if (name == "sed_model_lint")
+    {
+        const Json* pathsArg = findArg(arguments, "paths");
+        if (!pathsArg || pathsArg->type != Json::Type::Array || pathsArg->array.empty() || pathsArg->array.size() > 32)
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_model_lint requires 1..32 'paths'"); }
+        std::vector<std::string> args;
+        if (const auto* cm = findArg(arguments, "checkMaterials"))
+        {
+            if (cm->type != Json::Type::Bool) { isError = true; return policyErrorPayload("invalidArguments", "checkMaterials must be boolean"); }
+            if (cm->boolean) args.push_back("--check-materials");
+        }
+        if (const auto* p = findArg(arguments, "parsec"))
+        {
+            if (p->type != Json::Type::Bool) { isError = true; return policyErrorPayload("invalidArguments", "parsec must be boolean"); }
+            if (p->boolean) args.push_back("--parsec");
+        }
+        for (const Json& entry : pathsArg->array)
+        {
+            if (entry.type != Json::Type::String || entry.str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_model_lint paths must be non-empty strings"); }
+            if (!checkReadable(entry.str, policyError)) { isError = true; return policyError; }
+            args.push_back(workspaceRelativeArg(entry.str));
+        }
+        return runAgent("model-lint", args, isError);
+    }
+    if (name == "sed_lower_split_cogs")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_lower_split_cogs requires a 'request' object"); }
+        std::vector<std::string> args{ workspaceRelativeArg(path), "-" };
+        if (requiredPathArg(arguments, "output", output))
+        {
+            if (!writeOk(output)) { isError = true; return policyError; }
+            args.push_back(workspaceRelativeArg(output));
+            return runWrite(name, arguments, "lower-split-cogs", args, isError, request);
+        }
+        return runAgent("lower-split-cogs", args, isError, request);
+    }
+    if (name == "sed_play_from_here")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!requiredPathArg(arguments, "output", output)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!readOk() || !writeOk(output)) { isError = true; return policyError; }
+        std::vector<std::string> args{ workspaceRelativeArg(path) };
+        for (const char* k : { "x", "y", "z", "yawDeg" })
+        {
+            const Json* v = findArg(arguments, k);
+            if (!v || v->type != Json::Type::Number || !std::isfinite(v->number))
+            { isError = true; return policyErrorPayload("invalidArguments", std::string("sed_play_from_here requires finite number '") + k + "'"); }
+            args.push_back(sed_agent::toJsonString(*v));
+        }
+        args.push_back(workspaceRelativeArg(output));
+        return runWrite(name, arguments, "play-from-here", args, isError);
+    }
+    if (name == "sed_cog_trace_parse")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        std::vector<std::string> args{ workspaceRelativeArg(path) };
+        if (const Json* rev = findArg(arguments, "expectedRevision"))
+        {
+            if (rev->type != Json::Type::String) { isError = true; return policyErrorPayload("invalidArguments", "expectedRevision must be a string"); }
+            if (!rev->str.empty()) args.push_back(rev->str);
+        }
+        return runAgent("cog-trace-parse", args, isError);
+    }
+    if (name == "sed_model_dissolve")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!requiredPathArg(arguments, "output", output)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!readOk() || !writeOk(output)) { isError = true; return policyError; }
+        return runWrite(name, arguments, "model-dissolve", { workspaceRelativeArg(path), workspaceRelativeArg(output) }, isError);
+    }
+    if (name == "sed_model_transplant_hierarchy")
+    {
+        std::string donor;
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!requiredPathArg(arguments, "donor", donor)) { isError = true; return missingArg(name.c_str(), "donor"); }
+        if (!requiredPathArg(arguments, "output", output)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!readOk() || !checkReadable(donor, policyError) || !writeOk(output)) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_model_transplant_hierarchy requires a 'request' object"); }
+        return runWrite(name, arguments, "model-transplant-hierarchy",
+            { workspaceRelativeArg(path), workspaceRelativeArg(donor), "-", workspaceRelativeArg(output) }, isError, request);
+    }
+    if (name == "sed_mat_recipe_compile" || name == "sed_terrain_3do_tiles" || name == "sed_cutscene_dialogue_script")
+    {
+        if (!requiredPathArg(arguments, "output", output)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!writeOk(output)) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", name + " requires a 'request' object"); }
+        std::string command = name.substr(4);
+        std::replace(command.begin(), command.end(), '_', '-');
+        return runWrite(name, arguments, command, { "-", workspaceRelativeArg(output) }, isError, request);
+    }
+    if (name == "sed_mat_batch_cmp")
+    {
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_mat_batch_cmp requires a 'request' object"); }
+        return runWrite(name, arguments, "mat-batch-cmp", { "-" }, isError, request);
     }
     if (name == "sed_bindings" || name == "sed_overview" || name == "sed_launch_plan"
         || name == "sed_prefab_capture" || name == "sed_mat_create" || name == "sed_cmp_create" || name == "sed_cmp_master_create" || name == "sed_archive_create"
@@ -1472,6 +1592,12 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         if (!writeOk(output)) { isError = true; return policyError; }
         std::vector<std::string> args{ workspaceRelativeArg(path), workspaceRelativeArg(output) };
         if (requiredPathArg(arguments, "expectedOutputSha256", expected)) args.push_back(expected);
+        if (const auto* strip = findArg(arguments, "stripDoNotExport"))
+        {
+            if (strip->type != Json::Type::Bool)
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_convert stripDoNotExport must be boolean"); }
+            if (strip->boolean) args.push_back("--strip-do-not-export");
+        }
         return runWrite(name, arguments, "convert", args, isError);
     }
     if (name == "sed_archive")
@@ -1568,9 +1694,13 @@ Json toolCatalog()
             Json prop = Json::makeObject();
             prop.set("type", Json::makeString(
                 std::string(p) == "request" ? "object"
-                : std::string(p) == "height" ? "number"
+                : std::string(p) == "paths" ? "array"
+                : (std::string(p) == "height" || std::string(p) == "x" || std::string(p) == "y"
+                    || std::string(p) == "z" || std::string(p) == "yawDeg") ? "number"
                 : std::string(p) == "cel" ? "integer"
-                : std::string(p) == "strict" || std::string(p) == "listing" ? "boolean" : "string"));
+                : (std::string(p) == "strict" || std::string(p) == "listing"
+                    || std::string(p) == "checkMaterials" || std::string(p) == "parsec"
+                    || std::string(p) == "stripDoNotExport") ? "boolean" : "string"));
             props.set(p, std::move(prop));
         }
         s.set("properties", std::move(props));
@@ -1695,7 +1825,7 @@ Json toolCatalog()
     tools.array.push_back(tool("sed_new", "Create a new level scaffold at a new path (agent new).",
         schema({ "output" }, { "output", "kind", "request", "operationId" })));
     tools.array.push_back(tool("sed_convert", "Convert a level to a new .jkl/.ndy/.sed/.jed file (agent convert).",
-        schema({ "path", "output" }, { "path", "output", "expectedOutputSha256", "operationId" })));
+        schema({ "path", "output" }, { "path", "output", "expectedOutputSha256", "stripDoNotExport", "operationId" })));
     tools.array.push_back(tool("sed_archive", "List a GOB/GOO archive, or extract one exact entry to a new file (agent archive/extract).",
         schema({ "path" }, { "path", "entry", "output", "operationId" })));
     auto snapshot = schema({ "path", "output" }, { "path", "request", "output", "operationId" });
@@ -1708,6 +1838,28 @@ Json toolCatalog()
         schema({ "path" }, { "path" })));
     tools.array.push_back(tool("sed_statistics", "Compute read-only whole-level statistics (agent statistics).",
         schema({ "path" }, { "path" })));
+    tools.array.push_back(tool("sed_level_metrics", "Compute read-only structural level health metrics (agent level-metrics).",
+        schema({ "path" }, { "path" })));
+    tools.array.push_back(tool("sed_model_lint", "Audit selected native 3DO models (including optional deep Parsec checks) and loose MAT dependencies (agent model-lint).",
+        schema({ "paths" }, { "paths", "checkMaterials", "parsec" })));
+    tools.array.push_back(tool("sed_lower_split_cogs", "Lower split logical COG bindings into retail-valid placed COGs and generated .cog scripts, optionally writing a fresh JKL (agent lower-split-cogs).",
+        schema({ "path", "request" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_play_from_here", "Export a fresh test-ready JKL with walkplayer moved to (x, y, z, yawDeg) and guides stripped (agent play-from-here).",
+        schema({ "path", "x", "y", "z", "yawDeg", "output" }, { "path", "x", "y", "z", "yawDeg", "output", "operationId" })));
+    tools.array.push_back(tool("sed_cog_trace_parse", "Parse bounded OpenJKDF2/OpenMotS runtime cogtrace/cogstatus captures into JSON (agent cog-trace-parse).",
+        schema({ "path" }, { "path", "expectedRevision" })));
+    tools.array.push_back(tool("sed_model_dissolve", "Dissolve coplanar triangle pairs in a 3DO into convex quads into a fresh 3DO (agent model-dissolve).",
+        schema({ "path", "output" }, { "path", "output", "operationId" })));
+    tools.array.push_back(tool("sed_model_transplant_hierarchy", "Transplant a donor 3DO node hierarchy onto a target 3DO using explicit mappings into a fresh 3DO (agent model-transplant-hierarchy).",
+        schema({ "path", "donor", "request", "output" }, { "path", "donor", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_mat_recipe_compile", "Compile a reversible .redmat.json material recipe into a fresh MAT (agent mat-recipe-compile).",
+        schema({ "request", "output" }, { "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_mat_batch_cmp", "Batch-remap indexed8 MAT files from source CMP to target CMP into fresh output MATs (agent mat-batch-cmp).",
+        schema({ "request" }, { "request", "operationId" })));
+    tools.array.push_back(tool("sed_terrain_3do_tiles", "Apply optional sculpt strokes and export per-sector seamless 3DO heightmap terrain tiles (agent terrain-3do-tiles).",
+        schema({ "request", "output" }, { "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_cutscene_dialogue_script", "Generate and retail-compile a skip-safe cutscene dialogue COG script (agent cutscene-dialogue-script).",
+        schema({ "request", "output" }, { "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_bindings", "Inspect one placed COG's bindings using captured resources (agent bindings).",
         schema({ "path", "request" }, { "path", "request" })));
     auto overview = schema({ "path", "request" }, { "path", "request", "operationId" });

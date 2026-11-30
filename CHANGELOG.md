@@ -9,6 +9,47 @@
 - A baked `snapshot` lights a model by its room's ambient plus the light stored at the model's vertices, as the
   engine does. It used the ambient alone, so models in dim rooms looked darker than they are in the game.
 - The workflow notes that a ramp steeper than a rise over run of 0.75 lets a standing player slide.
+- **Full GUI / CLI (`red-agent`) / MCP (`red-mcp`) 1:1 parity.** Added 22 new schema-validated patch operations (128
+  total with `remapAxis`), 10 new standalone CLI subcommands (77 total), 11 new named MCP tools (70 total), 6 read-only `query`
+  collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,
+  `lightingAdjustments`), `convert --strip-do-not-export`, `cog-check` retail source hazard reporting, `validate`
+  `cog-difficulty-recycling`/`jk-extended-rgb-non-retail` warnings, and matching GUI menu actions for linked prefabs,
+  CSG/convex-mesh sectors, optimized/tiled terrain, logical COG lowering, 3DO Parsec/dissolve/hierarchy transplant, MAT
+  recipes, and dialogue cutscenes.
+- **Split-safe logical COG bindings, retail COG lowering, and COG-aware Shadow Cuts.** Surfaces and sectors can carry
+  stable `logicalId` tags persisted in the optional `.sed` `lcog` section and propagated across cleaves, Shadow Cuts,
+  and CSG splits. `lowerLogicalCogBindings` compiles fan-out bindings (shared `linkid`, consecutive native symbol-table
+  indexing, and internal split-portal transition guards) or router proxies and verifies every emitted script with
+  `compileCog`. Shadow Cuts adds `skipCogBoundSurfaces` and `preserveLogicalCogBindings`, exposed in both the GUI
+  dialog and `red-agent` `shadowCuts`, and the viewport adds a persistent **Show All COG-Linked Geometry** overlay and
+  **Script-Only Pick Mode**.
+- **Non-destructive lighting layers, partial relight, emissive overrides, and directional spotlights.** Optional `.sed`
+  `lmet` metadata persists per-corner lighting adjustments (additive deltas or exact overrides that survive rebakes
+  without double-applying), per-material emissive overrides (to suppress false FULLYLIT emitters or force emission),
+  directional spotlight cones (`spotDirection`, `spotInnerConeDeg`, `spotOuterConeDeg`), and opt-in OpenJKDF2 extended
+  RGB lighting for JKDF2 projects. Added per-selection surface relight and layer-scoped relight.
+- **Linked prefabs, CSG/convex-mesh sectors, workspace selection sets, guides, and adjoin-hop isolation.** Optional
+  `.sed` `wmet` metadata persists linked prefab definitions/instances (propagate master edits while retaining instance
+  transforms and material overrides, or detach), named overlapping selection sets, and per-entity editor flags
+  (`EF_Pinned`, `EF_Ghost`, `EF_DoNotExport` with opt-in JKL export stripping). Added ordered Add/Subtract CSG box
+  compilation, convex 3DO mesh-to-sector conversion, and **Isolate Within N Adjoin Hops…**.
+- **Terrain optimization, per-sector 3DO terrain tiles, flowing water, and geometry/scatter accelerators.** Added
+  coplanar-merged heightmap terrain (`levelBuildOptimizedHeightmapTerrain`), seamless per-sector 3DO terrain tiles with
+  radial sculpt strokes, flowing-water channel generation with retail-valid `SectorThrust`/`SlideWall` and floodgate
+  COGs, 3-vertex plane sector cleaving, directional/slanted tapered extrusion, persistent angled construction grids
+  across camera views, and a deterministic seeded Thing scatter brush.
+- **3DO Parsec linter, retail COG lints, COG IDE verb completion/hover, checker parity, MAT recipes, and 3DO topology.**
+  Added deep 3DO static linting (`auditModel3doParsec` and `red-agent model-lint --parsec`), difficulty-aware COG
+  Thing slot-recycling and raw-byte/fallthrough COG hazard lints, GUI Consistency Checker rules for MP MAT headroom,
+  COG difficulty recycling, Thing 3DO overhang, and non-retail JK RGB lighting, retail COG verb completion and
+  Datamaster hover signatures in the COG editor, reversible `.redmat.json` MAT recipes with batch CMP conversion, and
+  native 3DO coplanar triangle dissolve and hierarchy transplant.
+- **Quad multi-viewport layout, GOB browser with inline WAV playback, template inheritance tree, Play From Camera Here,
+  dialogue cutscenes, Holocron interop, runtime COG trace import, and level health metrics.** Added 4-pane
+  Perspective/Top/Front/Side viewport rendering, mounted GOB browsing with inline WAV playback, template inheritance
+  tree inspection, non-destructive **Play From Camera Here** (`Ctrl+G`), skip-safe dialogue cutscene COG generation,
+  `HOLOCRON_LIGHTS`/`HOLOCRON_AMBIENT`/`HOLOCRON_COGS` JKL round-trip, bounded runtime `cogtrace`/`cogstatus` import
+  into COG Trace Review, and read-only structural level health metrics (GUI and `red-agent level-metrics`).
 - Compare the same view against retail or opt-in [JKWeb frame budgets](docs/agent_design.md#checking-a-jkweb-target).
   The audit reports whole-map Thing slots and adjoin entries separately from visible sectors and translucent portals.
 - Convert Quake III and Quake Live model scenes, preserve brush-triggered jump pads and teleports, and

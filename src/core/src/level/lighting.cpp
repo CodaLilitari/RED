@@ -1,6 +1,7 @@
 #include "sed/level/lighting.hpp"
 
 #include "sed/level/geometry.hpp"
+#include "sed/level/lighting_layers.hpp"
 #include "sed/level/thing.hpp"
 #include "sed/text.hpp"
 
@@ -27,6 +28,10 @@ namespace
 // equal to the grey they accumulate (see jkBakedLight); MotS and IJIM bake RGB.
 bool storesCornerLightInAlpha(const Level& level) noexcept
 {
+    if ( level.kind == ProjectType::JKDF2 && level.extendedRgbLightingForJk )
+    {
+        return false;
+    }
     return level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks;
 }
 
@@ -857,7 +862,13 @@ bool calcLightingNewImpl(
         }
         const Surface& emitterSurface =
             emitterSector.surfaces[static_cast<std::size_t>(input.surfaceIndex)];
-        if ((requireFullyLit && emitterSurface.light != static_cast<std::int32_t>(TLightMode::None))
+        const EmissiveMaterialOverride* overrideEntry =
+            levelFindEmissiveMaterialOverride(level, emitterSurface.material);
+        const bool explicitlyEnabled = overrideEntry != nullptr && overrideEntry->enabled;
+        const bool explicitlyDisabled = overrideEntry != nullptr && !overrideEntry->enabled;
+        if (explicitlyDisabled
+            || (requireFullyLit && !explicitlyEnabled
+                && emitterSurface.light != static_cast<std::int32_t>(TLightMode::None))
             || emitterSurface.vertices.empty()
             || !std::isfinite(emitterSurface.normal.x)
             || !std::isfinite(emitterSurface.normal.y)
@@ -1244,6 +1255,16 @@ bool calcLightingNewImpl(
                     const double dist = std::sqrt(dist2);
                     const double falloff = (light.range - dist) / light.range;
                     double intf = worldBakeIntensity(light, level.kind) * sqr(falloff);
+                    if ( light.spotDirection.has_value() )
+                    {
+                        const double spot = evaluateSpotlightAttenuation(
+                            light, TVector{ vx.x - light.position.x, vx.y - light.position.y, vx.z - light.position.z });
+                        if ( spot <= 0.0 )
+                        {
+                            continue;
+                        }
+                        intf *= spot;
+                    }
                     if (options.angleShading)
                     {
                         intf *= dist > 0.0 && normalLength > 0.0
@@ -1474,6 +1495,7 @@ bool calcLightingNewImpl(
 
     if ( !transportSeed )
     {
+        (void)levelApplyLightingAdjustments(level, sectorIndices);
         levelCalcSectorAmbients(level, sectorIndices);
     }
     return !progress || progress(total, total);

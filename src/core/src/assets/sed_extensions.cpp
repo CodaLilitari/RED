@@ -30,6 +30,19 @@ void appendI32(std::vector<std::byte>& out, const std::int32_t value)
     appendU32(out, static_cast<std::uint32_t>(value));
 }
 
+void appendU64(std::vector<std::byte>& out, const std::uint64_t value)
+{
+    for (unsigned shift = 0; shift < 64; shift += 8)
+    {
+        out.push_back(static_cast<std::byte>((value >> shift) & 0xffu));
+    }
+}
+
+void appendF32(std::vector<std::byte>& out, const float value)
+{
+    appendU32(out, std::bit_cast<std::uint32_t>(value));
+}
+
 void appendF64(std::vector<std::byte>& out, const double value)
 {
     const auto bits = std::bit_cast<std::uint64_t>(value);
@@ -76,6 +89,21 @@ struct Reader
     [[nodiscard]] std::int32_t i32(const char* what)
     {
         return static_cast<std::int32_t>(u32(what));
+    }
+
+    [[nodiscard]] std::uint64_t u64(const char* what)
+    {
+        std::uint64_t value{};
+        for (unsigned shift = 0; shift < 64; shift += 8)
+        {
+            value |= static_cast<std::uint64_t>(u8(what)) << shift;
+        }
+        return value;
+    }
+
+    [[nodiscard]] float f32(const char* what)
+    {
+        return std::bit_cast<float>(u32(what));
     }
 
     [[nodiscard]] double f64(const char* what)
@@ -291,6 +319,510 @@ bool applySedArchAuthoringSection(
     reader.expectEnd("ARCH authoring");
     level.motsArchAuthoring = std::move(entries);
     return true;
+}
+
+std::optional<SedOptionalSection> makeSedLogicalCogSection(const Level& level)
+{
+    std::vector<std::pair<std::int32_t, std::uint64_t>> sectorIds{};
+    std::vector<std::tuple<std::int32_t, std::int32_t, std::uint64_t>> surfaceIds{};
+    for ( std::size_t s = 0; s < level.sectors.size(); ++s )
+    {
+        const Sector& sector = level.sectors[s];
+        if ( sector.logicalId != 0u )
+        {
+            sectorIds.emplace_back(static_cast<std::int32_t>(s), sector.logicalId);
+        }
+        for ( std::size_t f = 0; f < sector.surfaces.size(); ++f )
+        {
+            if ( sector.surfaces[f].logicalId != 0u )
+            {
+                surfaceIds.emplace_back(
+                    static_cast<std::int32_t>(s),
+                    static_cast<std::int32_t>(f),
+                    sector.surfaces[f].logicalId);
+            }
+        }
+    }
+    if ( sectorIds.empty() && surfaceIds.empty() && level.cogLogicalBindings.empty() )
+    {
+        return std::nullopt;
+    }
+    SedOptionalSection section{};
+    section.type = SedLogicalCogSectionType;
+    appendU8(section.payload, kPayloadVersion);
+    appendU64(section.payload, level.nextLogicalId);
+    appendU32(section.payload, static_cast<std::uint32_t>(sectorIds.size()));
+    for ( const auto& [sectorIndex, lid] : sectorIds )
+    {
+        appendI32(section.payload, sectorIndex);
+        appendU64(section.payload, lid);
+    }
+    appendU32(section.payload, static_cast<std::uint32_t>(surfaceIds.size()));
+    for ( const auto& [sectorIndex, surfaceIndex, lid] : surfaceIds )
+    {
+        appendI32(section.payload, sectorIndex);
+        appendI32(section.payload, surfaceIndex);
+        appendU64(section.payload, lid);
+    }
+    appendU32(section.payload, static_cast<std::uint32_t>(level.cogLogicalBindings.size()));
+    for ( const CogLogicalBinding& binding : level.cogLogicalBindings )
+    {
+        appendI32(section.payload, binding.cogId);
+        appendU32(section.payload, static_cast<std::uint32_t>(binding.parameterIndex));
+        appendI32(section.payload, static_cast<std::int32_t>(binding.targetType));
+        appendU64(section.payload, binding.logicalId);
+        appendU8(section.payload, static_cast<std::uint8_t>(binding.policy));
+    }
+    return section;
+}
+
+bool applySedLogicalCogSection(
+    Level& level, const std::span<const SedOptionalSection> sections)
+{
+    const SedOptionalSection* section = findSection(
+        sections, SedLogicalCogSectionType, "logical COG bindings");
+    if ( section == nullptr )
+    {
+        return false;
+    }
+    Reader reader{ section->payload };
+    if ( reader.u8("version") != kPayloadVersion )
+    {
+        throw std::invalid_argument("Unsupported logical-COG SED extension version.");
+    }
+    const std::uint64_t nextLogicalId = reader.u64("nextLogicalId");
+    const std::uint32_t sectorCount = reader.u32("sectorLogicalCount");
+    std::vector<std::pair<std::int32_t, std::uint64_t>> sectorIds{};
+    sectorIds.reserve(sectorCount);
+    for ( std::uint32_t i = 0; i < sectorCount; ++i )
+    {
+        const std::int32_t sec = reader.i32("sectorIndex");
+        const std::uint64_t lid = reader.u64("sectorLogicalId");
+        if ( sec < 0 || static_cast<std::size_t>(sec) >= level.sectors.size() )
+        {
+            throw std::invalid_argument("Logical-COG sector index out of range.");
+        }
+        sectorIds.emplace_back(sec, lid);
+    }
+    const std::uint32_t surfaceCount = reader.u32("surfaceLogicalCount");
+    std::vector<std::tuple<std::int32_t, std::int32_t, std::uint64_t>> surfaceIds{};
+    surfaceIds.reserve(surfaceCount);
+    for ( std::uint32_t i = 0; i < surfaceCount; ++i )
+    {
+        const std::int32_t sec = reader.i32("surfaceSectorIndex");
+        const std::int32_t surf = reader.i32("surfaceIndex");
+        const std::uint64_t lid = reader.u64("surfaceLogicalId");
+        if ( sec < 0 || static_cast<std::size_t>(sec) >= level.sectors.size()
+            || surf < 0 || static_cast<std::size_t>(surf) >= level.sectors[static_cast<std::size_t>(sec)].surfaces.size() )
+        {
+            throw std::invalid_argument("Logical-COG surface index out of range.");
+        }
+        surfaceIds.emplace_back(sec, surf, lid);
+    }
+    const std::uint32_t bindingCount = reader.u32("bindingCount");
+    std::vector<CogLogicalBinding> bindings{};
+    bindings.reserve(bindingCount);
+    for ( std::uint32_t i = 0; i < bindingCount; ++i )
+    {
+        CogLogicalBinding b{};
+        b.cogId = reader.i32("cogId");
+        b.parameterIndex = reader.u32("parameterIndex");
+        b.targetType = static_cast<CogType>(reader.i32("targetType"));
+        b.logicalId = reader.u64("logicalId");
+        const std::uint8_t pol = reader.u8("policy");
+        if ( pol > static_cast<std::uint8_t>(CogSplitPolicy::PrimaryOnly) )
+        {
+            throw std::invalid_argument("Unknown CogSplitPolicy in SED extension.");
+        }
+        b.policy = static_cast<CogSplitPolicy>(pol);
+        bindings.push_back(b);
+    }
+    reader.expectEnd("logical COG bindings");
+
+    level.nextLogicalId = std::max<std::uint64_t>(1u, nextLogicalId);
+    for ( const auto& [sec, lid] : sectorIds )
+    {
+        level.sectors[static_cast<std::size_t>(sec)].logicalId = lid;
+    }
+    for ( const auto& [sec, surf, lid] : surfaceIds )
+    {
+        level.sectors[static_cast<std::size_t>(sec)].surfaces[static_cast<std::size_t>(surf)].logicalId = lid;
+    }
+    level.cogLogicalBindings = std::move(bindings);
+    return true;
+}
+
+std::optional<SedOptionalSection> makeSedLightingMetaSection(const Level& level)
+{
+    bool anySpot = false;
+    for ( const SedLight& light : level.lights )
+    {
+        if ( light.spotDirection.has_value() )
+        {
+            anySpot = true;
+            if ( !std::isfinite(light.spotDirection->x) || !std::isfinite(light.spotDirection->y)
+                || !std::isfinite(light.spotDirection->z)
+                || !std::isfinite(light.spotInnerConeDeg) || !std::isfinite(light.spotOuterConeDeg) )
+            {
+                throw std::invalid_argument("Non-finite spotlight value cannot be persisted.");
+            }
+        }
+    }
+    if ( !anySpot && level.lightingAdjustments.empty()
+        && level.emissiveMaterialOverrides.empty() && !level.extendedRgbLightingForJk )
+    {
+        return std::nullopt;
+    }
+    SedOptionalSection section{};
+    section.type = SedLightingMetaSectionType;
+    appendU8(section.payload, kPayloadVersion);
+    appendU8(section.payload, level.extendedRgbLightingForJk ? 1u : 0u);
+    appendU32(section.payload, static_cast<std::uint32_t>(level.lights.size()));
+    for ( const SedLight& light : level.lights )
+    {
+        appendU8(section.payload, light.spotDirection.has_value() ? 1u : 0u);
+        if ( light.spotDirection.has_value() )
+        {
+            appendF64(section.payload, light.spotDirection->x);
+            appendF64(section.payload, light.spotDirection->y);
+            appendF64(section.payload, light.spotDirection->z);
+            appendF64(section.payload, light.spotInnerConeDeg);
+            appendF64(section.payload, light.spotOuterConeDeg);
+        }
+    }
+    appendU32(section.payload, static_cast<std::uint32_t>(level.lightingAdjustments.size()));
+    for ( const LightingAdjustmentEntry& adj : level.lightingAdjustments )
+    {
+        appendI32(section.payload, adj.sector);
+        appendI32(section.payload, adj.surface);
+        appendI32(section.payload, adj.corner);
+        appendF32(section.payload, adj.delta.r);
+        appendF32(section.payload, adj.delta.g);
+        appendF32(section.payload, adj.delta.b);
+        appendF32(section.payload, adj.delta.a);
+        appendU8(section.payload, adj.overrideMode ? 1u : 0u);
+    }
+    appendU32(section.payload, static_cast<std::uint32_t>(level.emissiveMaterialOverrides.size()));
+    for ( const EmissiveMaterialOverride& ov : level.emissiveMaterialOverrides )
+    {
+        appendString(section.payload, ov.material);
+        appendU8(section.payload, ov.enabled ? 1u : 0u);
+        appendF32(section.payload, ov.emission.r);
+        appendF32(section.payload, ov.emission.g);
+        appendF32(section.payload, ov.emission.b);
+        appendF32(section.payload, ov.emission.a);
+        appendF64(section.payload, ov.intensity);
+        appendF64(section.payload, ov.range);
+    }
+    return section;
+}
+
+bool applySedLightingMetaSection(
+    Level& level, const std::span<const SedOptionalSection> sections)
+{
+    const SedOptionalSection* section = findSection(
+        sections, SedLightingMetaSectionType, "lighting metadata");
+    if ( section == nullptr )
+    {
+        return false;
+    }
+    Reader reader{ section->payload };
+    if ( reader.u8("version") != kPayloadVersion )
+    {
+        throw std::invalid_argument("Unsupported lighting-metadata SED extension version.");
+    }
+    const bool extendedRgb = reader.u8("extendedRgbLightingForJk") != 0u;
+    const std::uint32_t lightCount = reader.u32("lightCount");
+    if ( lightCount != level.lights.size() )
+    {
+        throw std::invalid_argument("Lighting-metadata light count mismatch.");
+    }
+    std::vector<SedLight> lightsCopy = level.lights;
+    for ( std::uint32_t i = 0; i < lightCount; ++i )
+    {
+        if ( reader.u8("hasSpot") != 0u )
+        {
+            const double dx = reader.f64("spotX");
+            const double dy = reader.f64("spotY");
+            const double dz = reader.f64("spotZ");
+            const double inner = reader.f64("spotInner");
+            const double outer = reader.f64("spotOuter");
+            lightsCopy[i].spotDirection = TVector{ dx, dy, dz };
+            lightsCopy[i].spotInnerConeDeg = inner;
+            lightsCopy[i].spotOuterConeDeg = outer;
+        }
+    }
+    const std::uint32_t adjCount = reader.u32("adjustmentCount");
+    std::vector<LightingAdjustmentEntry> adjustments{};
+    adjustments.reserve(adjCount);
+    for ( std::uint32_t i = 0; i < adjCount; ++i )
+    {
+        LightingAdjustmentEntry e{};
+        e.sector = reader.i32("adjSector");
+        e.surface = reader.i32("adjSurface");
+        e.corner = reader.i32("adjCorner");
+        e.delta.r = reader.f32("adjR");
+        e.delta.g = reader.f32("adjG");
+        e.delta.b = reader.f32("adjB");
+        e.delta.a = reader.f32("adjA");
+        e.overrideMode = reader.u8("adjOverride") != 0u;
+        adjustments.push_back(e);
+    }
+    const std::uint32_t ovCount = reader.u32("emissiveOverrideCount");
+    std::vector<EmissiveMaterialOverride> overrides{};
+    overrides.reserve(ovCount);
+    for ( std::uint32_t i = 0; i < ovCount; ++i )
+    {
+        EmissiveMaterialOverride ov{};
+        ov.material = reader.string("ovMaterial");
+        ov.enabled = reader.u8("ovEnabled") != 0u;
+        ov.emission.r = reader.f32("ovR");
+        ov.emission.g = reader.f32("ovG");
+        ov.emission.b = reader.f32("ovB");
+        ov.emission.a = reader.f32("ovA");
+        ov.intensity = reader.f64("ovIntensity");
+        ov.range = reader.f64("ovRange");
+        overrides.push_back(std::move(ov));
+    }
+    reader.expectEnd("lighting metadata");
+
+    level.extendedRgbLightingForJk = extendedRgb;
+    level.lights = std::move(lightsCopy);
+    level.lightingAdjustments = std::move(adjustments);
+    level.emissiveMaterialOverrides = std::move(overrides);
+    return true;
+}
+
+std::optional<SedOptionalSection> makeSedWorkspaceMetaSection(const Level& level)
+{
+    std::vector<std::pair<std::int32_t, std::uint32_t>> sectorFlags{};
+    for ( std::size_t i = 0; i < level.sectors.size(); ++i )
+    {
+        if ( level.sectors[i].editorFlags != 0u )
+        {
+            sectorFlags.emplace_back(static_cast<std::int32_t>(i), level.sectors[i].editorFlags);
+        }
+    }
+    std::vector<std::pair<std::int32_t, std::uint32_t>> thingFlags{};
+    for ( std::size_t i = 0; i < level.things.size(); ++i )
+    {
+        if ( level.things[i].editorFlags != 0u )
+        {
+            thingFlags.emplace_back(static_cast<std::int32_t>(i), level.things[i].editorFlags);
+        }
+    }
+    if ( sectorFlags.empty() && thingFlags.empty() && level.selectionSets.empty()
+        && level.linkedPrefabDefinitions.empty() && level.linkedPrefabInstances.empty() )
+    {
+        return std::nullopt;
+    }
+    SedOptionalSection section{};
+    section.type = SedWorkspaceMetaSectionType;
+    appendU8(section.payload, kPayloadVersion);
+    appendU32(section.payload, static_cast<std::uint32_t>(sectorFlags.size()));
+    for ( const auto& [idx, fl] : sectorFlags )
+    {
+        appendI32(section.payload, idx);
+        appendU32(section.payload, fl);
+    }
+    appendU32(section.payload, static_cast<std::uint32_t>(thingFlags.size()));
+    for ( const auto& [idx, fl] : thingFlags )
+    {
+        appendI32(section.payload, idx);
+        appendU32(section.payload, fl);
+    }
+    appendU32(section.payload, static_cast<std::uint32_t>(level.selectionSets.size()));
+    for ( const SelectionSet& set : level.selectionSets )
+    {
+        appendString(section.payload, set.name);
+        appendU32(section.payload, static_cast<std::uint32_t>(set.sectors.size()));
+        for ( const std::int32_t s : set.sectors ) appendI32(section.payload, s);
+        appendU32(section.payload, static_cast<std::uint32_t>(set.surfaces.size()));
+        for ( const SurfaceRef r : set.surfaces )
+        {
+            appendI32(section.payload, r.sector);
+            appendI32(section.payload, r.surface);
+        }
+        appendU32(section.payload, static_cast<std::uint32_t>(set.things.size()));
+        for ( const std::int32_t t : set.things ) appendI32(section.payload, t);
+        appendU32(section.payload, static_cast<std::uint32_t>(set.lights.size()));
+        for ( const std::int32_t l : set.lights ) appendI32(section.payload, l);
+    }
+    appendU32(section.payload, static_cast<std::uint32_t>(level.linkedPrefabDefinitions.size()));
+    for ( const LinkedPrefabDefinition& def : level.linkedPrefabDefinitions )
+    {
+        appendString(section.payload, def.id);
+        appendString(section.payload, def.name);
+        appendString(section.payload, def.serializedPrefabText);
+        appendString(section.payload, def.contentSha256Hex);
+    }
+    appendU32(section.payload, static_cast<std::uint32_t>(level.linkedPrefabInstances.size()));
+    for ( const LinkedPrefabInstance& inst : level.linkedPrefabInstances )
+    {
+        appendString(section.payload, inst.instanceId);
+        appendString(section.payload, inst.definitionId);
+        appendF64(section.payload, inst.origin.x);
+        appendF64(section.payload, inst.origin.y);
+        appendF64(section.payload, inst.origin.z);
+        appendF64(section.payload, inst.rotation.x);
+        appendF64(section.payload, inst.rotation.y);
+        appendF64(section.payload, inst.rotation.z);
+        appendU32(section.payload, static_cast<std::uint32_t>(inst.sectorIds.size()));
+        for ( const std::int32_t sid : inst.sectorIds ) appendI32(section.payload, sid);
+        appendU32(section.payload, static_cast<std::uint32_t>(inst.materialOverrides.size()));
+        for ( const auto& [fromMat, toMat] : inst.materialOverrides )
+        {
+            appendString(section.payload, fromMat);
+            appendString(section.payload, toMat);
+        }
+    }
+    return section;
+}
+
+bool applySedWorkspaceMetaSection(
+    Level& level, const std::span<const SedOptionalSection> sections)
+{
+    const SedOptionalSection* section = findSection(
+        sections, SedWorkspaceMetaSectionType, "workspace metadata");
+    if ( section == nullptr )
+    {
+        return false;
+    }
+    Reader reader{ section->payload };
+    if ( reader.u8("version") != kPayloadVersion )
+    {
+        throw std::invalid_argument("Unsupported workspace-metadata SED extension version.");
+    }
+    const std::uint32_t secFlagCount = reader.u32("sectorFlagCount");
+    std::vector<std::pair<std::int32_t, std::uint32_t>> secFlags{};
+    secFlags.reserve(secFlagCount);
+    for ( std::uint32_t i = 0; i < secFlagCount; ++i )
+    {
+        const std::int32_t idx = reader.i32("sectorIdx");
+        const std::uint32_t fl = reader.u32("sectorFlags");
+        if ( idx < 0 || static_cast<std::size_t>(idx) >= level.sectors.size() )
+        {
+            throw std::invalid_argument("Workspace-metadata sector index out of range.");
+        }
+        secFlags.emplace_back(idx, fl);
+    }
+    const std::uint32_t thingFlagCount = reader.u32("thingFlagCount");
+    std::vector<std::pair<std::int32_t, std::uint32_t>> tFlags{};
+    tFlags.reserve(thingFlagCount);
+    for ( std::uint32_t i = 0; i < thingFlagCount; ++i )
+    {
+        const std::int32_t idx = reader.i32("thingIdx");
+        const std::uint32_t fl = reader.u32("thingFlags");
+        if ( idx < 0 || static_cast<std::size_t>(idx) >= level.things.size() )
+        {
+            throw std::invalid_argument("Workspace-metadata thing index out of range.");
+        }
+        tFlags.emplace_back(idx, fl);
+    }
+    const std::uint32_t setCount = reader.u32("selectionSetCount");
+    std::vector<SelectionSet> sets{};
+    sets.reserve(setCount);
+    for ( std::uint32_t i = 0; i < setCount; ++i )
+    {
+        SelectionSet set{};
+        set.name = reader.string("setName");
+        const std::uint32_t sc = reader.u32("setSectors");
+        set.sectors.reserve(sc);
+        for ( std::uint32_t j = 0; j < sc; ++j ) set.sectors.push_back(reader.i32("s"));
+        const std::uint32_t fc = reader.u32("setSurfaces");
+        set.surfaces.reserve(fc);
+        for ( std::uint32_t j = 0; j < fc; ++j )
+        {
+            const std::int32_t s = reader.i32("rs");
+            const std::int32_t f = reader.i32("rf");
+            set.surfaces.push_back(SurfaceRef{ s, f });
+        }
+        const std::uint32_t tc = reader.u32("setThings");
+        set.things.reserve(tc);
+        for ( std::uint32_t j = 0; j < tc; ++j ) set.things.push_back(reader.i32("t"));
+        const std::uint32_t lc = reader.u32("setLights");
+        set.lights.reserve(lc);
+        for ( std::uint32_t j = 0; j < lc; ++j ) set.lights.push_back(reader.i32("l"));
+        sets.push_back(std::move(set));
+    }
+    const std::uint32_t defCount = reader.u32("prefabDefCount");
+    std::vector<LinkedPrefabDefinition> defs{};
+    defs.reserve(defCount);
+    for ( std::uint32_t i = 0; i < defCount; ++i )
+    {
+        LinkedPrefabDefinition def{};
+        def.id = reader.string("defId");
+        def.name = reader.string("defName");
+        def.serializedPrefabText = reader.string("defText");
+        def.contentSha256Hex = reader.string("defSha");
+        defs.push_back(std::move(def));
+    }
+    const std::uint32_t instCount = reader.u32("prefabInstCount");
+    std::vector<LinkedPrefabInstance> insts{};
+    insts.reserve(instCount);
+    for ( std::uint32_t i = 0; i < instCount; ++i )
+    {
+        LinkedPrefabInstance inst{};
+        inst.instanceId = reader.string("instId");
+        inst.definitionId = reader.string("instDefId");
+        inst.origin.x = reader.f64("ox");
+        inst.origin.y = reader.f64("oy");
+        inst.origin.z = reader.f64("oz");
+        inst.rotation.x = reader.f64("rx");
+        inst.rotation.y = reader.f64("ry");
+        inst.rotation.z = reader.f64("rz");
+        const std::uint32_t sidCount = reader.u32("sidCount");
+        inst.sectorIds.reserve(sidCount);
+        for ( std::uint32_t j = 0; j < sidCount; ++j ) inst.sectorIds.push_back(reader.i32("sid"));
+        const std::uint32_t ovCount = reader.u32("matOvCount");
+        inst.materialOverrides.reserve(ovCount);
+        for ( std::uint32_t j = 0; j < ovCount; ++j )
+        {
+            std::string from = reader.string("matFrom");
+            std::string to = reader.string("matTo");
+            inst.materialOverrides.emplace_back(std::move(from), std::move(to));
+        }
+        insts.push_back(std::move(inst));
+    }
+    reader.expectEnd("workspace metadata");
+
+    for ( const auto& [idx, fl] : secFlags )
+    {
+        level.sectors[static_cast<std::size_t>(idx)].editorFlags = fl;
+    }
+    for ( const auto& [idx, fl] : tFlags )
+    {
+        level.things[static_cast<std::size_t>(idx)].editorFlags = fl;
+    }
+    level.selectionSets = std::move(sets);
+    level.linkedPrefabDefinitions = std::move(defs);
+    level.linkedPrefabInstances = std::move(insts);
+    return true;
+}
+
+void appendSedExtendedSections(
+    const Level& level, std::vector<SedOptionalSection>& out)
+{
+    if ( const auto s = makeSedLogicalCogSection(level) )
+    {
+        out.push_back(*s);
+    }
+    if ( const auto s = makeSedLightingMetaSection(level) )
+    {
+        out.push_back(*s);
+    }
+    if ( const auto s = makeSedWorkspaceMetaSection(level) )
+    {
+        out.push_back(*s);
+    }
+}
+
+void applySedExtendedSections(
+    Level& level, const std::span<const SedOptionalSection> sections)
+{
+    (void)applySedLogicalCogSection(level, sections);
+    (void)applySedLightingMetaSection(level, sections);
+    (void)applySedWorkspaceMetaSection(level, sections);
 }
 
 } // namespace sed::assets

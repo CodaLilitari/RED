@@ -465,6 +465,38 @@ void MainWindow::setupViewMenu(QMenu* viewMenu)
         {
             glView_->setUvDiagnosticEnabled(enabled);
         });
+    auto* cogLinkedOverlay = renderModesMenu->addAction(tr("Show All COG-Linked Geometry"));
+    cogLinkedOverlay->setCheckable(true);
+    describeAction(cogLinkedOverlay, "viewport.render.cog_linked_overlay",
+        "Continuously highlight all surfaces, sectors, and Things referenced by placed COGs.");
+    connect(cogLinkedOverlay, &QAction::toggled, this, [this](const bool enabled)
+        {
+            glView_->setShowAllCogLinkedOverlay(enabled);
+        });
+    auto* scriptOnlyPick = renderModesMenu->addAction(tr("Script-Only Pick Mode"));
+    scriptOnlyPick->setCheckable(true);
+    describeAction(scriptOnlyPick, "viewport.selection.script_only_pick",
+        "Restrict interactive viewport picking to COG-bound entities.");
+    connect(scriptOnlyPick, &QAction::toggled, this, [this](const bool enabled)
+        {
+            glView_->setScriptOnlyPickMode(enabled);
+        });
+    auto* persistGrid = renderModesMenu->addAction(tr("Persist Angled Grid Across Views"));
+    persistGrid->setCheckable(true);
+    describeAction(persistGrid, "viewport.grid.persist_angled",
+        "Keep a custom angled construction grid intact when switching camera views.");
+    connect(persistGrid, &QAction::toggled, this, [this](const bool enabled)
+        {
+            glView_->setPersistAngledGrid(enabled);
+        });
+    auto* quadViewport = renderModesMenu->addAction(tr("Quad Multi-Viewport Layout"));
+    quadViewport->setCheckable(true);
+    describeAction(quadViewport, "viewport.layout.quad",
+        "Split the viewport into Perspective, Top, Front, and Side panes.");
+    connect(quadViewport, &QAction::toggled, this, [this](const bool enabled)
+        {
+            glView_->setViewportQuadLayout(enabled);
+        });
     renderModesMenu->addAction(viewportWireframeOverlayAction_);
     renderModesMenu->addAction(viewportGamePreviewAction_);
     connect(shadingGroup_, &QActionGroup::triggered, renderModesMenu,

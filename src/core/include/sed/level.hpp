@@ -85,6 +85,93 @@ inline constexpr std::int32_t TF_NOHARD    = 0x4000;
 inline constexpr std::int32_t TF_NOMULTI   = 0x8000;
 inline constexpr std::int32_t TF_DISABLED  = 0x80000;
 
+// Editor-only entity protection/visibility flags (persisted in optional .sed metadata, stripped on JKL export).
+inline constexpr std::uint32_t EF_Pinned      = 1u << 0u;
+inline constexpr std::uint32_t EF_Ghost       = 1u << 1u;
+inline constexpr std::uint32_t EF_DoNotExport = 1u << 2u;
+
+/** How a split logical COG binding should lower to retail JKL/COG output. */
+enum class CogSplitPolicy : std::uint8_t
+{
+    Auto = 0,
+    Protect = 1,
+    FanOut = 2,
+    RouterProxy = 3,
+    PrimaryOnly = 4,
+};
+
+/** Persistent logical binding connecting one placed COG parameter to a logical surface/sector family. */
+struct CogLogicalBinding
+{
+    std::int32_t cogId{};
+    std::size_t parameterIndex{};
+    CogType targetType{ CogType::unk };
+    std::uint64_t logicalId{};
+    CogSplitPolicy policy{ CogSplitPolicy::Auto };
+
+    constexpr bool operator==(const CogLogicalBinding&) const noexcept = default;
+};
+
+/** Non-destructive per-corner lighting adjustment preserved across lighting rebakes. */
+struct LightingAdjustmentEntry
+{
+    std::int32_t sector{ -1 };
+    std::int32_t surface{ -1 };
+    std::int32_t corner{ -1 };
+    ColorF delta{ ColorBlack };
+    bool overrideMode{ false };
+
+    constexpr bool operator==(const LightingAdjustmentEntry&) const noexcept = default;
+};
+
+/** Explicit per-material emission override for baked/ray lighting. */
+struct EmissiveMaterialOverride
+{
+    std::string material{};
+    bool enabled{ true };
+    ColorF emission{ ColorWhite };
+    double intensity{ 1.0 };
+    double range{ 10.0 };
+
+    bool operator==(const EmissiveMaterialOverride&) const noexcept = default;
+};
+
+/** Reusable master definition for linked/instanced sector prefabs. */
+struct LinkedPrefabDefinition
+{
+    std::string id{};
+    std::string name{};
+    std::string serializedPrefabText{};
+    std::string contentSha256Hex{};
+
+    bool operator==(const LinkedPrefabDefinition&) const noexcept = default;
+};
+
+/** One placed instance referencing a LinkedPrefabDefinition. */
+struct LinkedPrefabInstance
+{
+    std::string instanceId{};
+    std::string definitionId{};
+    TVector origin{};
+    TVector rotation{};
+    std::vector<std::int32_t> sectorIds{};
+    std::vector<std::pair<std::string, std::string>> materialOverrides{};
+
+    bool operator==(const LinkedPrefabInstance&) const noexcept = default;
+};
+
+/** Parsed record from a Holocron `HOLOCRON_LIGHTS` JKL section. */
+struct HolocronLightRecord
+{
+    TVector position{};
+    ColorF color{ ColorWhite };
+    double intensity{ 1.0 };
+    double range{ 2.0 };
+    std::uint32_t flags{};
+
+    constexpr bool operator==(const HolocronLightRecord&) const noexcept = default;
+};
+
 enum class ProjectType : std::int32_t
 {
     JKDF2 = 0,
@@ -118,6 +205,11 @@ struct SedLight
     // never changes baking; the primary `range` drives both
     // channels. Preserved by native LRGB and the same JKL extension.
     std::optional<double> legacyRgbRange{};
+    // Optional directional spotlight parameters (persisted in optional .sed lighting metadata).
+    // When absent, the light behaves as an ordinary omnidirectional point light (or sun).
+    std::optional<TVector> spotDirection{};
+    double spotInnerConeDeg{ 25.0 };
+    double spotOuterConeDeg{ 45.0 };
 
     /** RGB intensity with the inherit fallback applied. */
     double effectiveRgbIntensity() const noexcept
@@ -266,6 +358,18 @@ struct SurfaceRef
     constexpr bool operator==(const SurfaceRef&) const noexcept = default;
 };
 
+/** Named overlapping selection set persisted in optional .sed metadata. */
+struct SelectionSet
+{
+    std::string name{};
+    std::vector<std::int32_t> sectors{};
+    std::vector<SurfaceRef> surfaces{};
+    std::vector<std::int32_t> things{};
+    std::vector<std::int32_t> lights{};
+
+    bool operator==(const SelectionSet&) const noexcept = default;
+};
+
 struct Surface
 {
     std::int32_t num{};
@@ -289,6 +393,9 @@ struct Surface
 
     TVector normal{};
 
+    // Persistent logical identity inherited across splits/shadow cuts/CSG (0 = unassigned).
+    std::uint64_t logicalId{};
+
     // Indices into owning sector vertex list.
     std::vector<std::int32_t> vertices;
     std::vector<TexVertex> texVertices;
@@ -299,6 +406,8 @@ struct Sector
     std::int32_t id{};
     std::int32_t num{};
     std::int32_t flags{};
+    std::uint64_t logicalId{};
+    std::uint32_t editorFlags{};
     ColorF ambient{ ColorWhite };
     ColorF extraLight{ ColorBlack };
     PointLight pointLight{};
@@ -422,6 +531,7 @@ struct Thing
     double rol{};
     std::vector<TplValue> values;
     std::int32_t layer{};
+    std::uint32_t editorFlags{};
     ThingBox bbox{};
 };
 
@@ -540,10 +650,24 @@ struct Level
     std::string lvisstring{};
 
     std::int32_t curId{ 1 };
+    std::uint64_t nextLogicalId{ 1 };
+
+    // Optional RED authoring extensions (persisted via optional .sed sections; omitted when empty).
+    std::vector<CogLogicalBinding> cogLogicalBindings{};
+    std::vector<LightingAdjustmentEntry> lightingAdjustments{};
+    std::vector<EmissiveMaterialOverride> emissiveMaterialOverrides{};
+    std::vector<SelectionSet> selectionSets{};
+    std::vector<LinkedPrefabDefinition> linkedPrefabDefinitions{};
+    std::vector<LinkedPrefabInstance> linkedPrefabInstances{};
+    bool extendedRgbLightingForJk{ false };
+    std::vector<HolocronLightRecord> holocronLights{};
+    std::string holocronAmbientRaw{};
+    std::vector<std::string> holocronCogsRaw{};
 
     void clear();
     bool canAllocateIds(std::size_t count) const noexcept;
     std::int32_t newId();
+    std::uint64_t allocateLogicalId() noexcept { return nextLogicalId++; }
 
     std::string getMasterCMP() const;
     std::string getLayerName(std::int32_t n) const;

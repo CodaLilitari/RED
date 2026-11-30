@@ -2,10 +2,19 @@
 
 #include "agent_workspace.hpp"
 #include "agent_topology_identity.hpp"
+#include "utf8_path.hpp"
 
+#include "sed/assets/3do.hpp"
 #include "sed/geometry.hpp"
 #include "sed/level.hpp"
+#include "sed/level/cog_logical_bindings.hpp"
+#include "sed/level/csg_sectors.hpp"
+#include "sed/level/geometry_accelerators.hpp"
+#include "sed/level/lighting_layers.hpp"
+#include "sed/level/linked_prefabs.hpp"
 #include "sed/level/shadow_cuts.hpp"
+#include "sed/level/terrain_water_tools.hpp"
+#include "sed/level/workspace_sets.hpp"
 #include "sed/level/arch_authoring.hpp"
 #include "sed/level/edit.hpp"
 #include "sed/level/geometry.hpp"
@@ -1007,9 +1016,24 @@ std::vector<std::array<double, 3>> receiverContour(const sed::Level& level, cons
 Json shadowCuts(sed::Level& level, const Json& operation, ReceiverPatchState& receivers,
     const std::size_t reportIndex)
 {
-    fields(operation, { "op", "mode", "lights", "surfaces", "maxEdge", "minPiece", "maxNewSurfaces", "maxDepth" });
-    requireNoCogs(level, "shadowCuts");
+    fields(operation, { "op", "mode", "lights", "surfaces", "maxEdge", "minPiece", "maxNewSurfaces", "maxDepth",
+        "skipCogBoundSurfaces", "allowCogBindings" });
     sed::level::ShadowCutOptions options;
+    bool allowCogBindings = false;
+    if ( const auto* skip = operation.find("skipCogBoundSurfaces") )
+    {
+        if ( skip->type != Json::Type::Bool ) invalid("shadowCuts skipCogBoundSurfaces must be a boolean");
+        options.skipCogBoundSurfaces = skip->boolean;
+    }
+    if ( const auto* allow = operation.find("allowCogBindings") )
+    {
+        if ( allow->type != Json::Type::Bool ) invalid("shadowCuts allowCogBindings must be a boolean");
+        allowCogBindings = allow->boolean;
+    }
+    if ( !options.skipCogBoundSurfaces && !allowCogBindings )
+    {
+        requireNoCogs(level, "shadowCuts");
+    }
     if ( const auto* mode = operation.find("mode") )
     {
         if ( mode->type != Json::Type::String
@@ -1258,6 +1282,598 @@ Json mirrorRecords(sed::Level& level, const Json& operation, const std::string& 
     return report;
 }
 
+Json ensureLogicalCogBindings(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op" });
+    const std::size_t assigned = sed::level::levelEnsureCogLogicalBindings(level);
+    Json report = Json::makeObject();
+    report.set("assigned", Json::makeNumber(static_cast<double>(assigned)));
+    report.set("bindings", Json::makeNumber(static_cast<double>(level.cogLogicalBindings.size())));
+    return report;
+}
+
+Json setCogSplitPolicy(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "cog", "parameter", "policy" });
+    const auto cog = indexValue(field(operation, "cog", Json::Type::Number), "cog", level.cogs.size());
+    const auto param = static_cast<std::size_t>(indexValue(field(operation, "parameter", Json::Type::Number),
+        "parameter", level.cogs[static_cast<std::size_t>(cog)].values.size()));
+    const std::string& policyText = field(operation, "policy", Json::Type::String).str;
+    sed::CogSplitPolicy policy = sed::CogSplitPolicy::Auto;
+    if ( policyText == "auto" ) policy = sed::CogSplitPolicy::Auto;
+    else if ( policyText == "protect" ) policy = sed::CogSplitPolicy::Protect;
+    else if ( policyText == "fanOut" ) policy = sed::CogSplitPolicy::FanOut;
+    else if ( policyText == "routerProxy" ) policy = sed::CogSplitPolicy::RouterProxy;
+    else if ( policyText == "primaryOnly" ) policy = sed::CogSplitPolicy::PrimaryOnly;
+    else invalid("policy must be auto, protect, fanOut, routerProxy or primaryOnly");
+    if ( !sed::level::levelSetCogSplitPolicy(level, cog, param, policy) )
+    {
+        refuse("cogSplitPolicyTargetInvalid",
+            "COG parameter does not reference a valid surface or sector");
+    }
+    Json report = Json::makeObject();
+    report.set("cog", Json::makeNumber(static_cast<double>(cog)));
+    report.set("parameter", Json::makeNumber(static_cast<double>(param)));
+    report.set("policy", Json::makeString(policyText));
+    return report;
+}
+
+Json setSpotlight(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "light", "direction", "innerConeDeg", "outerConeDeg", "clear" });
+    const auto lightIdx = indexValue(field(operation, "light", Json::Type::Number), "light", level.lights.size());
+    auto& light = level.lights[static_cast<std::size_t>(lightIdx)];
+    const bool clear = optionalBool(operation, "clear", false);
+    if ( clear )
+    {
+        light.spotDirection.reset();
+    }
+    else
+    {
+        const auto dir = vec3(operation, "direction", true).Normalized();
+        const double inner = operation.find("innerConeDeg")
+            ? bounded(*operation.find("innerConeDeg"), 0.0, 179.0, "innerConeDeg")
+            : light.spotInnerConeDeg;
+        const double outer = operation.find("outerConeDeg")
+            ? bounded(*operation.find("outerConeDeg"), 0.1, 180.0, "outerConeDeg")
+            : std::max(light.spotOuterConeDeg, inner + 1.0);
+        if ( outer < inner )
+        {
+            invalid("outerConeDeg must be >= innerConeDeg");
+        }
+        light.spotDirection = dir;
+        light.spotInnerConeDeg = inner;
+        light.spotOuterConeDeg = outer;
+    }
+    Json report = Json::makeObject();
+    report.set("light", Json::makeNumber(static_cast<double>(lightIdx)));
+    report.set("spotlight", Json::makeBool(light.spotDirection.has_value()));
+    return report;
+}
+
+Json setLightingAdjustment(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "sector", "surface", "corner", "rgb", "override" });
+    const auto ref = surfaceRef(level, operation, "sector", "surface");
+    const auto& surface = level.sectors[static_cast<std::size_t>(ref.sector)].surfaces[static_cast<std::size_t>(ref.surface)];
+    const auto corner = indexValue(field(operation, "corner", Json::Type::Number), "corner", surface.vertices.size());
+    const Json& rgbValue = operation.object.at("rgb");
+    sed::ColorF rgb{};
+    if ( rgbValue.type == Json::Type::Number )
+    {
+        const float v = static_cast<float>(bounded(rgbValue, -10.0, 10.0, "rgb"));
+        rgb = sed::ColorF{ v, v, v, v };
+    }
+    else if ( rgbValue.type == Json::Type::Array && rgbValue.array.size() == 3 )
+    {
+        rgb.r = static_cast<float>(bounded(rgbValue.array[0], -10.0, 10.0, "rgb"));
+        rgb.g = static_cast<float>(bounded(rgbValue.array[1], -10.0, 10.0, "rgb"));
+        rgb.b = static_cast<float>(bounded(rgbValue.array[2], -10.0, 10.0, "rgb"));
+        rgb.a = (rgb.r + rgb.g + rgb.b) / 3.0f;
+    }
+    else
+    {
+        invalid("'rgb' must be a number or [r, g, b]");
+    }
+    const bool overrideMode = optionalBool(operation, "override", false);
+    if ( !sed::level::levelSetLightingAdjustment(level, ref, corner, rgb, overrideMode) )
+    {
+        refuse("lightingAdjustmentInvalid", "Could not record lighting adjustment for the target corner");
+    }
+    Json report = Json::makeObject();
+    report.set("sector", Json::makeNumber(static_cast<double>(ref.sector)));
+    report.set("surface", Json::makeNumber(static_cast<double>(ref.surface)));
+    report.set("corner", Json::makeNumber(static_cast<double>(corner)));
+    report.set("adjustments", Json::makeNumber(static_cast<double>(level.lightingAdjustments.size())));
+    return report;
+}
+
+Json clearLightingAdjustments(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "sectors" });
+    std::vector<std::int32_t> sectors;
+    if ( operation.find("sectors") )
+    {
+        sectors = indexList(operation, "sectors", level.sectors.size());
+    }
+    const std::size_t removed = sed::level::levelClearLightingAdjustments(level, sectors);
+    Json report = Json::makeObject();
+    report.set("removed", Json::makeNumber(static_cast<double>(removed)));
+    return report;
+}
+
+Json relightPartial(sed::Level& level, const Json& operation, const bool byLayers)
+{
+    fields(operation, { "op", byLayers ? "layers" : "surfaces", "angleShading", "waterAbsorption" });
+    sed::level::LightingBakeOptions options{};
+    options.angleShading = optionalBool(operation, "angleShading", options.angleShading);
+    options.waterAbsorption = optionalBool(operation, "waterAbsorption", options.waterAbsorption);
+    std::size_t relit = 0;
+    if ( byLayers )
+    {
+        const auto& rawLayers = field(operation, "layers", Json::Type::Array).array;
+        if ( rawLayers.empty() || rawLayers.size() > kSelectionLimit )
+            invalid("'layers' must list 1..4096 layer indices");
+        std::vector<std::int32_t> layers;
+        for ( const auto& v : rawLayers )
+        {
+            const double num = bounded(v, 0.0, 1000000.0, "layers");
+            if ( std::floor(num) != num ) invalid("'layers' entries must be integers");
+            layers.push_back(static_cast<std::int32_t>(num));
+        }
+        relit = sed::level::levelBakeLightingLayers(level, layers, {}, options);
+    }
+    else
+    {
+        const auto surfaces = surfaceList(level, operation);
+        relit = sed::level::levelBakeLightingSelectedSurfaces(level, surfaces, {}, options);
+    }
+    Json report = Json::makeObject();
+    report.set("relit", Json::makeNumber(static_cast<double>(relit)));
+    return report;
+}
+
+Json setEmissiveOverride(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "material", "enabled", "rgb", "intensity", "range", "remove" });
+    const std::string material = resourceName(field(operation, "material", Json::Type::String), "material");
+    const bool remove = optionalBool(operation, "remove", false);
+    Json report = Json::makeObject();
+    report.set("material", Json::makeString(material));
+    if ( remove )
+    {
+        const bool removed = sed::level::levelRemoveEmissiveMaterialOverride(level, material);
+        report.set("removed", Json::makeBool(removed));
+        return report;
+    }
+    sed::EmissiveMaterialOverride entry{};
+    entry.material = material;
+    entry.enabled = optionalBool(operation, "enabled", true);
+    if ( const auto* rgb = operation.find("rgb") )
+    {
+        entry.emission = lightValue(*rgb, "rgb", 1.0);
+    }
+    if ( const auto* intensity = operation.find("intensity") )
+        entry.intensity = bounded(*intensity, 0.0, 100.0, "intensity");
+    if ( const auto* range = operation.find("range") )
+        entry.range = bounded(*range, 0.001, 1000.0, "range");
+    if ( !sed::level::levelSetEmissiveMaterialOverride(level, entry) )
+    {
+        refuse("emissiveOverrideInvalid", "Could not store emissive material override");
+    }
+    report.set("enabled", Json::makeBool(entry.enabled));
+    report.set("overrides", Json::makeNumber(static_cast<double>(level.emissiveMaterialOverrides.size())));
+    return report;
+}
+
+Json setExtendedRgbLightingForJk(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "enabled" });
+    const bool enabled = field(operation, "enabled", Json::Type::Bool).boolean;
+    level.extendedRgbLightingForJk = enabled;
+    Json report = Json::makeObject();
+    report.set("enabled", Json::makeBool(enabled));
+    return report;
+}
+
+Json registerLinkedPrefab(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "name", "sectors", "primarySector" });
+    const std::string& name = field(operation, "name", Json::Type::String).str;
+    if ( name.empty() || name.size() > 64 ) invalid("'name' must be 1..64 characters");
+    const auto sectors = indexList(operation, "sectors", level.sectors.size());
+    std::int32_t primary = -1;
+    if ( const auto* p = operation.find("primarySector") )
+    {
+        primary = indexValue(*p, "primarySector", level.sectors.size());
+    }
+    const auto defId = sed::level::levelRegisterLinkedPrefab(level, name, sectors, primary);
+    if ( !defId )
+    {
+        refuse("linkedPrefabRegisterFailed", "Could not register linked prefab from selected sectors");
+    }
+    Json report = Json::makeObject();
+    report.set("definitionId", Json::makeString(*defId));
+    report.set("definitions", Json::makeNumber(static_cast<double>(level.linkedPrefabDefinitions.size())));
+    return report;
+}
+
+Json placeLinkedPrefab(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "definitionId", "origin", "rotation", "materialOverrides" });
+    const std::string& defId = field(operation, "definitionId", Json::Type::String).str;
+    const auto origin = vec3(operation, "origin");
+    const auto rotation = operation.find("rotation") ? vec3(operation, "rotation") : sed::TVector{};
+    std::vector<std::pair<std::string, std::string>> overrides;
+    if ( const auto* list = operation.find("materialOverrides") )
+    {
+        if ( list->type != Json::Type::Array || list->array.size() > 256 )
+            invalid("'materialOverrides' must be an array of at most 256 pairs");
+        for ( const auto& item : list->array )
+        {
+            if ( !item.isObject() ) invalid("materialOverrides entries must be objects");
+            overrides.emplace_back(
+                resourceName(field(item, "from", Json::Type::String), "from"),
+                resourceName(field(item, "to", Json::Type::String), "to"));
+        }
+    }
+    const auto placed = sed::level::levelPlaceLinkedPrefabInstance(level, defId, origin, rotation, overrides);
+    if ( !placed.ok )
+    {
+        refuse("linkedPrefabPlaceFailed", placed.error.empty() ? "Could not place linked prefab instance" : placed.error);
+    }
+    Json report = Json::makeObject();
+    report.set("instanceId", Json::makeString(placed.instanceId));
+    report.set("sectors", numbers(placed.sectorIndices));
+    return report;
+}
+
+Json detachLinkedPrefab(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "instanceId" });
+    const std::string& instanceId = field(operation, "instanceId", Json::Type::String).str;
+    if ( !sed::level::levelDetachLinkedPrefabInstance(level, instanceId) )
+    {
+        refuse("linkedPrefabNotFound", "Linked prefab instance '" + instanceId + "' was not found");
+    }
+    Json report = Json::makeObject();
+    report.set("instanceId", Json::makeString(instanceId));
+    report.set("detached", Json::makeBool(true));
+    return report;
+}
+
+Json compileCsgBrushes(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "brushes", "autoAdjoin" });
+    const auto& rawBrushes = field(operation, "brushes", Json::Type::Array).array;
+    if ( rawBrushes.empty() || rawBrushes.size() > 256 )
+        invalid("'brushes' must contain 1..256 box brushes");
+    std::vector<sed::level::CsgBrushBox> brushes;
+    brushes.reserve(rawBrushes.size());
+    for ( const auto& item : rawBrushes )
+    {
+        if ( !item.isObject() ) invalid("Each CSG brush must be an object");
+        fields(item, { "op", "min", "max", "material", "logicalSectorId", "logicalFaceId" });
+        sed::level::CsgBrushBox brush{};
+        const std::string& opStr = field(item, "op", Json::Type::String).str;
+        if ( opStr == "add" ) brush.op = sed::level::CsgBrushOp::Add;
+        else if ( opStr == "subtract" ) brush.op = sed::level::CsgBrushOp::Subtract;
+        else invalid("CSG brush op must be 'add' or 'subtract'");
+        brush.minCorner = vec3(item, "min");
+        brush.maxCorner = vec3(item, "max");
+        if ( const auto* mat = item.find("material") )
+            brush.material = resourceName(*mat, "material");
+        if ( const auto* lsid = item.find("logicalSectorId") )
+        {
+            const double v = bounded(*lsid, 0.0, 9007199254740991.0, "logicalSectorId");
+            if ( std::floor(v) != v ) invalid("logicalSectorId must be an integer");
+            brush.logicalSectorId = static_cast<std::uint64_t>(v);
+        }
+        if ( const auto* lfid = item.find("logicalFaceId") )
+        {
+            const double v = bounded(*lfid, 0.0, 9007199254740991.0, "logicalFaceId");
+            if ( std::floor(v) != v ) invalid("logicalFaceId must be an integer");
+            brush.logicalFaceId = static_cast<std::uint64_t>(v);
+        }
+        brushes.push_back(std::move(brush));
+    }
+    const bool autoAdjoin = optionalBool(operation, "autoAdjoin", true);
+    const auto result = sed::level::levelCompileCsgBrushes(level, brushes, autoAdjoin);
+    if ( !result.ok )
+    {
+        refuse("csgCompileFailed", result.error.empty() ? "CSG brush compilation failed" : result.error);
+    }
+    Json report = Json::makeObject();
+    report.set("createdSectors", numbers(result.createdSectors));
+    report.set("adjoinsCreated", Json::makeNumber(static_cast<double>(result.adjoinsCreated)));
+    return report;
+}
+
+Json importConvexMeshSector(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "modelFile", "meshIndex", "material", "autoAdjoin" });
+    const std::string& modelPath = field(operation, "modelFile", Json::Type::String).str;
+    if ( modelPath.empty() ) invalid("'modelFile' must be a non-empty path");
+    const std::string bytes = readFileBytes(pathFromUtf8(modelPath), 16u * 1024u * 1024u);
+    sed::assets::Model3do model;
+    try
+    {
+        model = sed::assets::loadFrom3DO(
+            std::as_bytes(std::span(bytes.data(), bytes.size())),
+            { .lod = 0, .applyHierarchyTransforms = true });
+    }
+    catch ( const std::exception& e )
+    {
+        refuse("convexMeshLoadFailed", std::string("Cannot parse 3DO model: ") + e.what());
+    }
+    if ( model.meshes.empty() )
+    {
+        refuse("convexMeshEmpty", "3DO model contains no meshes");
+    }
+    std::size_t meshIndex = 0;
+    if ( const auto* idx = operation.find("meshIndex") )
+    {
+        meshIndex = static_cast<std::size_t>(indexValue(*idx, "meshIndex", model.meshes.size()));
+    }
+    std::string material = "dflt.mat";
+    if ( const auto* mat = operation.find("material") )
+    {
+        material = resourceName(*mat, "material");
+    }
+    const bool autoAdjoin = optionalBool(operation, "autoAdjoin", true);
+    const auto built = sed::level::levelBuildSectorFromConvexMesh(level, model.meshes[meshIndex], material, autoAdjoin);
+    if ( !built.ok )
+    {
+        refuse("convexMeshSectorRefused", built.error.empty() ? "Mesh cannot form a valid convex sector" : built.error);
+    }
+    Json report = Json::makeObject();
+    report.set("sector", Json::makeNumber(static_cast<double>(built.sectorIndex)));
+    report.set("adjoinsCreated", Json::makeNumber(static_cast<double>(built.adjoinsCreated)));
+    return report;
+}
+
+Json upsertSelectionSet(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "name", "sectors", "surfaces", "things", "lights" });
+    sed::SelectionSet set{};
+    set.name = field(operation, "name", Json::Type::String).str;
+    if ( set.name.empty() || set.name.size() > 64 ) invalid("'name' must be 1..64 characters");
+    if ( const auto* s = operation.find("sectors"); s && !s->array.empty() )
+        set.sectors = indexList(operation, "sectors", level.sectors.size());
+    if ( const auto* f = operation.find("surfaces"); f && !f->array.empty() )
+        set.surfaces = surfaceList(level, operation);
+    if ( const auto* t = operation.find("things"); t && !t->array.empty() )
+        set.things = indexList(operation, "things", level.things.size());
+    if ( const auto* l = operation.find("lights"); l && !l->array.empty() )
+        set.lights = indexList(operation, "lights", level.lights.size());
+    if ( !sed::level::levelUpsertSelectionSet(level, set) )
+    {
+        refuse("selectionSetInvalid", "Could not store selection set");
+    }
+    Json report = Json::makeObject();
+    report.set("name", Json::makeString(set.name));
+    report.set("selectionSets", Json::makeNumber(static_cast<double>(level.selectionSets.size())));
+    return report;
+}
+
+Json removeSelectionSet(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "name" });
+    const std::string& name = field(operation, "name", Json::Type::String).str;
+    const bool removed = sed::level::levelRemoveSelectionSet(level, name);
+    Json report = Json::makeObject();
+    report.set("name", Json::makeString(name));
+    report.set("removed", Json::makeBool(removed));
+    return report;
+}
+
+Json setEditorFlags(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "sectors", "things", "pinned", "ghost", "doNotExport" });
+    if ( !operation.find("sectors") && !operation.find("things") )
+        invalid("setEditorFlags requires 'sectors' and/or 'things'");
+    std::uint32_t setMask = 0;
+    std::uint32_t clearMask = 0;
+    const auto applyFlag = [&](const char* key, const std::uint32_t bit)
+    {
+        if ( const auto* v = operation.find(key) )
+        {
+            if ( v->type != Json::Type::Bool ) invalid(std::string("'") + key + "' must be boolean");
+            if ( v->boolean ) setMask |= bit;
+            else clearMask |= bit;
+        }
+    };
+    applyFlag("pinned", sed::EF_Pinned);
+    applyFlag("ghost", sed::EF_Ghost);
+    applyFlag("doNotExport", sed::EF_DoNotExport);
+    if ( setMask == 0 && clearMask == 0 )
+        invalid("setEditorFlags requires at least one of pinned, ghost, doNotExport");
+    std::size_t updatedSectors = 0;
+    std::size_t updatedThings = 0;
+    if ( operation.find("sectors") )
+    {
+        const auto sectors = indexList(operation, "sectors", level.sectors.size());
+        sed::level::levelSetSectorEditorFlags(level, sectors, setMask, clearMask);
+        updatedSectors = sectors.size();
+    }
+    if ( operation.find("things") )
+    {
+        const auto things = indexList(operation, "things", level.things.size());
+        sed::level::levelSetThingEditorFlags(level, things, setMask, clearMask);
+        updatedThings = things.size();
+    }
+    Json report = Json::makeObject();
+    report.set("sectorsUpdated", Json::makeNumber(static_cast<double>(updatedSectors)));
+    report.set("thingsUpdated", Json::makeNumber(static_cast<double>(updatedThings)));
+    return report;
+}
+
+Json buildOptimizedTerrain(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "origin", "cellSize", "headroom", "columns", "rows", "heights", "heightTolerance" });
+    sed::level::TerrainParameters params{};
+    params.origin = vec3(operation, "origin");
+    params.cellSize = bounded(field(operation, "cellSize", Json::Type::Number), 0.001, 100.0, "cellSize");
+    params.headroom = bounded(field(operation, "headroom", Json::Type::Number), 0.001, 100.0, "headroom");
+    const double cols = bounded(field(operation, "columns", Json::Type::Number), 1.0, 128.0, "columns");
+    const double rows = bounded(field(operation, "rows", Json::Type::Number), 1.0, 128.0, "rows");
+    if ( std::floor(cols) != cols || std::floor(rows) != rows )
+        invalid("columns and rows must be integers");
+    params.columns = static_cast<std::int32_t>(cols);
+    params.rows = static_cast<std::int32_t>(rows);
+    const auto& heights = field(operation, "heights", Json::Type::Array).array;
+    params.heights.reserve(heights.size());
+    for ( const auto& h : heights )
+    {
+        params.heights.push_back(bounded(h, -1000.0, 1000.0, "heights"));
+    }
+    const double tol = operation.find("heightTolerance")
+        ? bounded(*operation.find("heightTolerance"), 0.0, 10.0, "heightTolerance") : 1e-4;
+    const auto result = sed::level::levelBuildOptimizedHeightmapTerrain(level, params, tol);
+    if ( !result.ok )
+    {
+        refuse("optimizedTerrainFailed", result.error.empty() ? "Optimized terrain build failed" : result.error);
+    }
+    Json report = Json::makeObject();
+    report.set("createdSectors", numbers(result.createdSectors));
+    report.set("rawCellCount", Json::makeNumber(static_cast<double>(result.rawCellCount)));
+    report.set("mergedSectorCount", Json::makeNumber(static_cast<double>(result.mergedSectorCount)));
+    report.set("adjoinPairs", Json::makeNumber(static_cast<double>(result.adjoinPairs)));
+    return report;
+}
+
+Json buildFlowingWater(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "sectors", "thrustSpeed", "surfaceScrollSpeed", "tint", "waterMaterial", "floodgateDoorThing" });
+    sed::level::FlowingWaterOptions options{};
+    options.sectorChain = indexList(operation, "sectors", level.sectors.size());
+    if ( const auto* ts = operation.find("thrustSpeed") )
+        options.thrustSpeed = bounded(*ts, 0.0, 100.0, "thrustSpeed");
+    if ( const auto* ss = operation.find("surfaceScrollSpeed") )
+        options.surfaceScrollSpeed = bounded(*ss, 0.0, 100.0, "surfaceScrollSpeed");
+    if ( const auto* tint = operation.find("tint") )
+    {
+        const auto c = lightValue(*tint, "tint", 1.0);
+        options.tint = sed::ColorF{ c.r, c.g, c.b, 1.0f };
+    }
+    if ( const auto* mat = operation.find("waterMaterial") )
+        options.waterMaterial = resourceName(*mat, "waterMaterial");
+    if ( const auto* door = operation.find("floodgateDoorThing") )
+        options.floodgateDoorThing = indexValue(*door, "floodgateDoorThing", level.things.size());
+    const auto result = sed::level::levelBuildFlowingWaterChannel(level, options);
+    if ( !result.ok )
+    {
+        refuse("flowingWaterFailed", result.error.empty() ? "Flowing water channel build failed" : result.error);
+    }
+    Json report = Json::makeObject();
+    report.set("sectorsConfigured", Json::makeNumber(static_cast<double>(result.sectorsConfigured)));
+    report.set("waterSurfacesConfigured", Json::makeNumber(static_cast<double>(result.waterSurfacesConfigured)));
+    report.set("placedCogIndex", Json::makeNumber(static_cast<double>(result.placedCogIndex)));
+    report.set("generatedScriptName", Json::makeString(result.generatedScriptName));
+    report.set("generatedScriptText", Json::makeString(result.generatedScriptText));
+    return report;
+}
+
+Json cleaveSectorByThreeVertices(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "sector", "a", "b", "c" });
+    const auto sector = indexValue(field(operation, "sector", Json::Type::Number), "sector", level.sectors.size());
+    const auto readVertexRef = [&](const char* key) -> sed::VertexRef
+    {
+        const auto& pair = field(operation, key, Json::Type::Array).array;
+        if ( pair.size() != 2 ) invalid(std::string("'") + key + "' must be [sector, vertex]");
+        const auto s = indexValue(pair[0], key, level.sectors.size());
+        const auto v = indexValue(pair[1], key, level.sectors[static_cast<std::size_t>(s)].vertices.size());
+        return sed::VertexRef{ s, v };
+    };
+    const auto a = readVertexRef("a");
+    const auto b = readVertexRef("b");
+    const auto c = readVertexRef("c");
+    const std::size_t beforeCount = level.sectors.size();
+    if ( !sed::level::levelCleaveSectorByThreeVertices(level, sector, a, b, c) )
+    {
+        refuse("threeVertexCleaveRefused",
+            "Could not cleave sector using those three vertices (points may be collinear or plane does not split sector)");
+    }
+    Json report = Json::makeObject();
+    report.set("sector", Json::makeNumber(static_cast<double>(sector)));
+    report.set("sectorsAdded", Json::makeNumber(static_cast<double>(level.sectors.size() - beforeCount)));
+    return report;
+}
+
+Json extrudeSurfaceDirectional(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "sector", "surface", "offset", "capScale" });
+    const auto ref = surfaceRef(level, operation, "sector", "surface");
+    const auto offset = vec3(operation, "offset", true);
+    const double capScale = operation.find("capScale")
+        ? bounded(*operation.find("capScale"), 0.01, 100.0, "capScale") : 1.0;
+    const auto created = sed::level::levelExtrudeSurfaceDirectional(level, ref, offset, capScale);
+    if ( !created )
+    {
+        refuse("directionalExtrudeRefused",
+            "Directional extrusion could not build a valid convex sector");
+    }
+    Json report = Json::makeObject();
+    report.set("createdSector", Json::makeNumber(static_cast<double>(*created)));
+    return report;
+}
+
+Json scatterThings(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "surfaces", "templates", "seed", "count", "minSpacing", "maxSlopeDegrees",
+        "wallClearance", "heightOffset", "randomYaw", "layer" });
+    sed::level::ThingScatterOptions options{};
+    options.targetSurfaces = surfaceList(level, operation);
+    const auto& templates = field(operation, "templates", Json::Type::Array).array;
+    if ( templates.empty() || templates.size() > 64 ) invalid("'templates' must list 1..64 template names");
+    for ( const auto& t : templates )
+    {
+        if ( t.type != Json::Type::String || t.str.empty() || t.str.size() > 63 )
+            invalid("Each template name must be 1..63 characters");
+        options.templates.push_back(t.str);
+    }
+    if ( const auto* seed = operation.find("seed") )
+    {
+        const double v = bounded(*seed, 0.0, 9007199254740991.0, "seed");
+        if ( std::floor(v) != v ) invalid("seed must be an integer");
+        options.seed = static_cast<std::uint64_t>(v);
+    }
+    if ( const auto* count = operation.find("count") )
+    {
+        const double v = bounded(*count, 1.0, 1024.0, "count");
+        if ( std::floor(v) != v ) invalid("count must be an integer");
+        options.count = static_cast<std::size_t>(v);
+    }
+    if ( const auto* ms = operation.find("minSpacing") )
+        options.minSpacing = bounded(*ms, 0.0, 100.0, "minSpacing");
+    if ( const auto* slope = operation.find("maxSlopeDegrees") )
+        options.maxSlopeDegrees = bounded(*slope, 0.0, 90.0, "maxSlopeDegrees");
+    if ( const auto* wc = operation.find("wallClearance") )
+        options.wallClearance = bounded(*wc, 0.0, 100.0, "wallClearance");
+    if ( const auto* ho = operation.find("heightOffset") )
+        options.heightOffset = bounded(*ho, -100.0, 100.0, "heightOffset");
+    options.randomYaw = optionalBool(operation, "randomYaw", true);
+    if ( const auto* layer = operation.find("layer") )
+    {
+        const double v = bounded(*layer, 0.0, 1000000.0, "layer");
+        if ( std::floor(v) != v ) invalid("layer must be an integer");
+        options.layer = static_cast<std::int32_t>(v);
+    }
+    const auto result = sed::level::levelScatterThings(level, options);
+    if ( !result.ok )
+    {
+        refuse("scatterThingsFailed", result.error.empty() ? "Thing scatter failed" : result.error);
+    }
+    Json report = Json::makeObject();
+    report.set("placedThings", numbers(result.placedThings));
+    report.set("attempts", Json::makeNumber(static_cast<double>(result.attempts)));
+    report.set("rejectedSlope", Json::makeNumber(static_cast<double>(result.rejectedSlope)));
+    report.set("rejectedSpacing", Json::makeNumber(static_cast<double>(result.rejectedSpacing)));
+    report.set("rejectedClearance", Json::makeNumber(static_cast<double>(result.rejectedClearance)));
+    return report;
+}
+
 } // namespace
 
 void verifyReceiverOutput(const ReceiverPatchState& state, const sed::Level& edited,
@@ -1302,7 +1918,13 @@ bool tryApplyParityOperation(sed::Level& level, const Json& operation, Json& rep
         "snapCorners", "remapAxis",
         "flipSurfaces", "mirrorSectors", "duplicateSector", "fitAndAdjoin", "stitchSurfaces", "mergeSurfaces",
         "mergeSectors", "subdivideSurfaces", "insetSurface", "planarizeSurfaces", "repairSurfaces", "rotateThings",
-        "rotateLights", "mirrorThings", "mirrorLights", "shadowCuts", "removeShadowCuts" };
+        "rotateLights", "mirrorThings", "mirrorLights", "shadowCuts", "removeShadowCuts",
+        "ensureLogicalCogBindings", "setCogSplitPolicy", "setSpotlight", "setLightingAdjustment",
+        "clearLightingAdjustments", "relightSurfaces", "relightLayers", "setEmissiveOverride",
+        "setExtendedRgbLightingForJk", "registerLinkedPrefab", "placeLinkedPrefab", "detachLinkedPrefab",
+        "compileCsgBrushes", "importConvexMeshSector", "upsertSelectionSet", "removeSelectionSet",
+        "setEditorFlags", "buildOptimizedTerrain", "buildFlowingWater", "cleaveSectorByThreeVertices",
+        "extrudeSurfaceDirectional", "scatterThings" };
     if ( std::find(std::begin(names), std::end(names), name) == std::end(names) )
     {
         return false;
@@ -1330,7 +1952,29 @@ bool tryApplyParityOperation(sed::Level& level, const Json& operation, Json& rep
     else if ( name == "planarizeSurfaces" ) report = planarizeSurfaces(level, operation);
     else if ( name == "repairSurfaces" ) report = repairSurfaces(level, operation);
     else if ( name == "rotateThings" || name == "rotateLights" ) report = rotateRecords(level, operation, name);
-    else report = mirrorRecords(level, operation, name);
+    else if ( name == "mirrorThings" || name == "mirrorLights" ) report = mirrorRecords(level, operation, name);
+    else if ( name == "ensureLogicalCogBindings" ) report = ensureLogicalCogBindings(level, operation);
+    else if ( name == "setCogSplitPolicy" ) report = setCogSplitPolicy(level, operation);
+    else if ( name == "setSpotlight" ) report = setSpotlight(level, operation);
+    else if ( name == "setLightingAdjustment" ) report = setLightingAdjustment(level, operation);
+    else if ( name == "clearLightingAdjustments" ) report = clearLightingAdjustments(level, operation);
+    else if ( name == "relightSurfaces" ) report = relightPartial(level, operation, false);
+    else if ( name == "relightLayers" ) report = relightPartial(level, operation, true);
+    else if ( name == "setEmissiveOverride" ) report = setEmissiveOverride(level, operation);
+    else if ( name == "setExtendedRgbLightingForJk" ) report = setExtendedRgbLightingForJk(level, operation);
+    else if ( name == "registerLinkedPrefab" ) report = registerLinkedPrefab(level, operation);
+    else if ( name == "placeLinkedPrefab" ) report = placeLinkedPrefab(level, operation);
+    else if ( name == "detachLinkedPrefab" ) report = detachLinkedPrefab(level, operation);
+    else if ( name == "compileCsgBrushes" ) report = compileCsgBrushes(level, operation);
+    else if ( name == "importConvexMeshSector" ) report = importConvexMeshSector(level, operation);
+    else if ( name == "upsertSelectionSet" ) report = upsertSelectionSet(level, operation);
+    else if ( name == "removeSelectionSet" ) report = removeSelectionSet(level, operation);
+    else if ( name == "setEditorFlags" ) report = setEditorFlags(level, operation);
+    else if ( name == "buildOptimizedTerrain" ) report = buildOptimizedTerrain(level, operation);
+    else if ( name == "buildFlowingWater" ) report = buildFlowingWater(level, operation);
+    else if ( name == "cleaveSectorByThreeVertices" ) report = cleaveSectorByThreeVertices(level, operation);
+    else if ( name == "extrudeSurfaceDirectional" ) report = extrudeSurfaceDirectional(level, operation);
+    else report = scatterThings(level, operation);
     report.set("op", Json::makeString(name));
     return true;
 }

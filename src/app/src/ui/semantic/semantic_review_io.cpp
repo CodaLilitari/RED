@@ -227,6 +227,8 @@ LoadedSnapshot loadSnapshot(const QString& path, const QString& role, const sed:
         checkStop(stop);
         (void)assets::applySedArchAuthoringSection(file.level, file.optionalSections);
         checkStop(stop);
+        assets::applySedExtendedSections(file.level, file.optionalSections);
+        checkStop(stop);
         captured.identity.nativeHadCorruption = file.hadCorruption;
         captured.identity.nativeRepairedChunks = file.repairedChunks;
         for ( const auto& section : file.repairedSections )

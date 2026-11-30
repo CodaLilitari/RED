@@ -83,14 +83,23 @@
 #include "sed/level/project_defaults.hpp"
 #include "sed/level/prefab.hpp"
 #include "sed/level/statistics.hpp"
+#include "sed/level/level_health_metrics.hpp"
 #include "sed/assets/dxf.hpp"
 #include "sed/level/dxf_import.hpp"
 #include "sed/assets/key.hpp"
 #include "sed/assets/cog_compiler.hpp"
 #include "sed/assets/cog_runtime.hpp"
 #include "sed/assets/model_hierarchy.hpp"
+#include "sed/assets/model_parsec_lint.hpp"
 #include "sed/assets/cog_template_library.hpp"
 #include "sed/assets/cog_preflight.hpp"
+#include "sed/assets/mat_recipe.hpp"
+#include "sed/assets/model_topology_tools.hpp"
+#include "sed/assets/runtime_cog_trace.hpp"
+#include "sed/level/cog_lowering.hpp"
+#include "sed/level/cog_retail_lints.hpp"
+#include "sed/level/terrain_water_tools.hpp"
+#include "sed/level/workspace_sets.hpp"
 #include "sed/assets/3do.hpp"
 #include "sed/assets/model_lighting.hpp"
 
@@ -284,6 +293,7 @@ OpenedDocument openDocumentBytes(const fs::path& path, const std::string& bytes,
             doc.level = std::move(file.level);
             (void)sed::assets::applySedLightRgbSection(doc.level, file.optionalSections);
             (void)sed::assets::applySedArchAuthoringSection(doc.level, file.optionalSections);
+            sed::assets::applySedExtendedSections(doc.level, file.optionalSections);
             doc.nativeSections = std::move(file.optionalSections);
             doc.nativeTimestamp = file.timestamp;
         }
@@ -348,6 +358,7 @@ std::vector<sed::assets::SedOptionalSection> nativeAuthoringSections(const sed::
     {
         sections.push_back(*arch);
     }
+    sed::assets::appendSedExtendedSections(level, sections);
     return sections;
 }
 
@@ -1953,7 +1964,9 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
             "buildSectorArray", "buildSpiralStairs", "buildStairs", "buildSwitchbackStairs", "buildRamp",
             "buildHeightmapTerrain", "insertPrefab", "addCog", "makeDoor", "doorAssistant", "elevatorAssistant", "switchAssistant", "objectivesAssistant",
             "cutsceneAssistant", "pursuitAssistant", "cleaveSector", "mirrorFloor", "placeSectorLights",
-            "duplicateSector" };
+            "duplicateSector", "placeLinkedPrefab", "compileCsgBrushes", "importConvexMeshSector",
+            "buildOptimizedTerrain", "buildFlowingWater", "cleaveSectorByThreeVertices",
+            "extrudeSurfaceDirectional", "scatterThings" };
         if (!appendIdentityChecked && std::find(std::begin(allocatingOperations),
                 std::end(allocatingOperations), name->str) != std::end(allocatingOperations))
         {
@@ -3479,6 +3492,131 @@ Json cmdQuery(const std::vector<std::string>& args)
             }));
         }
     }
+    else if (coll->str == "adjoinHops")
+    {
+        const Json* seedsJson = request.find("seedSectors");
+        if (!seedsJson || seedsJson->type != Json::Type::Array || seedsJson->array.empty())
+            fail(kExitUsage, "query adjoinHops requires a non-empty 'seedSectors' array");
+        std::vector<std::int32_t> seeds;
+        for (const Json& v : seedsJson->array)
+        {
+            if (v.type != Json::Type::Number || std::floor(v.number) != v.number
+                || v.number < 0 || v.number >= static_cast<double>(level.sectors.size()))
+                fail(kExitUsage, "adjoinHops seedSectors entries must be valid sector indices");
+            seeds.push_back(static_cast<std::int32_t>(v.number));
+        }
+        std::int32_t maxHops = 1;
+        if (const Json* h = request.find("maxHops"))
+        {
+            if (h->type != Json::Type::Number || std::floor(h->number) != h->number || h->number < 0 || h->number > 64)
+                fail(kExitUsage, "adjoinHops maxHops must be an integer 0..64");
+            maxHops = static_cast<std::int32_t>(h->number);
+        }
+        for (const std::int32_t s : sed::level::levelCollectAdjoinHopSectors(level, seeds, maxHops))
+            items.array.push_back(Json::makeNumber(static_cast<double>(s)));
+    }
+    else if (coll->str == "selectionSets")
+    {
+        for (const auto& set : level.selectionSets)
+        {
+            if (!matchesSearch(set.name, search)) continue;
+            Json sectors = Json::makeArray();
+            for (const auto s : set.sectors) sectors.array.push_back(Json::makeNumber(static_cast<double>(s)));
+            Json surfaces = Json::makeArray();
+            for (const auto& f : set.surfaces)
+            {
+                Json p = Json::makeArray();
+                p.array = { Json::makeNumber(static_cast<double>(f.sector)), Json::makeNumber(static_cast<double>(f.surface)) };
+                surfaces.array.push_back(std::move(p));
+            }
+            Json things = Json::makeArray();
+            for (const auto t : set.things) things.array.push_back(Json::makeNumber(static_cast<double>(t)));
+            Json lights = Json::makeArray();
+            for (const auto l : set.lights) lights.array.push_back(Json::makeNumber(static_cast<double>(l)));
+            items.array.push_back(row({
+                { "name", Json::makeString(set.name) },
+                { "sectors", std::move(sectors) },
+                { "surfaces", std::move(surfaces) },
+                { "things", std::move(things) },
+                { "lights", std::move(lights) },
+            }));
+        }
+    }
+    else if (coll->str == "linkedPrefabs")
+    {
+        for (const auto& def : level.linkedPrefabDefinitions)
+        {
+            if (!matchesSearch(def.name, search) && !matchesSearch(def.id, search)) continue;
+            Json instances = Json::makeArray();
+            for (const auto& inst : level.linkedPrefabInstances)
+            {
+                if (inst.definitionId != def.id) continue;
+                Json sids = Json::makeArray();
+                for (const auto s : inst.sectorIds) sids.array.push_back(Json::makeNumber(static_cast<double>(s)));
+                Json instObj = Json::makeObject();
+                instObj.set("instanceId", Json::makeString(inst.instanceId));
+                instObj.set("sectorIds", std::move(sids));
+                instances.array.push_back(std::move(instObj));
+            }
+            Json defObj = Json::makeObject();
+            defObj.set("id", Json::makeString(def.id));
+            defObj.set("name", Json::makeString(def.name));
+            defObj.set("contentSha256Hex", Json::makeString(def.contentSha256Hex));
+            defObj.set("instances", std::move(instances));
+            items.array.push_back(std::move(defObj));
+        }
+    }
+    else if (coll->str == "logicalCogBindings")
+    {
+        for (const auto& b : level.cogLogicalBindings)
+        {
+            const char* policy = b.policy == sed::CogSplitPolicy::Protect ? "protect"
+                : b.policy == sed::CogSplitPolicy::FanOut ? "fanOut"
+                : b.policy == sed::CogSplitPolicy::RouterProxy ? "routerProxy"
+                : b.policy == sed::CogSplitPolicy::PrimaryOnly ? "primaryOnly" : "auto";
+            Json bObj = Json::makeObject();
+            bObj.set("cogId", Json::makeNumber(static_cast<double>(b.cogId)));
+            bObj.set("parameterIndex", Json::makeNumber(static_cast<double>(b.parameterIndex)));
+            bObj.set("logicalId", Json::makeNumber(static_cast<double>(b.logicalId)));
+            bObj.set("policy", Json::makeString(policy));
+            items.array.push_back(std::move(bObj));
+        }
+    }
+    else if (coll->str == "emissiveOverrides")
+    {
+        for (const auto& e : level.emissiveMaterialOverrides)
+        {
+            if (!matchesSearch(e.material, search)) continue;
+            Json rgb = Json::makeArray();
+            rgb.array.push_back(Json::makeNumber(e.emission.r));
+            rgb.array.push_back(Json::makeNumber(e.emission.g));
+            rgb.array.push_back(Json::makeNumber(e.emission.b));
+            Json eObj = Json::makeObject();
+            eObj.set("material", Json::makeString(e.material));
+            eObj.set("enabled", Json::makeBool(e.enabled));
+            eObj.set("rgb", std::move(rgb));
+            eObj.set("intensity", Json::makeNumber(e.intensity));
+            eObj.set("range", Json::makeNumber(e.range));
+            items.array.push_back(std::move(eObj));
+        }
+    }
+    else if (coll->str == "lightingAdjustments")
+    {
+        for (const auto& a : level.lightingAdjustments)
+        {
+            Json rgb = Json::makeArray();
+            rgb.array.push_back(Json::makeNumber(a.delta.r));
+            rgb.array.push_back(Json::makeNumber(a.delta.g));
+            rgb.array.push_back(Json::makeNumber(a.delta.b));
+            Json aObj = Json::makeObject();
+            aObj.set("sector", Json::makeNumber(static_cast<double>(a.sector)));
+            aObj.set("surface", Json::makeNumber(static_cast<double>(a.surface)));
+            aObj.set("corner", Json::makeNumber(static_cast<double>(a.corner)));
+            aObj.set("rgb", std::move(rgb));
+            aObj.set("override", Json::makeBool(a.overrideMode));
+            items.array.push_back(std::move(aObj));
+        }
+    }
     else fail(kExitUsage, "unknown query collection '" + coll->str + "'");
 
     Json out = paginate(items, request, items.array.size());
@@ -4418,6 +4556,28 @@ Json cmdValidate(const std::vector<std::string>& args)
             row.set("repairAuthorized", Json::makeBool(false));
             issues.array.push_back(std::move(row));
         }
+        for (const auto& recycling : sed::level::lintCogDifficultySlotRecycling(doc.level))
+        {
+            Json row = Json::makeObject();
+            row.set("severity", Json::makeString("warning"));
+            row.set("code", Json::makeString("cog-difficulty-recycling"));
+            row.set("cog", Json::makeNumber(static_cast<double>(recycling.cogIndex)));
+            row.set("parameter", Json::makeNumber(static_cast<double>(recycling.parameterIndex)));
+            row.set("thing", Json::makeNumber(static_cast<double>(recycling.thingIndex)));
+            row.set("message", Json::makeString(recycling.message));
+            row.set("repairAuthorized", Json::makeBool(false));
+            issues.array.push_back(std::move(row));
+        }
+        if (doc.level.kind == sed::ProjectType::JKDF2 && doc.level.extendedRgbLightingForJk)
+        {
+            Json row = Json::makeObject();
+            row.set("severity", Json::makeString("warning"));
+            row.set("code", Json::makeString("jk-extended-rgb-non-retail"));
+            row.set("message", Json::makeString(
+                "Extended RGB lighting is enabled on a JK level; retail JK ignores colored light RGB and targets OpenJKDF2."));
+            row.set("repairAuthorized", Json::makeBool(false));
+            issues.array.push_back(std::move(row));
+        }
     }
     if (doc.level.kind == sed::ProjectType::JKDF2 || doc.level.kind == sed::ProjectType::MOTS
         || doc.level.kind == sed::ProjectType::DroidWorks)
@@ -4698,9 +4858,17 @@ Json cmdNew(const std::vector<std::string>& args)
 
 Json cmdConvert(const std::vector<std::string>& args)
 {
-    if (args.size() < 2) fail(kExitUsage, "convert requires <input> <new-output> [expected-output-sha256]");
-    const fs::path inputPath = args[0];
-    const fs::path outputPath = args[1];
+    bool stripDoNotExport = false;
+    std::vector<std::string> positional;
+    for (const auto& arg : args)
+    {
+        if (arg == "--strip-do-not-export") stripDoNotExport = true;
+        else positional.push_back(arg);
+    }
+    if (positional.size() < 2 || positional.size() > 3)
+        fail(kExitUsage, "convert requires <input> <new-output> [expected-output-sha256] [--strip-do-not-export]");
+    const fs::path inputPath = positional[0];
+    const fs::path outputPath = positional[1];
     const std::string outExt = extensionOf(outputPath);
     if (outExt != ".jkl" && outExt != ".ndy" && outExt != ".sed" && outExt != ".jed")
         fail(kExitUsage, "convert output must end in .jkl, .ndy, .sed or .jed");
@@ -4725,7 +4893,9 @@ Json cmdConvert(const std::vector<std::string>& args)
         }
         else
         {
-            const auto built = sed::assets::buildJklExport(doc.level);
+            sed::assets::JklSaveOptions saveOptions{};
+            saveOptions.stripDoNotExport = stripDoNotExport;
+            const auto built = sed::assets::buildJklExport(doc.level, saveOptions);
             std::istringstream in(built.text);
             (void)sed::assets::loadFromJKL(in);
             output = built.text;
@@ -4733,9 +4903,9 @@ Json cmdConvert(const std::vector<std::string>& args)
     }
     catch (const std::exception& e) { fail(kExitInput, std::string("cannot convert document: ") + e.what()); }
     const std::string outputSha = sha256Hex(output);
-    if (args.size() > 2 && lower(args[2]) != outputSha)
+    if (positional.size() > 2 && lower(positional[2]) != outputSha)
         fail(kExitConflict, "expected outputSha256 does not match the converted output");
-    if (!jedLosses.array.empty() && args.size() <= 2)
+    if (!jedLosses.array.empty() && positional.size() <= 2)
     {
         std::string what;
         for (const Json& row : jedLosses.array)
@@ -4750,6 +4920,7 @@ Json cmdConvert(const std::vector<std::string>& args)
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("convert"));
     if (outExt == ".jed") out.set("jedLosses", jedLosses);
+    if (stripDoNotExport) out.set("strippedDoNotExport", Json::makeBool(true));
     out.set("inputSha256", Json::makeString(doc.inputSha256));
     out.set("sourceRevision", Json::makeString(doc.sourceRevision));
     out.set("output", Json::makeString(outputPath.string()));
@@ -7013,6 +7184,41 @@ Json cmdStatistics(const std::vector<std::string>& args)
     return out;
 }
 
+Json cmdLevelMetrics(const std::vector<std::string>& args)
+{
+    if ( args.empty() ) fail(kExitUsage, "level-metrics requires <level>");
+    const auto doc = openDocument(args[0]);
+    const auto m = sed::level::levelComputeHealthMetrics(doc.level);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("level-metrics"));
+    out.set("sectors", Json::makeNumber(static_cast<double>(m.sectors)));
+    out.set("surfaces", Json::makeNumber(static_cast<double>(m.surfaces)));
+    out.set("floorAreaJku2", Json::makeNumber(m.floorAreaJku2));
+    out.set("visibleSurfacesPer100Jku2", Json::makeNumber(m.visibleSurfacesPer100Jku2));
+    out.set("distinctMaterials", Json::makeNumber(static_cast<double>(m.distinctMaterials)));
+    out.set("topMaterialShare", Json::makeNumber(m.topMaterialShare));
+    out.set("distinctPropModels", Json::makeNumber(static_cast<double>(m.distinctPropModels)));
+    out.set("distinctFloorHeights", Json::makeNumber(static_cast<double>(m.distinctFloorHeights)));
+    out.set("shadowSurfaceShare", Json::makeNumber(m.shadowSurfaceShare));
+    out.set("medianCornerLight", Json::makeNumber(m.medianCornerLight));
+    out.set("lightContrastP90MinusP10", Json::makeNumber(m.lightContrastP90MinusP10));
+    out.set("meanWithinSurfaceLightFalloff", Json::makeNumber(m.meanWithinSurfaceLightFalloff));
+    out.set("sectorLoopCount", Json::makeNumber(static_cast<double>(m.sectorLoopCount)));
+    out.set("sectorLoopsPer100Sectors", Json::makeNumber(m.sectorLoopsPer100Sectors));
+    out.set("deadEndSectors", Json::makeNumber(static_cast<double>(m.deadEndSectors)));
+    out.set("cogInstances", Json::makeNumber(static_cast<double>(m.cogInstances)));
+    out.set("ambientSoundSectorShare", Json::makeNumber(m.ambientSoundSectorShare));
+    out.set("playerStarts", Json::makeNumber(static_cast<double>(m.playerStarts)));
+    out.set("floorAreaPerStart", Json::makeNumber(m.floorAreaPerStart));
+    out.set("medianStartSpacing", Json::makeNumber(m.medianStartSpacing));
+    out.set("weaponPickups", Json::makeNumber(static_cast<double>(m.weaponPickups)));
+    out.set("distinctWeaponKinds", Json::makeNumber(static_cast<double>(m.distinctWeaponKinds)));
+    out.set("weaponsPer100Jku2", Json::makeNumber(m.weaponsPer100Jku2));
+    out.set("medianStartToWeaponDistance", Json::makeNumber(m.medianStartToWeaponDistance));
+    return out;
+}
+
 Json cmdTerrain3do(const std::vector<std::string>& args)
 {
     if (args.size() < 2)
@@ -8499,6 +8705,19 @@ Json cmdCogCheck(const std::vector<std::string>& args)
     out.set("warnings", stringArray(result.warnings));
     out.set("availabilityFindings",
         Json::makeNumber(static_cast<double>(result.availabilityFindings)));
+    Json hazards = Json::makeArray();
+    for (const auto& h : sed::level::lintCogSourceHazards(fs::path(args[0]).filename().string(), text, *target))
+    {
+        Json row = Json::makeObject();
+        row.set("severity", Json::makeString(
+            h.severity == sed::assets::CogDiagnosticSeverity::error ? "error"
+            : h.severity == sed::assets::CogDiagnosticSeverity::warning ? "warning" : "note"));
+        row.set("code", Json::makeString(h.code));
+        row.set("line", Json::makeNumber(static_cast<double>(h.line)));
+        row.set("message", cogReportText(h.message));
+        hazards.array.push_back(std::move(row));
+    }
+    out.set("hazards", std::move(hazards));
     out.set("strictFailure", Json::makeBool(result.strictFailure));
     if (result.strictFailure)
         failCoded(kExitRefusal, "cogPreflightFindings",
@@ -8729,11 +8948,21 @@ Json vectorJson(const sed::TVector& v)
 // precedence or pairs unrelated animations with every selected model.
 Json cmdModelLint(const std::vector<std::string>& args)
 {
-    if (args.empty() || args.size() > 33)
-        fail(kExitUsage, "model-lint requires [--check-materials] and 1 to 32 .3do/.mat paths");
-    const bool checkMaterials = args.front() == "--check-materials";
-    if (!checkMaterials && args.size() > 32) fail(kExitUsage, "model-lint accepts at most 32 paths");
-    std::set<std::string> paths(args.begin() + (checkMaterials ? 1 : 0), args.end());
+    if (args.empty() || args.size() > 34)
+        fail(kExitUsage, "model-lint requires [--check-materials] [--parsec] and 1 to 32 .3do/.mat paths");
+    bool checkMaterials = false;
+    bool parsecAudit = false;
+    std::size_t argIndex = 0;
+    while ( argIndex < args.size() && args[argIndex].starts_with("--") )
+    {
+        if ( args[argIndex] == "--check-materials" ) checkMaterials = true;
+        else if ( args[argIndex] == "--parsec" ) parsecAudit = true;
+        else fail(kExitUsage, "Unknown model-lint option: " + args[argIndex]);
+        ++argIndex;
+    }
+    if ( argIndex >= args.size() || (args.size() - argIndex) > 32 )
+        fail(kExitUsage, "model-lint requires 1 to 32 .3do/.mat paths");
+    std::set<std::string> paths(args.begin() + static_cast<std::ptrdiff_t>(argIndex), args.end());
     std::set<std::string> materials, duplicateMaterials;
     Json assets = Json::makeArray();
     bool hasModel = false;
@@ -8871,6 +9100,27 @@ Json cmdModelLint(const std::vector<std::string>& args)
                                     issue("badTextureVertexIndex", "UV index " + std::to_string(uv) + " is out of range",
                                         {{"geoset", lod}, {"sourceMesh", mesh}, {"face", face}, {"corner", c}});
                             }
+                        }
+                    }
+                    if ( parsecAudit )
+                    {
+                        sed::assets::ModelParsecOptions parsecOpts{};
+                        const auto parsecRep = sed::assets::auditModel3doParsec(
+                            model, parsecOpts, static_cast<std::int32_t>(lod));
+                        for ( const auto& pIssue : parsecRep.issues )
+                        {
+                            Json row = Json::makeObject();
+                            const char* sev = pIssue.severity == sed::assets::ModelLintSeverity::Error ? "error"
+                                : (pIssue.severity == sed::assets::ModelLintSeverity::Warning ? "warning" : "note");
+                            row.set("severity", Json::makeString(sev));
+                            row.set("code", Json::makeString("parsec." + pIssue.code));
+                            row.set("message", Json::makeString(
+                                isValidJsonUtf8(pIssue.message) ? pIssue.message : "Parsec model diagnostic"));
+                            row.set("geoset", Json::makeNumber(static_cast<double>(lod)));
+                            if ( pIssue.mesh >= 0 ) row.set("sourceMesh", Json::makeNumber(pIssue.mesh));
+                            if ( pIssue.face >= 0 ) row.set("face", Json::makeNumber(pIssue.face));
+                            if ( pIssue.node >= 0 ) row.set("node", Json::makeNumber(pIssue.node));
+                            emit(std::move(row), pIssue.severity == sed::assets::ModelLintSeverity::Error);
                         }
                     }
                 }
@@ -9976,6 +10226,534 @@ Json readRequestFile(const fs::path& path)
     }
 }
 
+Json cmdLowerSplitCogs(const std::vector<std::string>& args)
+{
+    if (args.size() < 2 || args.size() > 3)
+        fail(kExitUsage, "lower-split-cogs requires <level> <request.json|-> [new-output.jkl]");
+    const fs::path inputPath = args[0];
+    const auto doc = openDocument(inputPath);
+    const Json request = readRequest(args[1]);
+    if (!request.isObject()) fail(kExitUsage, "lower-split-cogs request must be a JSON object");
+    checkRevision(doc, request);
+
+    sed::level::CogLoweringOptions options{};
+    options.target = doc.level.kind == sed::ProjectType::MOTS
+        ? sed::assets::CogPreflightTarget::mots : sed::assets::CogPreflightTarget::jk;
+    if (const Json* fallback = request.find("allowRouterProxyFallback"))
+    {
+        if (fallback->type != Json::Type::Bool) fail(kExitUsage, "allowRouterProxyFallback must be boolean");
+        options.allowRouterProxyFallback = fallback->boolean;
+    }
+    if (const Json* prefix = request.find("generatedPrefix"))
+    {
+        if (prefix->type != Json::Type::String || prefix->str.empty() || prefix->str.size() > 16)
+            fail(kExitUsage, "generatedPrefix must be 1..16 ASCII characters");
+        options.generatedPrefix = prefix->str;
+    }
+    std::map<std::string, std::string> inlineScripts;
+    if (const Json* scripts = request.find("scripts"))
+    {
+        if (!scripts->isObject()) fail(kExitUsage, "scripts must be an object mapping script filename to source text");
+        for (const auto& [k, v] : scripts->object)
+        {
+            if (v.type != Json::Type::String) fail(kExitUsage, "scripts values must be strings");
+            inlineScripts[lower(k)] = v.str;
+        }
+    }
+    std::optional<CogArchiveSet> archiveSet;
+    if (request.find("resourceArchives")) archiveSet = loadCogArchives(request);
+
+    const sed::level::CogSourceResolver resolver = [&](const std::string_view name) -> std::optional<std::string>
+    {
+        const std::string key = lower(std::string(name));
+        if (const auto it = inlineScripts.find(key); it != inlineScripts.end()) return it->second;
+        if (archiveSet)
+        {
+            if (const auto match = sed::assets::findCogScript(name, archiveSet->archives); match && match->source)
+                return match->source->text;
+        }
+        return std::nullopt;
+    };
+
+    const auto result = sed::level::lowerSplitCogBindings(doc.level, resolver, options);
+    Json diagnostics = Json::makeArray();
+    for (const auto& d : result.diagnostics)
+    {
+        Json row = Json::makeObject();
+        row.set("severity", Json::makeString(
+            d.severity == sed::assets::CogDiagnosticSeverity::error ? "error"
+            : d.severity == sed::assets::CogDiagnosticSeverity::warning ? "warning" : "note"));
+        row.set("code", Json::makeString(d.code));
+        row.set("cogIndex", Json::makeNumber(static_cast<double>(d.cogIndex)));
+        row.set("scriptName", Json::makeString(d.scriptName));
+        row.set("symbolName", Json::makeString(d.symbolName));
+        row.set("line", Json::makeNumber(static_cast<double>(d.line)));
+        row.set("message", cogReportText(d.message));
+        diagnostics.array.push_back(std::move(row));
+    }
+    Json scriptsOut = Json::makeArray();
+    for (const auto& s : result.generatedScripts)
+    {
+        Json row = Json::makeObject();
+        row.set("fileName", Json::makeString(s.fileName));
+        row.set("sourceText", Json::makeString(s.sourceText));
+        row.set("sourceSha256Hex", Json::makeString(s.sourceSha256Hex));
+        row.set("sourceCogIndex", Json::makeNumber(static_cast<double>(s.sourceCogIndex)));
+        row.set("originalScriptName", Json::makeString(s.originalScriptName));
+        row.set("strategy", Json::makeString(s.strategy));
+        scriptsOut.array.push_back(std::move(row));
+    }
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(result.ok));
+    out.set("command", Json::makeString("lower-split-cogs"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("sourceRevision", Json::makeString(doc.sourceRevision));
+    out.set("bindingsInspected", Json::makeNumber(static_cast<double>(result.bindingsInspected)));
+    out.set("bindingsExpanded", Json::makeNumber(static_cast<double>(result.bindingsExpanded)));
+    out.set("bindingsRouted", Json::makeNumber(static_cast<double>(result.bindingsRouted)));
+    out.set("bindingsPrimaryOnly", Json::makeNumber(static_cast<double>(result.bindingsPrimaryOnly)));
+    out.set("generatedScripts", std::move(scriptsOut));
+    out.set("diagnostics", std::move(diagnostics));
+    if (!result.ok)
+    {
+        throw AgentError{ kExitRefusal, "lowerSplitCogBindings failed (see diagnostics)", "cogLoweringRefused", std::move(out), true };
+    }
+    const auto built = sed::assets::buildJklExport(result.loweredLevel);
+    const std::string outputSha = sha256Hex(built.text);
+    out.set("outputSha256", Json::makeString(outputSha));
+    if (args.size() == 3)
+    {
+        const fs::path outputPath = args[2];
+        checkNewOutputTarget(inputPath, outputPath, true);
+        writeNewFileAtomic(outputPath, built.text);
+        out.set("output", Json::makeString(outputPath.string()));
+    }
+    return out;
+}
+
+Json cmdPlayFromHere(const std::vector<std::string>& args)
+{
+    if (args.size() != 6)
+        fail(kExitUsage, "play-from-here requires <level> <x> <y> <z> <yawDeg> <new-output.jkl>");
+    const fs::path inputPath = args[0];
+    const auto parseDoubleArg = [](const std::string& raw, const char* label) -> double
+    {
+        double val = 0.0;
+        const auto res = sed::text::fromChars(raw.data(), raw.data() + raw.size(), val);
+        if (res.ec != std::errc{} || res.ptr != raw.data() + raw.size() || !std::isfinite(val))
+            fail(kExitUsage, std::string("play-from-here '") + label + "' must be a finite number");
+        return val;
+    };
+    const sed::TVector cameraPos{
+        parseDoubleArg(args[1], "x"),
+        parseDoubleArg(args[2], "y"),
+        parseDoubleArg(args[3], "z")
+    };
+    const double yawDeg = parseDoubleArg(args[4], "yawDeg");
+    const fs::path outputPath = args[5];
+    if (extensionOf(outputPath) != ".jkl")
+        fail(kExitUsage, "play-from-here output must end in .jkl");
+    const auto doc = openDocument(inputPath);
+    const auto prepared = sed::level::levelCreatePlayFromHereCopy(doc.level, cameraPos, yawDeg, true);
+    if (!prepared.ok)
+        failCoded(kExitRefusal, "playFromHereRefused", prepared.error.empty() ? "Could not build Play From Here copy" : prepared.error);
+    const auto built = sed::assets::buildJklExport(prepared.level);
+    checkNewOutputTarget(inputPath, outputPath, true);
+    writeNewFileAtomic(outputPath, built.text);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("play-from-here"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("spawnSector", Json::makeNumber(static_cast<double>(prepared.spawnSector)));
+    out.set("spawnThingIndex", Json::makeNumber(static_cast<double>(prepared.spawnThingIndex)));
+    out.set("output", Json::makeString(outputPath.string()));
+    out.set("outputSha256", Json::makeString(sha256Hex(built.text)));
+    return out;
+}
+
+Json cmdCogTraceParse(const std::vector<std::string>& args)
+{
+    if (args.empty() || args.size() > 2)
+        fail(kExitUsage, "cog-trace-parse requires <trace.txt> [expected-revision]");
+    const std::string bytes = readFileBytes(fs::path(args[0]), 4u * 1024u * 1024u);
+    const std::string expectedRev = args.size() == 2 ? args[1] : std::string{};
+    const auto parsed = sed::assets::parseRuntimeCogTrace(bytes, expectedRev);
+    if (!parsed.ok)
+        failCoded(kExitRefusal, "cogTraceParseFailed", parsed.error.empty() ? "Could not parse runtime COG trace" : parsed.error);
+    Json breakpoints = Json::makeArray();
+    for (const auto& bp : parsed.breakpoints)
+    {
+        Json row = Json::makeObject();
+        row.set("time", Json::makeNumber(bp.time));
+        row.set("cog", Json::makeNumber(static_cast<double>(bp.cog)));
+        row.set("message", Json::makeString(bp.message));
+        row.set("senderType", Json::makeNumber(static_cast<double>(bp.senderType)));
+        row.set("senderRef", Json::makeNumber(static_cast<double>(bp.senderRef)));
+        row.set("sourceType", Json::makeNumber(static_cast<double>(bp.sourceType)));
+        row.set("sourceRef", Json::makeNumber(static_cast<double>(bp.sourceRef)));
+        breakpoints.array.push_back(std::move(row));
+    }
+    Json statuses = Json::makeArray();
+    for (const auto& st : parsed.cogStatuses)
+    {
+        Json row = Json::makeObject();
+        row.set("cogIndex", Json::makeNumber(static_cast<double>(st.cogIndex)));
+        row.set("scriptName", Json::makeString(st.scriptName));
+        row.set("state", Json::makeString(st.state));
+        row.set("nextPulseTime", Json::makeNumber(st.nextPulseTime));
+        statuses.array.push_back(std::move(row));
+    }
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("cog-trace-parse"));
+    out.set("engineId", Json::makeString(parsed.engineId));
+    out.set("appliedRevision", Json::makeString(parsed.appliedRevision));
+    out.set("breakpoints", std::move(breakpoints));
+    out.set("cogStatuses", std::move(statuses));
+    out.set("skippedLines", Json::makeNumber(static_cast<double>(parsed.skippedLines)));
+    out.set("truncated", Json::makeBool(parsed.truncated));
+    return out;
+}
+
+Json cmdModelDissolve(const std::vector<std::string>& args)
+{
+    if (args.size() != 2)
+        fail(kExitUsage, "model-dissolve requires <input.3do> <new-output.3do>");
+    const fs::path inputPath = args[0];
+    const fs::path outputPath = args[1];
+    const std::string bytes = readFileBytes(inputPath, 16u * 1024u * 1024u);
+    sed::assets::Model3do model;
+    try
+    {
+        model = sed::assets::loadFrom3DO(
+            std::as_bytes(std::span(bytes.data(), bytes.size())),
+            { .lod = 0, .applyHierarchyTransforms = false });
+    }
+    catch (const std::exception& e)
+    {
+        fail(kExitInput, std::string("cannot parse 3DO: ") + e.what());
+    }
+    const auto dissolved = sed::assets::dissolveCoplanarTriangles3do(model);
+    if (!dissolved.ok)
+        failCoded(kExitRefusal, "modelDissolveFailed", dissolved.error.empty() ? "Coplanar dissolve failed" : dissolved.error);
+    std::string text;
+    try
+    {
+        text = sed::assets::saveTo3DO(model);
+    }
+    catch (const std::exception& e)
+    {
+        failCoded(kExitRefusal, "modelDissolveSaveRefused", e.what());
+    }
+    checkNewOutputTarget(inputPath, outputPath, false);
+    writeNewFileAtomic(outputPath, text);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("model-dissolve"));
+    out.set("inputSha256", Json::makeString(sha256Hex(bytes)));
+    out.set("pairsDissolved", Json::makeNumber(static_cast<double>(dissolved.pairsDissolved)));
+    out.set("facesBefore", Json::makeNumber(static_cast<double>(dissolved.facesBefore)));
+    out.set("facesAfter", Json::makeNumber(static_cast<double>(dissolved.facesAfter)));
+    out.set("output", Json::makeString(outputPath.string()));
+    out.set("outputSha256", Json::makeString(sha256Hex(text)));
+    return out;
+}
+
+Json cmdModelTransplantHierarchy(const std::vector<std::string>& args)
+{
+    if (args.size() != 4)
+        fail(kExitUsage, "model-transplant-hierarchy requires <target.3do> <donor.3do> <request.json|-> <new-output.3do>");
+    const fs::path targetPath = args[0];
+    const fs::path donorPath = args[1];
+    const fs::path outputPath = args[3];
+    const std::string targetBytes = readFileBytes(targetPath, 16u * 1024u * 1024u);
+    const std::string donorBytes = readFileBytes(donorPath, 16u * 1024u * 1024u);
+    const Json request = readRequest(args[2]);
+    if (!request.isObject()) fail(kExitUsage, "model-transplant-hierarchy request must be a JSON object");
+    const Json* mappingsJson = request.find("mappings");
+    if (!mappingsJson || mappingsJson->type != Json::Type::Array || mappingsJson->array.empty())
+        fail(kExitUsage, "model-transplant-hierarchy request requires a non-empty 'mappings' array");
+    std::vector<sed::assets::HierarchyNodeMapping> mappings;
+    for (const Json& entry : mappingsJson->array)
+    {
+        if (!entry.isObject()) fail(kExitUsage, "mapping entries must be objects");
+        sed::assets::HierarchyNodeMapping m{};
+        m.donorNodeName = requiredString(entry, "donorNodeName", "mapping");
+        if (const Json* mesh = entry.find("targetMeshIndex"))
+        {
+            if (mesh->type != Json::Type::Number || std::floor(mesh->number) != mesh->number)
+                fail(kExitUsage, "targetMeshIndex must be an integer");
+            m.targetMeshIndex = static_cast<std::int32_t>(mesh->number);
+        }
+        if (entry.find("pivotOffset")) m.pivotOffset = pointField(entry, "pivotOffset");
+        mappings.push_back(std::move(m));
+    }
+    sed::assets::Model3do targetModel, donorModel;
+    try
+    {
+        targetModel = sed::assets::loadFrom3DO(std::as_bytes(std::span(targetBytes.data(), targetBytes.size())),
+            { .lod = 0, .applyHierarchyTransforms = false });
+        donorModel = sed::assets::loadFrom3DO(std::as_bytes(std::span(donorBytes.data(), donorBytes.size())),
+            { .lod = 0, .applyHierarchyTransforms = false });
+    }
+    catch (const std::exception& e)
+    {
+        fail(kExitInput, std::string("cannot parse 3DO: ") + e.what());
+    }
+    const auto transplanted = sed::assets::transplantModelHierarchy(targetModel, donorModel, mappings);
+    if (!transplanted.ok)
+        failCoded(kExitRefusal, "modelTransplantFailed", transplanted.error.empty() ? "Hierarchy transplant failed" : transplanted.error);
+    std::string text;
+    try
+    {
+        text = sed::assets::saveTo3DO(targetModel);
+    }
+    catch (const std::exception& e)
+    {
+        failCoded(kExitRefusal, "modelTransplantSaveRefused", e.what());
+    }
+    checkNewOutputTarget(targetPath, outputPath, false);
+    writeNewFileAtomic(outputPath, text);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("model-transplant-hierarchy"));
+    out.set("nodesTransplanted", Json::makeNumber(static_cast<double>(transplanted.nodesTransplanted)));
+    out.set("output", Json::makeString(outputPath.string()));
+    out.set("outputSha256", Json::makeString(sha256Hex(text)));
+    return out;
+}
+
+Json cmdMatRecipeCompile(const std::vector<std::string>& args)
+{
+    if (args.size() != 2)
+        fail(kExitUsage, "mat-recipe-compile requires <request.json|-> <new-output.mat>");
+    const Json request = readRequest(args[0]);
+    if (!request.isObject()) fail(kExitUsage, "mat-recipe-compile request must be a JSON object");
+    std::string recipeText;
+    if (const Json* recipeFile = request.find("recipe"))
+    {
+        if (recipeFile->isObject())
+            recipeText = readBoundFile(*recipeFile, "recipe", 1u << 20).bytes;
+        else if (recipeFile->type == Json::Type::String)
+            recipeText = recipeFile->str;
+        else
+            fail(kExitUsage, "'recipe' must be a bound file object {path, sha256} or JSON string");
+    }
+    else
+    {
+        fail(kExitUsage, "mat-recipe-compile requires 'recipe'");
+    }
+    const auto parsedRecipe = sed::assets::parseMatRecipeJson(recipeText);
+    if (!parsedRecipe) fail(kExitInput, "cannot parse .redmat.json recipe");
+
+    const Json* celsJson = request.find("cels");
+    if (!celsJson || celsJson->type != Json::Type::Array || celsJson->array.empty() || celsJson->array.size() > 16)
+        fail(kExitUsage, "mat-recipe-compile requires 1..16 'cels' entries");
+    std::vector<sed::assets::RgbaImage> celImages;
+    for (const Json& item : celsJson->array)
+    {
+        const BoundFile cel = readBoundFile(item, "cels entry", 64u << 20);
+        const auto bytes = std::as_bytes(std::span(cel.bytes.data(), cel.bytes.size()));
+        const bool jpeg = cel.bytes.size() >= 2
+            && static_cast<unsigned char>(cel.bytes[0]) == 0xFFu
+            && static_cast<unsigned char>(cel.bytes[1]) == 0xD8u;
+        celImages.push_back(jpeg ? sed::assets::decodeJpeg(bytes) : sed::assets::decodePng(bytes));
+    }
+    std::optional<sed::assets::CmpPalette> palette;
+    if (const Json* palJson = request.find("palette"))
+    {
+        const BoundFile palFile = readBoundFile(*palJson, "palette", 1u << 20);
+        palette = sed::assets::parseCmpPalette(std::as_bytes(std::span(palFile.bytes.data(), palFile.bytes.size())));
+        if (!palette) fail(kExitInput, "cannot parse CMP palette: " + palFile.path.string());
+    }
+    const auto compiled = sed::assets::compileMatRecipe(*parsedRecipe, celImages, palette ? &*palette : nullptr);
+    if (!compiled.ok)
+        failCoded(kExitRefusal, "matRecipeCompileFailed", compiled.error.empty() ? "MAT recipe compilation failed" : compiled.error);
+    const fs::path outputPath = args[1];
+    checkNewOutputTarget(outputPath, outputPath, false);
+    const std::string matBytes(reinterpret_cast<const char*>(compiled.mat.bytes.data()), compiled.mat.bytes.size());
+    writeNewFileAtomic(outputPath, matBytes);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("mat-recipe-compile"));
+    out.set("name", Json::makeString(parsedRecipe->name));
+    out.set("output", Json::makeString(outputPath.string()));
+    out.set("outputSha256", Json::makeString(sha256Hex(matBytes)));
+    return out;
+}
+
+Json cmdMatBatchCmp(const std::vector<std::string>& args)
+{
+    if (args.size() != 1)
+        fail(kExitUsage, "mat-batch-cmp requires <request.json|->");
+    const Json request = readRequest(args[0]);
+    if (!request.isObject()) fail(kExitUsage, "mat-batch-cmp request must be a JSON object");
+    const Json* srcPalJson = request.find("sourcePalette");
+    const Json* dstPalJson = request.find("targetPalette");
+    const Json* inputsJson = request.find("inputs");
+    if (!srcPalJson || !dstPalJson || !inputsJson || inputsJson->type != Json::Type::Array || inputsJson->array.empty())
+        fail(kExitUsage, "mat-batch-cmp requires sourcePalette, targetPalette, and non-empty inputs");
+    const BoundFile srcPalFile = readBoundFile(*srcPalJson, "sourcePalette", 1u << 20);
+    const BoundFile dstPalFile = readBoundFile(*dstPalJson, "targetPalette", 1u << 20);
+    const auto srcPal = sed::assets::parseCmpPalette(std::as_bytes(std::span(srcPalFile.bytes.data(), srcPalFile.bytes.size())));
+    const auto dstPal = sed::assets::parseCmpPalette(std::as_bytes(std::span(dstPalFile.bytes.data(), dstPalFile.bytes.size())));
+    if (!srcPal || !dstPal) fail(kExitInput, "cannot parse source or target CMP palette");
+
+    std::vector<std::pair<std::string, std::vector<std::byte>>> inputs;
+    std::vector<fs::path> outputs;
+    for (const Json& entry : inputsJson->array)
+    {
+        if (!entry.isObject()) fail(kExitUsage, "mat-batch-cmp input entry must be an object");
+        const BoundFile matFile = readBoundFile(entry, "inputs entry", 16u << 20);
+        const fs::path outPath = requiredString(entry, "output", "inputs entry");
+        checkNewOutputTarget(matFile.path, outPath, false);
+        std::vector<std::byte> raw(matFile.bytes.size());
+        std::memcpy(raw.data(), matFile.bytes.data(), matFile.bytes.size());
+        inputs.emplace_back(matFile.path.filename().string(), std::move(raw));
+        outputs.push_back(outPath);
+    }
+    sed::assets::IndexedMatOptions options{};
+    if (const Json* d = request.find("dither"); d && d->type == Json::Type::Bool) options.dither = d->boolean;
+    const auto results = sed::assets::batchConvertMatsToColormap(inputs, *srcPal, *dstPal, options);
+    Json items = Json::makeArray();
+    for (std::size_t i = 0; i < results.size(); ++i)
+    {
+        const auto& r = results[i];
+        Json row = Json::makeObject();
+        row.set("name", Json::makeString(r.name));
+        row.set("ok", Json::makeBool(r.ok));
+        if (r.ok)
+        {
+            writeNewFileAtomic(outputs[i], r.matBytes);
+            row.set("output", Json::makeString(outputs[i].string()));
+            row.set("outputSha256", Json::makeString(sha256Hex(r.matBytes)));
+            row.set("meanError", Json::makeNumber(r.meanError));
+        }
+        else
+        {
+            row.set("error", Json::makeString(r.error));
+        }
+        items.array.push_back(std::move(row));
+    }
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("mat-batch-cmp"));
+    out.set("results", std::move(items));
+    return out;
+}
+
+Json cmdTerrain3doTiles(const std::vector<std::string>& args)
+{
+    if (args.size() != 2)
+        fail(kExitUsage, "terrain-3do-tiles requires <request.json|-> <output-dir>");
+    const Json request = readRequest(args[0]);
+    if (!request.isObject()) fail(kExitUsage, "terrain-3do-tiles request must be a JSON object");
+    sed::level::TerrainParameters params{};
+    params.origin = pointField(request, "origin");
+    params.cellSize = numberField(request, "cellSize", 0);
+    params.headroom = numberField(request, "headroom", 0);
+    params.columns = int32Field(request, "columns", 0);
+    params.rows = int32Field(request, "rows", 0);
+    const Json* heights = request.find("heights");
+    if (!heights || heights->type != Json::Type::Array)
+        fail(kExitUsage, "terrain-3do-tiles requires 'heights' array");
+    for (const Json& v : heights->array)
+    {
+        if (v.type != Json::Type::Number) fail(kExitUsage, "terrain-3do-tiles heights entries must be numbers");
+        params.heights.push_back(v.number);
+    }
+    if (const Json* strokes = request.find("sculptStrokes"))
+    {
+        if (strokes->type != Json::Type::Array) fail(kExitUsage, "sculptStrokes must be an array");
+        for (const Json& s : strokes->array)
+        {
+            if (!s.isObject()) fail(kExitUsage, "sculptStrokes entries must be objects");
+            const std::string opStr = requiredString(s, "op", "sculptStroke");
+            sed::level::TerrainSculptOp op = sed::level::TerrainSculptOp::Raise;
+            if (opStr == "raise") op = sed::level::TerrainSculptOp::Raise;
+            else if (opStr == "lower") op = sed::level::TerrainSculptOp::Lower;
+            else if (opStr == "smooth") op = sed::level::TerrainSculptOp::Smooth;
+            else if (opStr == "flatten") op = sed::level::TerrainSculptOp::Flatten;
+            else fail(kExitUsage, "sculptStroke op must be raise, lower, smooth or flatten");
+            const double flattenHeight = s.find("flattenHeight") ? numberField(s, "flattenHeight", 0) : 0.0;
+            sed::level::terrainSculptHeights(params, numberField(s, "centerX", 0), numberField(s, "centerY", 0),
+                numberField(s, "radius", 0), numberField(s, "strength", 0), op, flattenHeight);
+        }
+    }
+    std::string material = "dflt.mat";
+    if (const Json* m = request.find("material"); m && m->type == Json::Type::String && !m->str.empty())
+        material = m->str;
+    std::int32_t tileCells = 1;
+    if (request.find("tileCells")) tileCells = int32Field(request, "tileCells", 0);
+    const auto tiles = sed::level::levelBuildPerSectorTerrainModels(params, material, tileCells);
+    if (!tiles || tiles->empty())
+        failCoded(kExitRefusal, "terrain3doTilesFailed", "Could not build per-sector terrain 3DO tiles");
+    const fs::path outDir = args[1];
+    std::error_code ec;
+    fs::create_directories(outDir, ec);
+    Json tilesJson = Json::makeArray();
+    for (const auto& tile : *tiles)
+    {
+        const fs::path tilePath = outDir / ("tile_r" + std::to_string(tile.row) + "_c" + std::to_string(tile.column) + ".3do");
+        checkNewOutputTarget(tilePath, tilePath, false);
+        const std::string text = sed::assets::saveTo3DO(tile.model);
+        writeNewFileAtomic(tilePath, text);
+        Json row = Json::makeObject();
+        row.set("row", Json::makeNumber(static_cast<double>(tile.row)));
+        row.set("column", Json::makeNumber(static_cast<double>(tile.column)));
+        Json origin = Json::makeArray();
+        origin.array = { Json::makeNumber(tile.origin.x), Json::makeNumber(tile.origin.y), Json::makeNumber(tile.origin.z) };
+        row.set("origin", std::move(origin));
+        row.set("output", Json::makeString(tilePath.string()));
+        row.set("outputSha256", Json::makeString(sha256Hex(text)));
+        tilesJson.array.push_back(std::move(row));
+    }
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("terrain-3do-tiles"));
+    out.set("tileCount", Json::makeNumber(static_cast<double>(tiles->size())));
+    out.set("tiles", std::move(tilesJson));
+    return out;
+}
+
+Json cmdCutsceneDialogueScript(const std::vector<std::string>& args)
+{
+    if (args.size() != 2)
+        fail(kExitUsage, "cutscene-dialogue-script requires <request.json|-> <new-output.cog>");
+    const Json request = readRequest(args[0]);
+    if (!request.isObject()) fail(kExitUsage, "cutscene-dialogue-script request must be a JSON object");
+    sed::level::CutsceneAssistantRequest req{};
+    if (request.find("speed")) req.speed = numberField(request, "speed", 0);
+    if (request.find("hold")) req.hold = numberField(request, "hold", 0);
+    if (const Json* once = request.find("once"); once && once->type == Json::Type::Bool) req.once = once->boolean;
+    const Json* cuesJson = request.find("dialogueCues");
+    if (!cuesJson || cuesJson->type != Json::Type::Array || cuesJson->array.empty() || cuesJson->array.size() > 32)
+        fail(kExitUsage, "cutscene-dialogue-script requires 1..32 'dialogueCues'");
+    for (const Json& c : cuesJson->array)
+    {
+        if (!c.isObject()) fail(kExitUsage, "dialogueCues entries must be objects");
+        sed::level::CutsceneDialogueCue cue{};
+        cue.uniStringKey = int32Field(c, "uniStringKey", 0);
+        if (c.find("duration")) cue.duration = numberField(c, "duration", 0);
+        if (const Json* sk = c.find("skippable"); sk && sk->type == Json::Type::Bool) cue.skippable = sk->boolean;
+        req.dialogueCues.push_back(cue);
+    }
+    const std::string text = sed::level::buildCutsceneDialogueScriptText(req);
+    const auto compiled = sed::assets::compileCog("red_cutscene_dialogue.cog", text, sed::assets::CogPreflightTarget::jk);
+    if (!compiled.loads)
+        failCoded(kExitRefusal, "cutsceneDialogueCompileFailed", "Generated cutscene dialogue script failed retail COG compilation");
+    const fs::path outputPath = args[1];
+    checkNewOutputTarget(outputPath, outputPath, false);
+    writeNewFileAtomic(outputPath, text);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("cutscene-dialogue-script"));
+    out.set("cues", Json::makeNumber(static_cast<double>(req.dialogueCues.size())));
+    out.set("output", Json::makeString(outputPath.string()));
+    out.set("outputSha256", Json::makeString(sha256Hex(text)));
+    return out;
+}
+
 Json runCommand(const std::string& command, const std::vector<std::string>& args)
 {
     return runCommand(command, args, CommandOptions{});
@@ -10055,6 +10833,16 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "export-dxf") return cmdExportDxf(args);
     if (command == "terrain-3do") return cmdTerrain3do(args);
     if (command == "statistics") return cmdStatistics(args);
+    if (command == "level-metrics") return cmdLevelMetrics(args);
+    if (command == "lower-split-cogs") return cmdLowerSplitCogs(args);
+    if (command == "play-from-here") return cmdPlayFromHere(args);
+    if (command == "cog-trace-parse") return cmdCogTraceParse(args);
+    if (command == "model-dissolve") return cmdModelDissolve(args);
+    if (command == "model-transplant-hierarchy") return cmdModelTransplantHierarchy(args);
+    if (command == "mat-recipe-compile") return cmdMatRecipeCompile(args);
+    if (command == "mat-batch-cmp") return cmdMatBatchCmp(args);
+    if (command == "terrain-3do-tiles") return cmdTerrain3doTiles(args);
+    if (command == "cutscene-dialogue-script") return cmdCutsceneDialogueScript(args);
     if (command == "dxf-inspect") return cmdDxfInspect(args);
     if (command == "dxf-import") return cmdDxfImport(args);
     if (command == "cog-check") return cmdCogCheck(args);

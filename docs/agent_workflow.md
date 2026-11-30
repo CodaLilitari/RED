@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 106 patch operations and 67 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 128 patch operations and 77 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -1018,3 +1018,29 @@ Case-equivalent duplicate root or dependency declarations give an `unverified` f
 A missing row in the captured JKL is not proof that the template is absent
 from an external static world. A bound row is not proof of successful firing,
 asset resolution, or the behavior of custom inventory and COG overrides.
+
+### Extended model linting, COG-aware Shadow Cuts, level health metrics, and full GUI/CLI/MCP parity
+
+- **`red-agent model-lint --parsec <model.3do> [...]` (`sed_model_lint`):** Runs RED's deep static 3DO audit (`auditModel3doParsec`) in
+  addition to standard loader/hierarchy checks, reporting non-planar faces, zero-area polygons, micro-distance unmerged
+  vertices, `dflt.mat` leaks, unused vertices/TVs/materials, extreme UV skew, sharp shared edges, and node cycles.
+- **`shadowCuts` COG-protection flags:** The `shadowCuts` operation accepts optional booleans `skipCogBoundSurfaces`
+  (skip splitting COG-bound surfaces while counting `cogProtectedSkips`) and `allowCogBindings` (permit splitting
+  COG-bound surfaces while preserving logical IDs).
+- **`red-agent level-metrics <level>` (`sed_level_metrics`):** Computes read-only structural level health metrics (sector graph loop count,
+  dead-end count, distinct floor elevations, lighting contrast `p90 - p10`, shadow surface share, material diversity,
+  ambient sound coverage, and multiplayer spawn/weapon spacing).
+- **Full CLI/MCP patch operation parity (`plan`/`apply` & `sed_plan`/`sed_apply`):** Added `ensureLogicalCogBindings`,
+  `setCogSplitPolicy`, `setSpotlight`, `setLightingAdjustment`, `clearLightingAdjustments`, `relightSurfaces`,
+  `relightLayers`, `setEmissiveOverride`, `setExtendedRgbLightingForJk`, `registerLinkedPrefab`, `placeLinkedPrefab`,
+  `detachLinkedPrefab`, `compileCsgBrushes`, `importConvexMeshSector`, `upsertSelectionSet`, `removeSelectionSet`,
+  `setEditorFlags`, `buildOptimizedTerrain`, `buildFlowingWater`, `cleaveSectorByThreeVertices`,
+  `extrudeSurfaceDirectional`, and `scatterThings`.
+- **Standalone CLI subcommands & 1:1 MCP tools:** Added `lower-split-cogs` (`sed_lower_split_cogs`), `play-from-here`
+  (`sed_play_from_here`), `cog-trace-parse` (`sed_cog_trace_parse`), `model-dissolve` (`sed_model_dissolve`),
+  `model-transplant-hierarchy` (`sed_model_transplant_hierarchy`), `mat-recipe-compile` (`sed_mat_recipe_compile`),
+  `mat-batch-cmp` (`sed_mat_batch_cmp`), `terrain-3do-tiles` (`sed_terrain_3do_tiles`), and `cutscene-dialogue-script`
+  (`sed_cutscene_dialogue_script`), plus `convert --strip-do-not-export` (`sed_convert` `stripDoNotExport`), `query`
+  collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,
+  `lightingAdjustments`), `cog-check` retail source `hazards`, and `validate` (`sed_diagnose`) `cog-difficulty-recycling`
+  and `jk-extended-rgb-non-retail` warnings.

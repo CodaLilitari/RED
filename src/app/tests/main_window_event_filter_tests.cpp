@@ -44806,7 +44806,7 @@ void runMainWindowEventFilterTests()
             invariantRedLightRamp);
 
         const QVector3D expectedOwnerTint =
-            render::classicSectorTintScale(owner.tint);
+            render::classicSectorTintScale(classicTintLevel.sectors[0].tint);
         const auto initialState = classicTintView.levelSurfaceRenderStateForTest(
             SurfaceRef{0, 0});
         check(initialState

@@ -3274,3 +3274,29 @@ incomplete layouts and shared roots containing resources from multiple supported
 8. Save the native `.sed` project.
 9. Export JKL/NDY and test it in the target game.
 10. Keep autosave history enabled and retain external backups for important milestones.
+
+<a id="21-advanced-authoring-diagnostics-and-viewport-tools"></a>
+
+## 21. Advanced authoring, diagnostics, and viewport tools
+
+- **Split-safe COG bindings & COG-aware Shadow Cuts:** Enable **View → Show All COG-Linked Geometry** to highlight
+  scripted sectors, surfaces, and Things continuously, or **View → Script-Only Pick Mode** to pick only COG-bound
+  entities. **Sector → Shadow Cuts…** offers **Skip COG-bound surfaces** so light cuts can either protect scripted
+  faces or propagate logical IDs cleanly for retail COG lowering.
+- **Lighting controls:** Under **Edit → Light**, use **Relight Selected Surfaces**, **Clear Lighting Adjustments**,
+  **Emissive Material Overrides…**, and **Extended RGB Lighting (OpenJKDF2 / MotS-in-JK)**.
+- **Workspace & isolation:** Under **View → Selection Sets**, use **Isolate Within N Adjoin Hops…**, **Toggle Pin Lock
+  on Selection**, and **Toggle Guide / Do-Not-Export Flag** to keep scale guides in `.sed` while stripping them from
+  runtime JKL exports. Toggle **View → Persist Angled Grid Across Views** and **View → Quad Multi-Viewport Layout** for
+  angled construction grids and simultaneous Perspective/Top/Front/Side views.
+- **Geometry, water, prefabs, and placement tools:** Use **Sector → Linked Prefabs** (**Register**, **Place**,
+  **Detach**), **Sector → Compile CSG Box Brush…**, **Sector → Import Convex 3DO as Sector…**, **Sector → Build
+  Optimized Heightmap Terrain…**, **Sector → Export Per-Sector 3DO Terrain Tiles…**, **Sector → Build Flowing Water
+  Channel…**, **Sector → Cleave Sector by 3 Selected Vertices**, **Surface → Directional / Slanted Extrude…**, and
+  **Thing → Scatter Things on Selected Surfaces…**.
+- **Diagnostics, asset tools, inspection, and quick testing:** Use **Map → Level Health Metrics…**, **Map → Import
+  Runtime COG Trace…**, **Map → Assign Logical COG IDs**, **Map → Lower Split Logical COGs…**, **Map → 3DO Parsec
+  Audit…**, **Map → 3DO Coplanar Dissolve…**, **Map → 3DO Transplant Hierarchy…**, **Map → Compile MAT Recipe
+  (.redmat.json)…**, **Map → Generate Cutscene Dialogue Script…**, **Map → Browse Mounted GOBs…** (with inline WAV
+  preview), **Map → Template Inheritance Tree…**, and **File → Play From Camera Here** (`Ctrl+G`). The COG script editor
+  provides autocomplete for retail JK/MotS verbs and hover signature tooltips from RED's verb registry.

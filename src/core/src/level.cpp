@@ -118,6 +118,17 @@ void Level::clear()
     ppunit = 320.0;
     lvisstring.clear();
     curId = 1;
+    nextLogicalId = 1;
+    cogLogicalBindings.clear();
+    lightingAdjustments.clear();
+    emissiveMaterialOverrides.clear();
+    selectionSets.clear();
+    linkedPrefabDefinitions.clear();
+    linkedPrefabInstances.clear();
+    extendedRgbLightingForJk = false;
+    holocronLights.clear();
+    holocronAmbientRaw.clear();
+    holocronCogsRaw.clear();
 }
 
 bool Level::canAllocateIds(const std::size_t count) const noexcept

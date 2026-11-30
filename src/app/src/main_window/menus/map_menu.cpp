@@ -5,12 +5,34 @@
 #include "ui/layers/layer_color_utils.hpp"
 #include "ui/lighting/light_bake_utils.hpp"
 
+#include "sed/assets/3do.hpp"
+#include "sed/assets/cmp.hpp"
+#include "sed/assets/gob.hpp"
+#include "sed/assets/mat_recipe.hpp"
+#include "sed/assets/model_parsec_lint.hpp"
+#include "sed/assets/model_topology_tools.hpp"
+#include "sed/assets/png.hpp"
+#include "sed/assets/runtime_cog_trace.hpp"
+#include "sed/level/cog_logical_bindings.hpp"
+#include "sed/level/cog_lowering.hpp"
+#include "sed/level/gameplay_assistants.hpp"
+#include "sed/level/level_health_metrics.hpp"
 #include "sed/level/seam_conform.hpp"
 #include "sed/level/statistics.hpp"
+#include "ui/assistants/cog_trace_review.hpp"
+#include "ui/audio/app_sound_player.hpp"
 
 #include <QApplication>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
+#include <QPushButton>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
 
+#include <fstream>
 #include <iterator>
 #include <cstring>
 #include <map>
@@ -765,6 +787,430 @@ void MainWindow::setupMapMenu(QMenu *mapMenu, QMenu *editMenu) {
     dialog.exec();
   });
   mapMenu->addAction(statisticsAction);
+
+  auto *healthMetricsAction = new QAction("Level &Health Metrics...", this);
+  healthMetricsAction->setObjectName("map.level_health_metrics");
+  healthMetricsAction->setToolTip(
+      "Show structural level-design health metrics (graph loops, shadow coverage, lighting contrast, verticality, MP spawn/weapon spacing).");
+  connect(healthMetricsAction, &QAction::triggered, this, [this]() {
+    const level::LevelHealthMetrics m = level::levelComputeHealthMetrics(document_.level());
+    const QString text = QStringLiteral(
+        "Sectors: %1  |  Surfaces: %2\n"
+        "Floor area: %3 JKU^2  |  Visible surfaces / 100 JKU^2: %4\n"
+        "Distinct materials: %5 (top material share: %6%)\n"
+        "Distinct prop templates: %7  |  Distinct floor heights: %8\n"
+        "Shadow surface share: %9%  |  Median corner light: %10  |  P90-P10 contrast: %11\n"
+        "Within-surface falloff: %12  |  Ambient sound sector share: %13%\n"
+        "Sector loops: %14 (%15 / 100 sectors)  |  Dead-end sectors: %16\n"
+        "COGs: %17  |  Player starts: %18 (area/start: %19, median spacing: %20 JKU)\n"
+        "Weapons: %21 (%22 kinds, %23 / 100 JKU^2, median start->weapon: %24 JKU)")
+        .arg(m.sectors).arg(m.surfaces)
+        .arg(m.floorAreaJku2, 0, 'f', 2).arg(m.visibleSurfacesPer100Jku2, 0, 'f', 2)
+        .arg(m.distinctMaterials).arg(m.topMaterialShare * 100.0, 0, 'f', 1)
+        .arg(m.distinctPropModels).arg(m.distinctFloorHeights)
+        .arg(m.shadowSurfaceShare * 100.0, 0, 'f', 1).arg(m.medianCornerLight, 0, 'f', 3)
+        .arg(m.lightContrastP90MinusP10, 0, 'f', 3)
+        .arg(m.meanWithinSurfaceLightFalloff, 0, 'f', 3).arg(m.ambientSoundSectorShare * 100.0, 0, 'f', 1)
+        .arg(m.sectorLoopCount).arg(m.sectorLoopsPer100Sectors, 0, 'f', 1).arg(m.deadEndSectors)
+        .arg(m.cogInstances).arg(m.playerStarts).arg(m.floorAreaPerStart, 0, 'f', 2)
+        .arg(m.medianStartSpacing, 0, 'f', 2)
+        .arg(m.weaponPickups).arg(m.distinctWeaponKinds).arg(m.weaponsPer100Jku2, 0, 'f', 2)
+        .arg(m.medianStartToWeaponDistance, 0, 'f', 2);
+    QMessageBox::information(this, QStringLiteral("Level Health Metrics"), text);
+  });
+  mapMenu->addAction(healthMetricsAction);
+
+  auto *importCogTraceAction = new QAction("Import Runtime COG &Trace...", this);
+  importCogTraceAction->setObjectName("map.import_runtime_cog_trace");
+  importCogTraceAction->setToolTip(
+      "Load a captured OpenJKDF2/OpenMotS cogtrace log into RED's interactive COG Trace Review dialog.");
+  connect(importCogTraceAction, &QAction::triggered, this, [this]() {
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Import Runtime COG Trace"), {},
+        QStringLiteral("COG Traces (*.txt *.log);;All Files (*)"));
+    if ( path.isEmpty() ) return;
+    std::ifstream in(path.toStdString(), std::ios::binary);
+    if ( !in )
+    {
+      QMessageBox::warning(this, QStringLiteral("Import Runtime COG Trace"),
+          QStringLiteral("Could not open trace file."));
+      return;
+    }
+    const std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const assets::RuntimeCogTraceDocument doc = assets::parseRuntimeCogTrace(content);
+    if ( !doc.ok )
+    {
+      QMessageBox::warning(this, QStringLiteral("Import Runtime COG Trace"),
+          QString::fromStdString(doc.error));
+      return;
+    }
+    QDialog *review = ui::assistants::createCogTraceReview(
+        this, doc.breakpoints, content, {}, {});
+    if ( review )
+    {
+      review->setAttribute(Qt::WA_DeleteOnClose);
+      review->show();
+    }
+  });
+  mapMenu->addAction(importCogTraceAction);
+
+  auto *assignLogicalCogsAction = new QAction("Assign Logical COG &IDs", this);
+  assignLogicalCogsAction->setObjectName("map.assign_logical_cog_ids");
+  connect(assignLogicalCogsAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() ) return;
+    std::size_t assigned = 0;
+    document_.applyUndoable("COG: Assign logical COG IDs", editor::DocumentDirty::Cogs,
+        [&](editor::DocumentState &state) -> bool {
+          assigned = level::levelEnsureCogLogicalBindings(state.level);
+          return assigned > 0;
+        });
+    statusBar()->showMessage(
+        QStringLiteral("Logical COG IDs: %1 assigned (%2 total bindings).")
+            .arg(assigned).arg(document_.level().cogLogicalBindings.size()),
+        5000);
+  });
+  mapMenu->addAction(assignLogicalCogsAction);
+
+  auto *lowerSplitCogsAction = new QAction("Lower Split Logical &COGs...", this);
+  lowerSplitCogsAction->setObjectName("map.lower_split_cogs");
+  connect(lowerSplitCogsAction, &QAction::triggered, this, [this]() {
+    const level::CogSourceResolver resolver = [this](const std::string_view name) -> std::optional<std::string> {
+      bool tooLarge = false;
+      const auto bytes = resources_.tryReadBinary(name, 2u * 1024u * 1024u, tooLarge);
+      if ( !bytes || tooLarge ) return std::nullopt;
+      return std::string(reinterpret_cast<const char *>(bytes->data()), bytes->size());
+    };
+    level::CogLoweringOptions options{};
+    options.target = document_.level().kind == ProjectType::MOTS
+        ? assets::CogPreflightTarget::mots : assets::CogPreflightTarget::jk;
+    const auto lowered = level::lowerSplitCogBindings(document_.level(), resolver, options);
+    if ( !lowered.ok )
+    {
+      QString details;
+      for ( const auto &d : lowered.diagnostics )
+        details += QStringLiteral("[%1] %2\n").arg(QString::fromStdString(d.code), QString::fromStdString(d.message));
+      QMessageBox::warning(this, QStringLiteral("Lower Split Logical COGs"),
+          details.isEmpty() ? QStringLiteral("Lowering failed.") : details);
+      return;
+    }
+    if ( !lowered.generatedScripts.empty() )
+    {
+      const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Save Generated Lowered COG Scripts"));
+      if ( !dir.isEmpty() )
+      {
+        for ( const auto &s : lowered.generatedScripts )
+        {
+          std::ofstream out((std::filesystem::path(dir.toStdString()) / s.fileName), std::ios::binary);
+          out.write(s.sourceText.data(), static_cast<std::streamsize>(s.sourceText.size()));
+        }
+      }
+    }
+    QMessageBox::information(this, QStringLiteral("Lower Split Logical COGs"),
+        QStringLiteral("Inspected: %1 | Fan-Out: %2 | Router Proxy: %3 | Primary Only: %4 | Generated scripts: %5")
+            .arg(lowered.bindingsInspected).arg(lowered.bindingsExpanded)
+            .arg(lowered.bindingsRouted).arg(lowered.bindingsPrimaryOnly)
+            .arg(lowered.generatedScripts.size()));
+  });
+  mapMenu->addAction(lowerSplitCogsAction);
+
+  auto *parsecAuditAction = new QAction("3DO &Parsec Audit...", this);
+  parsecAuditAction->setObjectName("map.model_parsec_audit");
+  connect(parsecAuditAction, &QAction::triggered, this, [this]() {
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("3DO Parsec Audit"), {},
+        QStringLiteral("3DO Models (*.3do);;All Files (*)"));
+    if ( path.isEmpty() ) return;
+    std::ifstream in(path.toStdString(), std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    try
+    {
+      const auto model = assets::loadFrom3DO(std::as_bytes(std::span(bytes.data(), bytes.size())),
+          { .lod = 0, .applyHierarchyTransforms = false, .auditSourceRecords = true });
+      const auto report = assets::auditModel3doParsec(model);
+      QString text = QStringLiteral("Passed: %1 | Errors: %2 | Warnings: %3 | Notes: %4\n")
+          .arg(report.passed ? "Yes" : "No").arg(report.errorCount).arg(report.warningCount).arg(report.noteCount);
+      for ( std::size_t i = 0; i < std::min<std::size_t>(report.issues.size(), 25u); ++i )
+      {
+        const auto &iss = report.issues[i];
+        text += QStringLiteral("\n[%1] %2").arg(QString::fromStdString(iss.code), QString::fromStdString(iss.message));
+      }
+      QMessageBox::information(this, QStringLiteral("3DO Parsec Audit"), text);
+    }
+    catch ( const std::exception &e )
+    {
+      QMessageBox::warning(this, QStringLiteral("3DO Parsec Audit"), QString::fromUtf8(e.what()));
+    }
+  });
+  mapMenu->addAction(parsecAuditAction);
+
+  auto *modelDissolveAction = new QAction("3DO Coplanar &Dissolve...", this);
+  modelDissolveAction->setObjectName("map.model_coplanar_dissolve");
+  connect(modelDissolveAction, &QAction::triggered, this, [this]() {
+    const QString inPath = QFileDialog::getOpenFileName(this, QStringLiteral("Select Input 3DO"), {},
+        QStringLiteral("3DO Models (*.3do);;All Files (*)"));
+    if ( inPath.isEmpty() ) return;
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Save Dissolved 3DO"), {},
+        QStringLiteral("3DO Models (*.3do);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    std::ifstream in(inPath.toStdString(), std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    try
+    {
+      auto model = assets::loadFrom3DO(std::as_bytes(std::span(bytes.data(), bytes.size())),
+          { .lod = 0, .applyHierarchyTransforms = false });
+      const auto res = assets::dissolveCoplanarTriangles3do(model);
+      if ( !res.ok ) { QMessageBox::warning(this, QStringLiteral("3DO Coplanar Dissolve"), QString::fromStdString(res.error)); return; }
+      const std::string saved = assets::saveTo3DO(model);
+      std::ofstream out(outPath.toStdString(), std::ios::binary);
+      out.write(saved.data(), static_cast<std::streamsize>(saved.size()));
+      QMessageBox::information(this, QStringLiteral("3DO Coplanar Dissolve"),
+          QStringLiteral("Dissolved %1 triangle pair(s): %2 -> %3 faces.")
+              .arg(res.pairsDissolved).arg(res.facesBefore).arg(res.facesAfter));
+    }
+    catch ( const std::exception &e )
+    {
+      QMessageBox::warning(this, QStringLiteral("3DO Coplanar Dissolve"), QString::fromUtf8(e.what()));
+    }
+  });
+  mapMenu->addAction(modelDissolveAction);
+
+  auto *modelTransplantAction = new QAction("3DO &Transplant Hierarchy...", this);
+  modelTransplantAction->setObjectName("map.model_transplant_hierarchy");
+  connect(modelTransplantAction, &QAction::triggered, this, [this]() {
+    const QString targetPath = QFileDialog::getOpenFileName(this, QStringLiteral("Select Target 3DO"), {},
+        QStringLiteral("3DO Models (*.3do);;All Files (*)"));
+    if ( targetPath.isEmpty() ) return;
+    const QString donorPath = QFileDialog::getOpenFileName(this, QStringLiteral("Select Donor 3DO"), {},
+        QStringLiteral("3DO Models (*.3do);;All Files (*)"));
+    if ( donorPath.isEmpty() ) return;
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Save Transplanted 3DO"), {},
+        QStringLiteral("3DO Models (*.3do);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    try
+    {
+      std::ifstream tin(targetPath.toStdString(), std::ios::binary);
+      std::ifstream din(donorPath.toStdString(), std::ios::binary);
+      const std::string tbytes((std::istreambuf_iterator<char>(tin)), std::istreambuf_iterator<char>());
+      const std::string dbytes((std::istreambuf_iterator<char>(din)), std::istreambuf_iterator<char>());
+      auto target = assets::loadFrom3DO(std::as_bytes(std::span(tbytes.data(), tbytes.size())), { .lod = 0, .applyHierarchyTransforms = false });
+      const auto donor = assets::loadFrom3DO(std::as_bytes(std::span(dbytes.data(), dbytes.size())), { .lod = 0, .applyHierarchyTransforms = false });
+      std::vector<assets::HierarchyNodeMapping> mappings;
+      for ( std::size_t i = 0; i < donor.nodes.size(); ++i )
+      {
+        const std::int32_t meshIdx = i < target.meshes.size() ? static_cast<std::int32_t>(i) : -1;
+        mappings.push_back({ donor.nodes[i].name, meshIdx, {} });
+      }
+      const auto res = assets::transplantModelHierarchy(target, donor, mappings);
+      if ( !res.ok ) { QMessageBox::warning(this, QStringLiteral("3DO Transplant Hierarchy"), QString::fromStdString(res.error)); return; }
+      const std::string saved = assets::saveTo3DO(target);
+      std::ofstream out(outPath.toStdString(), std::ios::binary);
+      out.write(saved.data(), static_cast<std::streamsize>(saved.size()));
+      QMessageBox::information(this, QStringLiteral("3DO Transplant Hierarchy"),
+          QStringLiteral("Transplanted %1 hierarchy node(s).").arg(res.nodesTransplanted));
+    }
+    catch ( const std::exception &e )
+    {
+      QMessageBox::warning(this, QStringLiteral("3DO Transplant Hierarchy"), QString::fromUtf8(e.what()));
+    }
+  });
+  mapMenu->addAction(modelTransplantAction);
+
+  auto *compileMatRecipeAction = new QAction("Compile MAT &Recipe (.redmat.json)...", this);
+  compileMatRecipeAction->setObjectName("map.compile_mat_recipe");
+  connect(compileMatRecipeAction, &QAction::triggered, this, [this]() {
+    const QString recipePath = QFileDialog::getOpenFileName(this, QStringLiteral("Open MAT Recipe"), {},
+        QStringLiteral("MAT Recipes (*.redmat.json *.json);;All Files (*)"));
+    if ( recipePath.isEmpty() ) return;
+    std::ifstream rin(recipePath.toStdString(), std::ios::binary);
+    const std::string rtext((std::istreambuf_iterator<char>(rin)), std::istreambuf_iterator<char>());
+    const auto recipe = assets::parseMatRecipeJson(rtext);
+    if ( !recipe ) { QMessageBox::warning(this, QStringLiteral("Compile MAT Recipe"), QStringLiteral("Invalid .redmat.json recipe.")); return; }
+    const QStringList pngPaths = QFileDialog::getOpenFileNames(this, QStringLiteral("Select Source PNG Cels"), {},
+        QStringLiteral("PNG Images (*.png);;All Files (*)"));
+    if ( pngPaths.isEmpty() ) return;
+    std::optional<assets::CmpPalette> pal;
+    if ( recipe->format == assets::MatRecipeFormat::Indexed8 )
+    {
+      const QString cmpPath = QFileDialog::getOpenFileName(this, QStringLiteral("Select Target CMP Colormap"), {},
+          QStringLiteral("Colormaps (*.cmp);;All Files (*)"));
+      if ( cmpPath.isEmpty() ) return;
+      std::ifstream cin(cmpPath.toStdString(), std::ios::binary);
+      const std::string cbytes((std::istreambuf_iterator<char>(cin)), std::istreambuf_iterator<char>());
+      pal = assets::parseCmpPalette(std::as_bytes(std::span(cbytes.data(), cbytes.size())));
+      if ( !pal ) { QMessageBox::warning(this, QStringLiteral("Compile MAT Recipe"), QStringLiteral("Invalid CMP colormap.")); return; }
+    }
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Save Compiled MAT"), {},
+        QStringLiteral("MAT Textures (*.mat);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    try
+    {
+      std::vector<assets::RgbaImage> cels;
+      for ( const QString &p : pngPaths )
+      {
+        std::ifstream pin(p.toStdString(), std::ios::binary);
+        const std::string pbytes((std::istreambuf_iterator<char>(pin)), std::istreambuf_iterator<char>());
+        cels.push_back(assets::decodePng(std::as_bytes(std::span(pbytes.data(), pbytes.size()))));
+      }
+      const auto res = assets::compileMatRecipe(*recipe, cels, pal ? &*pal : nullptr);
+      if ( !res.ok ) { QMessageBox::warning(this, QStringLiteral("Compile MAT Recipe"), QString::fromStdString(res.error)); return; }
+      std::ofstream out(outPath.toStdString(), std::ios::binary);
+      out.write(reinterpret_cast<const char *>(res.mat.bytes.data()), static_cast<std::streamsize>(res.mat.bytes.size()));
+      QMessageBox::information(this, QStringLiteral("Compile MAT Recipe"), QStringLiteral("Compiled MAT recipe successfully."));
+    }
+    catch ( const std::exception &e )
+    {
+      QMessageBox::warning(this, QStringLiteral("Compile MAT Recipe"), QString::fromUtf8(e.what()));
+    }
+  });
+  mapMenu->addAction(compileMatRecipeAction);
+
+  auto *dialogueCutsceneAction = new QAction("Generate Cutscene &Dialogue Script...", this);
+  dialogueCutsceneAction->setObjectName("map.generate_cutscene_dialogue");
+  connect(dialogueCutsceneAction, &QAction::triggered, this, [this]() {
+    bool ok = false;
+    const QString keysText = QInputDialog::getText(this, QStringLiteral("Cutscene Dialogue Script"),
+        QStringLiteral("Comma-separated UNI string keys (e.g. 1001,1002):"),
+        QLineEdit::Normal, QStringLiteral("1001,1002"), &ok);
+    if ( !ok || keysText.trimmed().isEmpty() ) return;
+    const double dur = QInputDialog::getDouble(this, QStringLiteral("Cutscene Dialogue Script"),
+        QStringLiteral("Duration per cue (seconds):"), 2.5, 0.25, 60.0, 2, &ok);
+    if ( !ok ) return;
+    level::CutsceneAssistantRequest req{};
+    for ( const QString &tok : keysText.split(',', Qt::SkipEmptyParts) )
+    {
+      bool numOk = false;
+      const int key = tok.trimmed().toInt(&numOk);
+      if ( numOk ) req.dialogueCues.push_back({ key, dur, true });
+    }
+    if ( req.dialogueCues.empty() ) return;
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Save Cutscene Dialogue COG"), {},
+        QStringLiteral("COG Scripts (*.cog);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    const std::string text = level::buildCutsceneDialogueScriptText(req);
+    std::ofstream out(outPath.toStdString(), std::ios::binary);
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    QMessageBox::information(this, QStringLiteral("Cutscene Dialogue Script"),
+        QStringLiteral("Saved skip-safe dialogue cutscene script (%1 cues).").arg(req.dialogueCues.size()));
+  });
+  mapMenu->addAction(dialogueCutsceneAction);
+
+  auto *browseGobsAction = new QAction("Browse Mounted &GOBs...", this);
+  browseGobsAction->setObjectName("map.browse_mounted_gobs");
+  browseGobsAction->setToolTip(
+      "Browse entries inside mounted GOB/GOO archives with search filtering and inline WAV audio preview.");
+  connect(browseGobsAction, &QAction::triggered, this, [this]() {
+    QDialog dialog(this);
+    dialog.setObjectName("map.browse_mounted_gobs.dialog");
+    dialog.setWindowTitle(QStringLiteral("Mounted GOB / GOO Browser"));
+    dialog.resize(620, 440);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *filterEdit = new QLineEdit(&dialog);
+    filterEdit->setPlaceholderText(QStringLiteral("Filter entries (e.g. .wav, .mat, .3do, .cog)..."));
+    layout->addWidget(filterEdit);
+    auto *list = new QListWidget(&dialog);
+    layout->addWidget(list);
+    auto *btnRow = new QHBoxLayout();
+    auto *playBtn = new QPushButton(QStringLiteral("Play WAV"), &dialog);
+    auto *stopBtn = new QPushButton(QStringLiteral("Stop Audio"), &dialog);
+    auto *closeBtn = new QPushButton(QStringLiteral("Close"), &dialog);
+    btnRow->addWidget(playBtn);
+    btnRow->addWidget(stopBtn);
+    btnRow->addStretch();
+    btnRow->addWidget(closeBtn);
+    layout->addLayout(btnRow);
+
+    struct RowRef { std::size_t gobIndex; std::string entryName; };
+    std::vector<RowRef> rows{};
+    const auto &gobs = resources_.gobs();
+    for ( std::size_t gi = 0; gi < gobs.size(); ++gi )
+    {
+      const QString gobName = QString::fromStdString(gobs[gi].path().filename().string());
+      for ( const assets::GobEntry &e : gobs[gi].entries() )
+      {
+        const std::size_t idx = rows.size();
+        rows.push_back(RowRef{ gi, e.name });
+        auto *item = new QListWidgetItem(
+            QStringLiteral("[%1] %2 (%3 B)").arg(gobName, QString::fromStdString(e.name)).arg(e.size), list);
+        item->setData(Qt::UserRole, static_cast<qulonglong>(idx));
+      }
+    }
+    connect(filterEdit, &QLineEdit::textChanged, &dialog, [list](const QString &needle) {
+      for ( int i = 0; i < list->count(); ++i )
+      {
+        QListWidgetItem *it = list->item(i);
+        it->setHidden(!needle.isEmpty() && !it->text().contains(needle, Qt::CaseInsensitive));
+      }
+    });
+    connect(playBtn, &QPushButton::clicked, &dialog, [this, list, &rows, &gobs]() {
+      QListWidgetItem *cur = list->currentItem();
+      if ( !cur ) return;
+      const std::size_t idx = static_cast<std::size_t>(cur->data(Qt::UserRole).toULongLong());
+      if ( idx >= rows.size() ) return;
+      const RowRef &r = rows[idx];
+      if ( r.gobIndex >= gobs.size() ) return;
+      try
+      {
+        std::vector<std::byte> bytes = gobs[r.gobIndex].read(r.entryName);
+        (void)ui::audio::AppSoundPlayer::instance().playBytes(
+            ui::audio::SoundPlaybackOwner::resourcePicker, r.entryName, std::move(bytes), false, 0.8);
+      }
+      catch ( ... ) {}
+    });
+    connect(stopBtn, &QPushButton::clicked, &dialog, []() {
+      ui::audio::AppSoundPlayer::instance().stop(ui::audio::SoundPlaybackOwner::resourcePicker);
+    });
+    connect(closeBtn, &QPushButton::clicked, &dialog, &QDialog::accept);
+    dialog.exec();
+    ui::audio::AppSoundPlayer::instance().stop(ui::audio::SoundPlaybackOwner::resourcePicker);
+  });
+  mapMenu->addAction(browseGobsAction);
+
+  auto *templateTreeAction = new QAction("Template &Inheritance Tree...", this);
+  templateTreeAction->setObjectName("map.template_inheritance_tree");
+  templateTreeAction->setToolTip(
+      "Inspect parent-child template inheritance across all loaded game and level Thing templates.");
+  connect(templateTreeAction, &QAction::triggered, this, [this]() {
+    QDialog dialog(this);
+    dialog.setObjectName("map.template_inheritance_tree.dialog");
+    dialog.setWindowTitle(QStringLiteral("Template Inheritance Tree"));
+    dialog.resize(560, 460);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *tree = new QTreeWidget(&dialog);
+    tree->setHeaderLabels({ QStringLiteral("Template"), QStringLiteral("Parent") });
+    layout->addWidget(tree);
+
+    std::map<std::string, QTreeWidgetItem*> itemsByLower{};
+    std::vector<const ThingTemplate*> allTpls{};
+    for ( std::size_t i = 0; i < templates_.size(); ++i )
+    {
+      if ( const ThingTemplate *t = templates_.get(i) ) allTpls.push_back(t);
+    }
+    for ( const ThingTemplate *t : allTpls )
+    {
+      auto *item = new QTreeWidgetItem({ QString::fromStdString(t->name), QString::fromStdString(t->parent) });
+      itemsByLower.emplace(sed::text::lowerAscii(t->name), item);
+    }
+    for ( const ThingTemplate *t : allTpls )
+    {
+      QTreeWidgetItem *item = itemsByLower[sed::text::lowerAscii(t->name)];
+      const std::string lowerParent = sed::text::lowerAscii(t->parent);
+      const auto pit = (!lowerParent.empty() && lowerParent != "none")
+          ? itemsByLower.find(lowerParent) : itemsByLower.end();
+      if ( pit != itemsByLower.end() && pit->second != item )
+      {
+        pit->second->addChild(item);
+      }
+      else
+      {
+        tree->addTopLevelItem(item);
+      }
+    }
+    tree->sortItems(0, Qt::AscendingOrder);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.exec();
+  });
+  mapMenu->addAction(templateTreeAction);
 
   // Sealed-seam T-junctions: the core pass behind the agent's conformSeams,
   // as one undoable edit. Exact corners are inserted without asking; corners

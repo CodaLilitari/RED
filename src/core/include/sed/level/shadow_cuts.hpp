@@ -61,6 +61,10 @@ struct ShadowCutOptions
     std::int32_t maxDepth{ 8 };
     /** selectedReceivers only: 1..256 distinct faces; never inferred from lights. */
     std::vector<SurfaceRef> surfaces{};
+    /** Skip cutting any surface bound to a placed COG (either directly or via logicalId). */
+    bool skipCogBoundSurfaces{ false };
+    /** Automatically assign/propagate persistent logical IDs for placed COG bindings across cuts. */
+    bool preserveLogicalCogBindings{ true };
 };
 
 // Cumulative copied/scanned geometry, shared by receiver operations in a patch. Each cut
@@ -97,6 +101,10 @@ struct ShadowCutResult
     std::int32_t refusedCuts{};
     /** Cuts skipped because a surface would pass the engine's 24-corner limit. */
     std::int32_t cornerLimitSkips{};
+    /** Surfaces skipped because they are COG-protected (Protect policy or skipCogBoundSurfaces). */
+    std::int32_t cogProtectedSkips{};
+    /** Original surfaces bound to placed COGs that were split into multiple pieces. */
+    std::vector<SurfaceRef> splitCogSurfaces{};
     /** Lights inside no sector cast nothing and are counted here. */
     std::int32_t lightsOutside{};
     /** True when a light's walk through the openings hit the visit cap. */

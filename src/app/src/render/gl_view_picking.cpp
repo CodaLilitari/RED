@@ -1,4 +1,5 @@
 #include "gl_view_common.hpp"
+#include "sed/level/cog_logical_bindings.hpp"
 #include "render/picking/depth_readback_utils.hpp"
 #include "render/picking/viewport_pick_cycle_utils.hpp"
 
@@ -144,6 +145,13 @@ std::optional<level::SurfacePickHit> GlView::firstVisibleLevelFace(
     const auto hits = surfacePickIndex_.pickSurfaces(
         *level_, rayOrigin, direction,
         static_cast<double>(rayLength));
+    std::vector<SurfaceRef> cogSurfaces{};
+    std::vector<std::int32_t> cogSectors{};
+    if ( scriptOnlyPickMode_ )
+    {
+        cogSurfaces = sed::level::levelCollectCogBoundSurfaces(*level_);
+        cogSectors = sed::level::levelCollectCogBoundSectors(*level_);
+    }
     for (const sed::level::SurfacePickHit& hit : hits)
     {
         if (hit.surface.sector < 0 || hit.surface.surface < 0
@@ -151,6 +159,15 @@ std::optional<level::SurfacePickHit> GlView::firstVisibleLevelFace(
                 >= level_->sectors.size())
         {
             continue;
+        }
+        if ( scriptOnlyPickMode_ )
+        {
+            const bool boundSurf = std::find(cogSurfaces.begin(), cogSurfaces.end(), hit.surface) != cogSurfaces.end();
+            const bool boundSec = std::find(cogSectors.begin(), cogSectors.end(), hit.surface.sector) != cogSectors.end();
+            if ( !boundSurf && !boundSec )
+            {
+                continue;
+            }
         }
         const Sector& sector = level_->sectors[
             static_cast<std::size_t>(hit.surface.sector)];

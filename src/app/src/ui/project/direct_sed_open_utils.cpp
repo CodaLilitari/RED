@@ -101,6 +101,7 @@ DirectSedOpenResult loadDirectSedDocument(const std::filesystem::path& path)
 
     (void)assets::applySedLightRgbSection(result.level, optionalSections);
     (void)assets::applySedArchAuthoringSection(result.level, optionalSections);
+    assets::applySedExtendedSections(result.level, optionalSections);
 
     result.editorStateSectionPresent = std::any_of(
         optionalSections.begin(), optionalSections.end(),

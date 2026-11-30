@@ -51,4 +51,25 @@ void validateGameTestLevelName(std::string_view name);
  */
 GameLaunchPlan prepareGameLaunch(const GameLaunchRequest& request);
 
+struct PlayFromHereResult
+{
+    bool ok{ false };
+    Level level{};
+    std::int32_t spawnSector{ -1 };
+    std::int32_t spawnThingIndex{ -1 };
+    std::string error{};
+};
+
+/**
+ * Produces a test-ready copy of `level` with `walkplayer` repositioned to
+ * `cameraPos` and `cameraYawDeg` inside its containing (or nearest) sector,
+ * optionally stripping `EF_DoNotExport` guide entities without mutating the
+ * authored level.
+ */
+[[nodiscard]] PlayFromHereResult levelCreatePlayFromHereCopy(
+    const Level& level,
+    const TVector& cameraPos,
+    double cameraYawDeg,
+    bool stripDoNotExport = true);
+
 } // namespace sed::level
