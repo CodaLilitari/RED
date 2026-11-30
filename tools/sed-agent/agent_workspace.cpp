@@ -38,6 +38,8 @@
 #include "sed/assets/material_dimensions.hpp"
 #include "sed/level/sector_import_export.hpp"
 #include "sed/level/model_sector_clip.hpp"
+#include "sed/level/craft_audit.hpp"
+#include "sed/assets/episode.hpp"
 #include "sed/assets/jpeg.hpp"
 #include "sed/assets/obj_import.hpp"
 #include "sed/assets/png.hpp"
@@ -7887,6 +7889,238 @@ Json cmdLevelMetrics(const std::vector<std::string>& args)
     return out;
 }
 
+Json cmdCraftAudit(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 2 )
+        fail(kExitUsage, "craft-audit requires <level> [request.json|-]");
+    const fs::path inputPath = args[0];
+    Json request = Json::makeObject();
+    if ( args.size() == 2 )
+    {
+        request = readRequest(args[1]);
+        if ( !request.isObject() ) fail(kExitUsage, "craft-audit request must be a JSON object");
+        checkSchemaVersion(request);
+        for ( const auto& [key, value] : request.object )
+        {
+            (void)value;
+            if ( key != "schemaVersion" && key != "inputSha256" && key != "mode"
+                && key != "resourceRoots" && key != "gobs" && key != "episodePath"
+                && key != "maxLightTargets" )
+            {
+                fail(kExitUsage, "Unknown field '" + key + "' in craft-audit request");
+            }
+        }
+    }
+    const auto doc = openDocument(inputPath);
+    if ( args.size() == 2 ) checkRevision(doc, request);
+
+    sed::level::CraftAuditOptions opts{};
+    if ( const Json* mode = request.find("mode") )
+    {
+        if ( mode->type != Json::Type::String ) fail(kExitUsage, "'mode' must be \"auto\", \"sp\" or \"mp\"");
+        const std::string ms = lower(mode->str);
+        if ( ms == "auto" ) opts.mode = sed::level::CraftAuditMode::Auto;
+        else if ( ms == "sp" || ms == "singleplayer" ) opts.mode = sed::level::CraftAuditMode::SinglePlayer;
+        else if ( ms == "mp" || ms == "multiplayer" ) opts.mode = sed::level::CraftAuditMode::Multiplayer;
+        else fail(kExitUsage, "'mode' must be \"auto\", \"sp\" or \"mp\"");
+    }
+    if ( const Json* mlt = request.find("maxLightTargets") )
+    {
+        if ( mlt->type != Json::Type::Number || !std::isfinite(mlt->number)
+            || std::floor(mlt->number) != mlt->number || mlt->number < 1 || mlt->number > 64 )
+            fail(kExitUsage, "'maxLightTargets' must be an integer in 1..64");
+        opts.maxLightTargets = static_cast<std::size_t>(mlt->number);
+    }
+
+    sed::assets::ResourceLocator locator;
+    bool hasResources = false;
+    if ( const Json* roots = request.find("resourceRoots") )
+    {
+        if ( roots->type != Json::Type::Array ) fail(kExitUsage, "'resourceRoots' must be an array of paths");
+        for ( const Json& r : roots->array )
+        {
+            if ( r.type != Json::Type::String ) fail(kExitUsage, "'resourceRoots' entries must be strings");
+            locator.addRoot(fs::path(r.str));
+            hasResources = true;
+        }
+    }
+    if ( const Json* gobs = request.find("gobs") )
+    {
+        if ( gobs->type != Json::Type::Array ) fail(kExitUsage, "'gobs' must be an array of paths");
+        for ( const Json& g : gobs->array )
+        {
+            if ( g.type != Json::Type::String ) fail(kExitUsage, "'gobs' entries must be strings");
+            const auto archivePath = fs::path(g.str);
+            const auto bytes = readArchiveBytes(archivePath);
+            admitCapturedArchive(bytes, archivePath);
+            locator.mountGob(sed::assets::GobArchive::fromBytes(toBytes(bytes), archivePath));
+            hasResources = true;
+        }
+    }
+    if ( hasResources )
+    {
+        opts.resources = &locator;
+    }
+
+    auto tryParseEpisode = [&](const fs::path& epPath) {
+        std::error_code ec;
+        if ( !fs::is_regular_file(epPath, ec) ) return;
+        try
+        {
+            const std::string epText = readFileBytes(epPath, 1024u * 1024u);
+            std::istringstream epIn(epText);
+            const sed::assets::EpisodeFile ep = sed::assets::loadFromEpisodeJk(epIn);
+            opts.episodeType = ep.type;
+        }
+        catch ( ... ) {}
+    };
+    if ( const Json* ep = request.find("episodePath") )
+    {
+        if ( ep->type != Json::Type::String || ep->str.empty() )
+            fail(kExitUsage, "'episodePath' must be a non-empty path string");
+        const std::string epText = readFileBytes(fs::path(ep->str), 1024u * 1024u);
+        std::istringstream epIn(epText);
+        try
+        {
+            opts.episodeType = sed::assets::loadFromEpisodeJk(epIn).type;
+        }
+        catch ( const std::exception& ex )
+        {
+            failCoded(kExitInput, "invalidEpisodeJk", std::string("Failed to parse episode.jk: ") + ex.what());
+        }
+    }
+    else if ( !hasResources || !locator.tryReadBinary("episode.jk", 1024u * 1024u).has_value() )
+    {
+        // Best-effort read-only check for sibling or parent episode.jk when present.
+        const fs::path parent = inputPath.parent_path();
+        if ( !parent.empty() )
+        {
+            tryParseEpisode(parent / "episode.jk");
+            if ( !opts.episodeType.has_value() && !parent.parent_path().empty() )
+                tryParseEpisode(parent.parent_path() / "episode.jk");
+        }
+    }
+
+    const sed::level::CraftAuditReport audit = sed::level::levelRunCraftAudit(doc.level, opts);
+
+    Json metrics = Json::makeObject();
+    const auto& h = audit.health;
+    metrics.set("sectors", Json::makeNumber(static_cast<double>(h.sectors)));
+    metrics.set("surfaces", Json::makeNumber(static_cast<double>(h.surfaces)));
+    metrics.set("floorAreaJku2", Json::makeNumber(h.floorAreaJku2));
+    metrics.set("distinctMaterials", Json::makeNumber(static_cast<double>(h.distinctMaterials)));
+    metrics.set("dominantMaterialShare", Json::makeNumber(h.topMaterialShare));
+    metrics.set("visibleDefaultMatSurfaces", Json::makeNumber(static_cast<double>(audit.visibleDefaultMatSurfaces)));
+    metrics.set("distinctPropModels", Json::makeNumber(static_cast<double>(h.distinctPropModels)));
+    metrics.set("distinctFloorHeights", Json::makeNumber(static_cast<double>(h.distinctFloorHeights)));
+    metrics.set("medianCornerLight", Json::makeNumber(h.medianCornerLight));
+    metrics.set("shadowSurfaceShare", Json::makeNumber(h.shadowSurfaceShare));
+    metrics.set("lightContrastP90MinusP10", Json::makeNumber(h.lightContrastP90MinusP10));
+    metrics.set("meanWithinSurfaceLightFalloff", Json::makeNumber(h.meanWithinSurfaceLightFalloff));
+    metrics.set("maxLightInterpolationLoss", Json::makeNumber(audit.maxLightInterpolationLoss));
+    metrics.set("meanLightInterpolationLoss", Json::makeNumber(audit.meanLightInterpolationLoss));
+    metrics.set("minPlayableSectorAmbient", Json::makeNumber(audit.minPlayableSectorAmbient));
+    metrics.set("playableSectorsChecked", Json::makeNumber(static_cast<double>(audit.playableSectorsChecked)));
+    metrics.set("sectorsBelowAmbient025", Json::makeNumber(static_cast<double>(audit.sectorsBelowAmbient025)));
+    metrics.set("sectorsBelowAmbient030", Json::makeNumber(static_cast<double>(audit.sectorsBelowAmbient030)));
+    metrics.set("crossSector3doAmbientSeams", Json::makeNumber(static_cast<double>(audit.crossSector3doAmbientSeams)));
+    metrics.set("doubleTintSurfaces", Json::makeNumber(static_cast<double>(audit.doubleTintSurfaces)));
+    metrics.set("medianTexelsPerUnit", Json::makeNumber(audit.medianTexelsPerUnit));
+    metrics.set("texelDensityOutliers", Json::makeNumber(static_cast<double>(audit.texelDensityOutliers)));
+    metrics.set("texelDensityOutlierShare", Json::makeNumber(audit.texelDensityOutlierShare));
+    metrics.set("tJunctionCount", Json::makeNumber(static_cast<double>(audit.tJunctionCount)));
+    metrics.set("tJunctionScanComplete", Json::makeBool(audit.tJunctionScanComplete));
+    metrics.set("maxSurfaceCorners", Json::makeNumber(static_cast<double>(audit.maxSurfaceCorners)));
+    metrics.set("surfacesNearCornerLimit", Json::makeNumber(static_cast<double>(audit.surfacesNearCornerLimit)));
+    metrics.set("surfacesOverCornerLimit", Json::makeNumber(static_cast<double>(audit.surfacesOverCornerLimit)));
+    metrics.set("skyMatsChecked", Json::makeNumber(static_cast<double>(audit.skyMatsChecked)));
+    metrics.set("skyMatsWithExtraMips", Json::makeNumber(static_cast<double>(audit.skyMatsWithExtraMips)));
+    metrics.set("matsOverRetailMipLimit", Json::makeNumber(static_cast<double>(audit.matsOverRetailMipLimit)));
+    metrics.set("steepRampSurfaces", Json::makeNumber(static_cast<double>(audit.steepRampSurfaces)));
+    metrics.set("steepestWalkableNormalZ", Json::makeNumber(audit.steepestWalkableNormalZ));
+    metrics.set("narrowStairTreads", Json::makeNumber(static_cast<double>(audit.narrowStairTreads)));
+    metrics.set("minStairTreadDepth", Json::makeNumber(audit.minStairTreadDepth));
+    metrics.set("sectorLoopCount", Json::makeNumber(static_cast<double>(h.sectorLoopCount)));
+    metrics.set("sectorLoopsPer100Sectors", Json::makeNumber(h.sectorLoopsPer100Sectors));
+    metrics.set("deadEndSectors", Json::makeNumber(static_cast<double>(h.deadEndSectors)));
+    metrics.set("playerStarts", Json::makeNumber(static_cast<double>(h.playerStarts)));
+    metrics.set("floorAreaPerStart", Json::makeNumber(h.floorAreaPerStart));
+    metrics.set("weaponPickups", Json::makeNumber(static_cast<double>(h.weaponPickups)));
+    metrics.set("distinctWeaponKinds", Json::makeNumber(static_cast<double>(h.distinctWeaponKinds)));
+    metrics.set("weaponsPer100Jku2", Json::makeNumber(h.weaponsPer100Jku2));
+    metrics.set("episodeTypeChecked", Json::makeBool(audit.episodeTypeChecked));
+    metrics.set("episodeType", Json::makeNumber(static_cast<double>(audit.episodeType)));
+    metrics.set("spareMaterialSlots", Json::makeNumber(static_cast<double>(audit.spareMaterialSlots)));
+
+    Json findingsJson = Json::makeArray();
+    for ( const auto& f : audit.findings )
+    {
+        Json row = Json::makeObject();
+        row.set("code", Json::makeString(f.code));
+        row.set("severity", Json::makeString(
+            f.severity == sed::level::CraftFindingSeverity::Error ? "error"
+            : f.severity == sed::level::CraftFindingSeverity::Warning ? "warning" : "advisory"));
+        row.set("category", Json::makeString(f.category));
+        row.set("metric", Json::makeString(f.metric));
+        row.set("value", Json::makeNumber(f.value));
+        row.set("target", Json::makeString(f.target));
+        row.set("message", Json::makeString(f.message));
+        if ( !f.surfaces.empty() )
+        {
+            Json arr = Json::makeArray();
+            for ( const auto& sr : f.surfaces )
+            {
+                Json p = Json::makeArray();
+                p.array = { Json::makeNumber(sr.sector), Json::makeNumber(sr.surface) };
+                arr.array.push_back(std::move(p));
+            }
+            row.set("surfaces", std::move(arr));
+        }
+        if ( !f.sectors.empty() )
+        {
+            Json arr = Json::makeArray();
+            for ( const auto s : f.sectors ) arr.array.push_back(Json::makeNumber(s));
+            row.set("sectors", std::move(arr));
+        }
+        if ( !f.things.empty() )
+        {
+            Json arr = Json::makeArray();
+            for ( const auto t : f.things ) arr.array.push_back(Json::makeNumber(t));
+            row.set("things", std::move(arr));
+        }
+        findingsJson.array.push_back(std::move(row));
+    }
+
+    Json targetsJson = Json::makeArray();
+    for ( const auto& t : audit.lightSubdivisionTargets )
+    {
+        Json row = Json::makeObject();
+        Json sr = Json::makeArray();
+        sr.array = { Json::makeNumber(t.surface.sector), Json::makeNumber(t.surface.surface) };
+        row.set("surface", std::move(sr));
+        row.set("cornerMeanLight", Json::makeNumber(t.cornerMeanLight));
+        row.set("centroidExpectedLight", Json::makeNumber(t.centroidExpectedLight));
+        row.set("interpolationLoss", Json::makeNumber(t.interpolationLoss));
+        row.set("surfaceArea", Json::makeNumber(t.surfaceArea));
+        targetsJson.array.push_back(std::move(row));
+    }
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("craft-audit"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("craftScore", Json::makeNumber(static_cast<double>(audit.craftScore)));
+    out.set("grade", Json::makeString(audit.grade));
+    out.set("multiplayer", Json::makeBool(audit.multiplayer));
+    out.set("errorCount", Json::makeNumber(static_cast<double>(audit.errorCount)));
+    out.set("warningCount", Json::makeNumber(static_cast<double>(audit.warningCount)));
+    out.set("advisoryCount", Json::makeNumber(static_cast<double>(audit.advisoryCount)));
+    out.set("metrics", std::move(metrics));
+    out.set("findings", std::move(findingsJson));
+    out.set("lightSubdivisionTargets", std::move(targetsJson));
+    return out;
+}
+
 Json cmdTerrain3do(const std::vector<std::string>& args)
 {
     if (args.size() < 2)
@@ -11640,6 +11874,7 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "terrain-3do") return cmdTerrain3do(args);
     if (command == "statistics") return cmdStatistics(args);
     if (command == "level-metrics") return cmdLevelMetrics(args);
+    if (command == "craft-audit") return cmdCraftAudit(args);
     if (command == "lower-split-cogs") return cmdLowerSplitCogs(args);
     if (command == "play-from-here") return cmdPlayFromHere(args);
     if (command == "cog-trace-parse") return cmdCogTraceParse(args);

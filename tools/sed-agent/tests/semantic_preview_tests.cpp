@@ -398,7 +398,8 @@ void testDiscovery()
             "item-placement-check", "map-requirements", "projectile-audit",
             "level-metrics", "lower-split-cogs", "play-from-here", "cog-trace-parse",
             "model-dissolve", "model-transplant-hierarchy", "mat-recipe-compile",
-            "mat-batch-cmp", "mat-fullbright", "terrain-3do-tiles", "cutscene-dialogue-script" } )
+            "mat-batch-cmp", "mat-fullbright", "terrain-3do-tiles", "cutscene-dialogue-script",
+            "export-sectors-model", "model-clip-sectors", "craft-audit" } )
     {
         check(inventory.contains(name), std::string("command inventory includes ") + name);
     }

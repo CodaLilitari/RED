@@ -291,6 +291,11 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
         && collection->str == "thingModelSector" && !fileArray(request, "resourceArchives")) return false;
     if (tool == "sed_export_sectors_model")
         if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+    if (tool == "sed_craft_audit")
+    {
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+        if (request.find("episodePath") && !path(request, "episodePath")) return false;
+    }
     if (tool == "sed_model_lighting_plan" || tool == "sed_model_lighting_apply")
     {
         auto wbIt = request.object.find("worldBake");
@@ -1749,6 +1754,19 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
             args.push_back(std::to_string(static_cast<long long>(storageOffset->number)));
         return runAgent("mots-bake-delta", args, isError);
     }
+    if (name == "sed_craft_audit")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (request)
+        {
+            if (!request->isObject())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_craft_audit 'request' must be an object"); }
+            return runAgent("craft-audit", { workspaceRelativeArg(path), "-" }, isError, request);
+        }
+        return runAgent("craft-audit", { workspaceRelativeArg(path) }, isError);
+    }
     if (name == "sed_item_placement_check")
     {
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
@@ -1974,6 +1992,8 @@ Json toolCatalog()
         schema({ "path" }, { "path" })));
     tools.array.push_back(tool("sed_level_metrics", "Compute read-only structural level health metrics (agent level-metrics).",
         schema({ "path" }, { "path" })));
+    tools.array.push_back(tool("sed_craft_audit", "Run the quantitative Anti-1997 Craft Critic combining Massassi 3,680-level benchmarks with Lumen Cistern engine/craft traps (agent craft-audit).",
+        schema({ "path" }, { "path", "request" })));
     tools.array.push_back(tool("sed_model_lint", "Audit selected native 3DO models (including optional deep Parsec checks) and loose MAT dependencies (agent model-lint).",
         schema({ "paths" }, { "paths", "checkMaterials", "parsec" })));
     tools.array.push_back(tool("sed_mat_fullbright", "List which indexed8 MATs draw palette entries a colormap shows at full brightness (agent mat-fullbright).",

@@ -304,7 +304,7 @@ void campaignRoutes(const fs::path& outside)
 void catalogAndDiscovery()
 {
     const std::set<std::string> expected{
-        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_model_lint",
+        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_model_lint",
         "sed_lower_split_cogs", "sed_play_from_here", "sed_cog_trace_parse", "sed_model_dissolve",
         "sed_model_transplant_hierarchy", "sed_mat_recipe_compile", "sed_mat_batch_cmp", "sed_mat_fullbright", "sed_terrain_3do_tiles",
         "sed_cutscene_dialogue_script",
@@ -1461,6 +1461,13 @@ void communityParityRoutes()
                 && stringField(wbPlan, "coordinateSpace") == "world-space-raytraced"
                 && wbPlan.find("worldBake") != nullptr,
             "sed_model_lighting_plan runs world-space raytraced AO & bounce baking against a level");
+
+        // sed_craft_audit CLI <-> MCP byte-for-byte parity
+        const auto mcpCraft = call("sed_craft_audit", object(R"({"path":"level.jkl"})"));
+        const auto cliCraft = sed_agent::runCommand("craft-audit", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpCraft) == sed_agent::toJsonString(cliCraft)
+                && mcpCraft.find("craftScore") != nullptr && mcpCraft.find("grade") != nullptr,
+            "sed_craft_audit matches CLI craft-audit output byte-for-byte");
     }
 }
 } // namespace

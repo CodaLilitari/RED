@@ -21,9 +21,10 @@ with the agent's equivalent where there is one.
 | Open (.sed, .jkl, .ndy, .jed, .asc, .lev) | every command opens all six; `.ned` too | covered |
 | Save / Save As (.sed, .jkl, .ndy, .jed) | `apply` (format kept, or `outputFormat: "jed"`), `convert`, `new` | covered |
 | Export Level as DXF / Import DXF | `export-dxf`, `dxf-inspect`, `dxf-import` | covered |
-| Export Heightmap Terrain Model (3DO) | `terrain-3do` | covered |
+| Export Sectors as 3DO / OBJ | `export-sectors-model` (`.3do` and `.obj`, Qt-free in `sed_core`) | covered |
+| Export Heightmap Terrain Model (3DO) | `terrain-3do`, `terrain-3do-tiles` | covered |
 | Mount Archive / Add Resource Root | per request: `resourceArchives`, `resourceRoots`, `gobs` | covered |
-| Level Statistics | `statistics` | covered |
+| Level Statistics / Health / Craft Critic | `statistics`, `level-metrics`, `craft-audit` (`sed_craft_audit`) | covered (agent has full Anti-1997 Craft Critic; see `docs/lumen_grade_workflow.md`) |
 | Save JKL Test / Game Preview | `launch-plan` plans the launch; `snapshot`/`overview` preview the level | partial: the agent does not start the game |
 | Episode / Campaign Editor | Standalone `package-plan` / `package-apply` build a one-level episode GOB | partial agent campaign-authoring coverage; GUI Project Cockpit separately packages multi-level portable projects |
 
@@ -45,7 +46,7 @@ with the agent's equivalent where there is one.
 | Add Sector (cube) | `addBox` | covered |
 | Add Sector (cone, cylinder, sphere) | `addPrism` for an upright room on a regular polygon, 3 to 24 sides | partial: cone and sphere rooms are a gap |
 | Extrude / Build Surface or Sector | `extrudeSurface` | partial: building a surface or sector from picked vertices is a gap |
-| Cleave | `cleaveSurface`, `cleaveSector`, `carveSurfaceRect` | covered |
+| Cleave | `cleaveSurface`, `cleaveSector`, `cleaveSectorByThreeVertices`, `carveSurfaceRect`, `carveWallFixture` (horizontal-first safe wall carving on axis-aligned and angled walls) | covered |
 | Adjoin / Connect Surfaces | `adjoinSurfaces`, `connectSurfaces` | covered |
 | Unadjoin | `unadjoinSurfaces` | covered |
 | Fit and Adjoin | `fitAndAdjoin` | covered |
@@ -87,10 +88,10 @@ with the agent's equivalent where there is one.
 
 | App | Agent | Status |
 |---|---|---|
-| Build Stairs / Switchback / Spiral, Dome, Swept Corridor, Sector Array, Heightmap Terrain, Thing Path | the matching `build*` operations | covered |
-| Insert Prefab / Save Sectors as Prefab, Import / Export Sectors | `insertPrefab`, `prefab-capture` | covered |
+| Build Stairs / Switchback / Spiral, Dome, Swept Corridor, Sector Array, Heightmap Terrain, Thing Path | the matching `build*` operations (with walkability/slide-slope guards) + `buildArchitecturalRelief` (Lumen parametric masonry relief with zero extra sectors) | covered |
+| Insert Prefab / Save Sectors as Prefab, Import / Export Sectors | `insertPrefab`, `prefab-capture`, `export-sectors-model`, `model-clip-sectors` (sector-plane 3DO clipping + auto-split + walkable face sorting) | covered |
 | Make Door | `makeDoor` | covered |
-| Make Underwater | `makeUnderwater` | covered |
+| Make Underwater / Flowing Water | `makeUnderwater`, `buildFlowingWater` (per-sector tangent flow vectors) | covered |
 | Place Sector Lights | `placeSectorLights` | covered |
 | Make Breakable Glass | none | gap |
 
@@ -98,10 +99,10 @@ with the agent's equivalent where there is one.
 
 | App | Agent | Status |
 |---|---|---|
-| Recalculate Lighting | `bakeLighting` (with emissive, sky, bounce, limits, mirror floors, `angleShading`, `waterAbsorption`; suns and multiply lights by their flags) | covered |
+| Recalculate Lighting | `bakeLighting` (with emissive, sky, bounce, limits, mirror floors, `angleShading`, `waterAbsorption`; suns and multiply lights by their flags) + `relightSurfaces` / `relightLayers` (reusing saved bake profile or explicit overrides) | covered |
 | Add / edit light, MotS RGB, light flags (sun, sun anchor, multiply) | `addLight`, `setLight` (`flags`), `setLightRgb`, `placeLightArray` | covered |
 | MotS architectural lighting | `bindThingArchitecture`, `rebindThingArchitecture`, `bakeThingArchitecture`, `arch-validate` | covered |
-| Model lighting | `model-lighting-inspect` / `-plan` / `-apply` | covered |
+| Model lighting | `model-lighting-inspect` / `-plan` / `-apply` (bind-pose AND world-space raytraced BVH vertex-AO, sky/wall bounce & sector-ambient-relative baking) | covered |
 
 ## Things, templates and COGs
 
@@ -124,8 +125,8 @@ with the agent's equivalent where there is one.
 | App | Agent | Status |
 |---|---|---|
 | Manage Layers | none | gap |
-| MAT / CMP tools | `mat-inspect`, `mat-export-png`, `mat-create` (with `paint`), `cmp-create`, `cmp-master-create` | covered (the agent has more) |
-| Model import | `model-import` | covered |
+| MAT / CMP tools | `mat-inspect`, `mat-export-png`, `mat-create` (with `paint`), `mat-recipe-compile`, `mat-batch-cmp` (fullbright-isolated requantization), `mat-fullbright`, `cmp-create`, `cmp-master-create` | covered (the agent has more) |
+| Model import & UV diagnostics | `model-import`, `snapshot` (`uvDiagnostic`: `true`/`"ruler"` or `"asymmetric-f"` non-destructive 128×128 overlay) | covered |
 | Native IJED-compatible plug-ins | none | GUI native host; no headless agent route; ISED-only plug-ins are unsupported |
 
 ## Not applicable
