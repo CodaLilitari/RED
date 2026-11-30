@@ -335,6 +335,28 @@ bool thingCalcPoseOnSurface(
 double levelPixelPerUnit(const Level& level) noexcept;
 bool levelStitchSurfaces(Level& level, SurfaceRef source, SurfaceRef target) noexcept;
 
+struct StitchConnectedResult
+{
+    /** The faces that took the mapping, in the order they took it. The reference is not among them. */
+    std::vector<SurfaceRef> stitched{};
+    /** Listed faces that no chain of shared edges through the listed faces joins to the reference. */
+    std::vector<SurfaceRef> unreached{};
+    /** Faces a stitched neighbour touches that could not take its mapping (a face without complete UVs). */
+    std::vector<SurfaceRef> refused{};
+};
+
+/**
+ * Carries the reference face's texture mapping outward over `surfaces`: each
+ * face that shares a whole edge with a face already done is stitched from it
+ * (levelStitchSurfaces), nearest to the reference first, so the pattern runs
+ * unbroken along every chain of shared edges. Faces are taken in the order
+ * given, which makes the result repeatable. The reference keeps its mapping;
+ * listing it again is harmless. Faces meet by position, so the run may cross
+ * from one sector into the next. Materials are not changed.
+ */
+StitchConnectedResult levelStitchConnectedSurfaces(
+    Level& level, SurfaceRef reference, std::span<const SurfaceRef> surfaces);
+
 /**
  * Flattens a surface after validating all its vertex references. Malformed
  * references are rejected before any geometry changes. The Boolean reports

@@ -16,6 +16,7 @@
 #include <iomanip>
 #include <fstream>
 #include <iostream>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -1722,6 +1723,189 @@ void inspectSharedPickupTemplates(const fs::path& root)
     check(work && work->number == 24, "type and COG traverse the 12 shared inheritance edges once each");
 }
 
+// The texture coordinate a face stores at the corner standing on `position`; NaN when it has none there.
+std::pair<double, double> uvAtPosition(const sed::Sector& sector, const sed::Surface& face, const sed::Vertex& position)
+{
+    for ( std::size_t i = 0; i < face.vertices.size(); ++i )
+    {
+        const auto& v = sector.vertices[static_cast<std::size_t>(face.vertices[i])];
+        if ( std::abs(v.x - position.x) < 1e-9 && std::abs(v.y - position.y) < 1e-9 && std::abs(v.z - position.z) < 1e-9 )
+        {
+            return { face.texVertices[i].u, face.texVertices[i].v };
+        }
+    }
+    return { std::nan(""), std::nan("") };
+}
+
+// Whether two faces carry one mapping across an edge they share: equal coordinates at both ends of it.
+bool continuousAcrossSharedEdge(const sed::Level& level, const sed::SurfaceRef a, const sed::SurfaceRef b)
+{
+    const auto& sectorA = level.sectors[static_cast<std::size_t>(a.sector)];
+    const auto& faceA = sectorA.surfaces[static_cast<std::size_t>(a.surface)];
+    const auto& sectorB = level.sectors[static_cast<std::size_t>(b.sector)];
+    const auto& faceB = sectorB.surfaces[static_cast<std::size_t>(b.surface)];
+    int shared = 0;
+    for ( std::size_t i = 0; i < faceA.vertices.size(); ++i )
+    {
+        const auto& corner = sectorA.vertices[static_cast<std::size_t>(faceA.vertices[i])];
+        const auto other = uvAtPosition(sectorB, faceB, corner);
+        if ( std::isnan(other.first) )
+        {
+            continue;
+        }
+        if ( std::abs(other.first - faceA.texVertices[i].u) > 1e-6 || std::abs(other.second - faceA.texVertices[i].v) > 1e-6 )
+        {
+            return false;
+        }
+        ++shared;
+    }
+    return shared >= 2;
+}
+
+// stitchConnected carries one wall's mapping round a room and on into the next room, and says so
+// when a listed face cannot be reached.
+void stitchConnected(const fs::path& root, const fs::path& starter)
+{
+    const auto original = sed::assets::loadFromJKL(starter);
+    double lo[3] = { 1e9, 1e9, 1e9 }, hi[3] = { -1e9, -1e9, -1e9 };
+    for ( const auto& v : original.sectors[0].vertices )
+    {
+        const double c[3] = { v.x, v.y, v.z };
+        for ( int k = 0; k < 3; ++k ) { lo[k] = std::min(lo[k], c[k]); hi[k] = std::max(hi[k], c[k]); }
+    }
+    // A second room against the first one's +X wall, and a third standing apart.
+    const auto rooms = root / "stitch-rooms.jkl";
+    apply(root, starter, rooms, boxOperation(hi[0], lo[1], lo[2], hi[0] + 3.0, hi[1], hi[2]) + ","
+        + boxOperation(hi[0] + 10.0, lo[1], lo[2], hi[0] + 12.0, hi[1], hi[2]));
+    const auto before = sed::assets::loadFromJKL(rooms);
+    const int south0 = faceWhere(before.sectors[0], &sed::Vertex::y, lo[1]);
+    const int west0 = faceWhere(before.sectors[0], &sed::Vertex::x, lo[0]);
+    const int north0 = faceWhere(before.sectors[0], &sed::Vertex::y, hi[1]);
+    const int south1 = faceWhere(before.sectors[1], &sed::Vertex::y, lo[1]);
+    const int east1 = faceWhere(before.sectors[1], &sed::Vertex::x, hi[0] + 3.0);
+    const int south2 = faceWhere(before.sectors[2], &sed::Vertex::y, lo[1]);
+    check(south0 >= 0 && west0 >= 0 && north0 >= 0 && south1 >= 0 && east1 >= 0 && south2 >= 0, "stitch fixture: walls found");
+    const auto pair = [](const int sector, const int surface)
+    {
+        return "[" + std::to_string(sector) + "," + std::to_string(surface) + "]";
+    };
+    // The reference wall's mapping is slid by an amount no default has, so a face that continues
+    // it was stitched. It is slid, not rescaled: a stitch carries a face's direction and its stored
+    // texture scale, and joins at one corner only when the coordinates were set to another scale.
+    std::string slid;
+    for ( const auto& corner : before.sectors[0].surfaces[static_cast<std::size_t>(south0)].texVertices )
+    {
+        slid += (slid.empty() ? "[" : ",[") + exactNumber(corner.u + 7.0) + "," + exactNumber(corner.v + 3.0) + "]";
+    }
+    const std::string mark = R"({"op":"setSurfaceUv","sector":0,"surface":)" + std::to_string(south0)
+        + R"(,"uv":[)" + slid + "]}";
+    const std::string run = R"({"op":"stitchConnected","reference":)" + pair(0, south0) + R"(,"surfaces":[)"
+        + pair(1, east1) + "," + pair(1, south1) + "," + pair(0, west0) + "," + pair(0, north0) + "]}";
+    const auto plan = sed_agent::runCommand("plan", { rooms.string(), request(root, mark + "," + run).string() });
+    const auto* reports = plan.find("editReports");
+    const sed_agent::Json* report = nullptr;
+    if ( reports )
+    {
+        for ( const auto& row : reports->array )
+        {
+            if ( row.find("op") && row.find("op")->str == "stitchConnected" ) report = &row;
+        }
+    }
+    check(report && report->find("stitched")->number == 4 && report->find("order")->array.size() == 4
+            && report->find("unreached")->array.empty() && report->find("refused")->array.empty(),
+        "stitchConnected reports the four faces it carried the mapping to");
+    // Nearest first: the two walls that touch the reference come before the walls beyond them.
+    const auto first = report ? static_cast<int>(report->find("order")->array[0].array[0].number) * 100
+        + static_cast<int>(report->find("order")->array[0].array[1].number) : -1;
+    check(first == 100 + south1 || first == west0, "stitchConnected starts with a face that touches the reference");
+
+    const auto stitched = root / "stitch-done.jkl";
+    apply(root, rooms, stitched, mark + "," + run);
+    const auto after = sed::assets::loadFromJKL(stitched);
+    check(continuousAcrossSharedEdge(after, { 0, south0 }, { 0, west0 })
+            && continuousAcrossSharedEdge(after, { 0, south0 }, { 1, south1 })
+            && continuousAcrossSharedEdge(after, { 1, south1 }, { 1, east1 })
+            && continuousAcrossSharedEdge(after, { 0, west0 }, { 0, north0 }),
+        "the mapping runs unbroken from the reference round the corner and into the next room");
+    const auto& marked = after.sectors[0].surfaces[static_cast<std::size_t>(south0)];
+    const auto& markedBefore = before.sectors[0].surfaces[static_cast<std::size_t>(south0)];
+    check(marked.texVertices.size() == 4 && marked.material == markedBefore.material
+            && std::abs(marked.texVertices[0].u - (markedBefore.texVertices[0].u + 7.0)) < 1e-6
+            && std::abs(marked.texVertices[0].v - (markedBefore.texVertices[0].v + 3.0)) < 1e-6,
+        "the reference keeps its own mapping and material");
+    // Before the stitch the neighbours did not continue the slid wall.
+    const auto markedOnly = root / "stitch-marked.jkl";
+    apply(root, rooms, markedOnly, mark);
+    check(!continuousAcrossSharedEdge(sed::assets::loadFromJKL(markedOnly), { 0, south0 }, { 0, west0 }),
+        "stitch fixture: the neighbour does not continue the slid wall until it is stitched");
+
+    // A wall of the room standing apart shares no edge with any listed face.
+    const std::string apart = R"({"op":"stitchConnected","reference":)" + pair(0, south0) + R"(,"surfaces":[)"
+        + pair(1, south1) + "," + pair(2, south2) + "]";
+    expectRefusal(root, rooms, apart + "}", "stitchConnectedUnreached");
+    const auto partial = sed_agent::runCommand("plan", { rooms.string(), request(root, apart + R"(,"allowPartial":true})").string() });
+    const auto* partialReports = partial.find("editReports");
+    check(partialReports && partialReports->array.size() == 1 && partialReports->array[0].find("stitched")->number == 1
+            && partialReports->array[0].find("unreached")->array.size() == 1
+            && partialReports->array[0].find("unreached")->array[0].array[0].number == 2,
+        "allowPartial stitches what connects and names the face left behind");
+    expectRefusal(root, rooms, R"({"op":"stitchConnected","reference":[0,99],"surfaces":[[0,0]]})", "parityOperationInvalid");
+}
+
+// addPrism builds an upright room on a regular polygon: sides, radius to the corners or to the walls, a turn.
+void addPrism(const fs::path& root, const fs::path& starter)
+{
+    const auto before = sed::assets::loadFromJKL(starter);
+    const auto built = root / "prism.jkl";
+    apply(root, starter, built,
+        R"({"op":"addPrism","center":[20,0,0],"radius":2,"height":3,"sides":8},)"
+        R"({"op":"addPrism","center":[30,0,0],"wallDistance":2,"height":1.5,"sides":6,"rotationDegrees":30})");
+    const auto level = sed::assets::loadFromJKL(built);
+    check(level.sectors.size() == before.sectors.size() + 2 && levelValid(built), "addPrism adds two rooms and the level validates");
+    if ( level.sectors.size() != before.sectors.size() + 2 )
+    {
+        return;
+    }
+    const auto& octagon = level.sectors[before.sectors.size()];
+    bool onCircle = octagon.vertices.size() == 16 && octagon.surfaces.size() == 10;
+    bool firstAlongX = false;
+    for ( const auto& v : octagon.vertices )
+    {
+        onCircle = onCircle && std::abs(std::hypot(v.x - 20.0, v.y) - 2.0) < 1e-9 && (std::abs(v.z) < 1e-12 || std::abs(v.z - 3.0) < 1e-12);
+        firstAlongX = firstAlongX || (std::abs(v.x - 22.0) < 1e-9 && std::abs(v.y) < 1e-9);
+    }
+    check(onCircle && firstAlongX, "an octagon of radius 2 has sixteen corners on that circle, the first along +X, floor at the centre's height");
+    check(std::all_of(octagon.surfaces.begin(), octagon.surfaces.end(), [](const sed::Surface& face) { return face.material.empty(); }),
+        "addPrism registers no material, as addBox does not");
+
+    // wallDistance 2 on a hexagon: corners at 2 / cos(30 deg); turned 30 degrees a corner points along +Y.
+    const auto& hexagon = level.sectors[before.sectors.size() + 1];
+    const double cornerRadius = 2.0 / std::cos(std::numbers::pi / 6.0);
+    bool hexagonOk = hexagon.vertices.size() == 12 && hexagon.surfaces.size() == 8;
+    bool cornerAlongY = false;
+    for ( const auto& v : hexagon.vertices )
+    {
+        hexagonOk = hexagonOk && std::abs(std::hypot(v.x - 30.0, v.y) - cornerRadius) < 1e-9;
+        cornerAlongY = cornerAlongY || (std::abs(v.x - 30.0) < 1e-9 && std::abs(v.y - cornerRadius) < 1e-9);
+    }
+    double nearestWall = 1e9;
+    for ( const auto& face : hexagon.surfaces )
+    {
+        if ( std::abs(face.normal.z) > 0.5 ) continue;
+        const auto& v = hexagon.vertices[static_cast<std::size_t>(face.vertices[0])];
+        nearestWall = std::min(nearestWall, std::abs(face.normal.x * (v.x - 30.0) + face.normal.y * v.y));
+    }
+    check(hexagonOk && cornerAlongY && std::abs(nearestWall - 2.0) < 1e-9,
+        "wallDistance sets the clear radius and rotationDegrees turns the room about its axis");
+
+    expectRefusal(root, starter, R"({"op":"addPrism","center":[20,0,0],"radius":2,"wallDistance":2,"height":3,"sides":8})",
+        "basicOperationInvalid");
+    expectRefusal(root, starter, R"({"op":"addPrism","center":[20,0,0],"radius":2,"height":3,"sides":25})", "basicOperationInvalid");
+    expectRefusal(root, starter, R"({"op":"addPrism","center":[20,0,0],"radius":2,"height":3,"sides":6.5})", "basicOperationInvalid");
+    // Inside the starter room.
+    expectRefusal(root, starter, R"({"op":"addPrism","center":[0,0,0],"radius":0.2,"height":0.2,"sides":5})", "basicGeometryOverlap");
+}
+
 void runTests(const fs::path& root)
 {
     inspectSharedPickupTemplates(root);
@@ -1734,6 +1918,15 @@ void runTests(const fs::path& root)
     catch ( const sed_agent::AgentError& error )
     {
         check(false, "connected-room recipe: " + error.message);
+    }
+    try
+    {
+        stitchConnected(root, starter);
+        addPrism(root, starter);
+    }
+    catch ( const sed_agent::AgentError& error )
+    {
+        check(false, "stitchConnected/addPrism: " + error.message);
     }
     const auto jk = root / "mots-copy-source.jkl";
     (void)sed_agent::runCommand("new", {jk.string(), "jk"});

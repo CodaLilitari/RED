@@ -39,6 +39,11 @@
   entries the colormap shows at full brightness, and how many texels of each: the texels that glow in a dark room in
   the software renderer. 78 CLI commands and 71 MCP tools.
   [Agent workflow](docs/agent_workflow.md#palette-work-fullbright-entries-and-moving-textures-between-colormaps)
+- `addPrism {center, radius | wallDistance, height, sides, rotationDegrees?}` builds an upright room on a regular
+  polygon of 3 to 24 sides: octagons, hexagons, round towers. `wallDistance` gives the clear radius.
+- `stitchConnected {reference, surfaces, allowPartial?}` carries one face's texture mapping outward over every listed
+  face along shared edges, round corners and across rooms: the editor's Stitch UV Across Connected Selection in one
+  operation. 130 patch operations. [Agent workflow](docs/agent_workflow.md#round-rooms-and-texture-runs)
 - **Full GUI / CLI (`red-agent`) / MCP (`red-mcp`) 1:1 parity.** Added 22 new schema-validated patch operations (128
   total with `remapAxis`), 10 new standalone CLI subcommands (77 total), 11 new named MCP tools (70 total), 6 read-only `query`
   collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,

@@ -43,6 +43,7 @@ with the agent's equivalent where there is one.
 | App | Agent | Status |
 |---|---|---|
 | Add Sector (cube) | `addBox` | covered |
+| Add Sector (cone, cylinder, sphere) | `addPrism` for an upright room on a regular polygon, 3 to 24 sides | partial: cone and sphere rooms are a gap |
 | Extrude / Build Surface or Sector | `extrudeSurface` | partial: building a surface or sector from picked vertices is a gap |
 | Cleave | `cleaveSurface`, `cleaveSector`, `carveSurfaceRect` | covered |
 | Adjoin / Connect Surfaces | `adjoinSurfaces`, `connectSurfaces` | covered |
@@ -80,7 +81,7 @@ with the agent's equivalent where there is one.
 |---|---|---|
 | UV Editor, Move / Rotate / Scale Surface UV | `setSurfaceUv`, `batchUvTransform` | covered |
 | Auto Align, Copy Texture UV From Reference, Stitch From Reference | `alignSurfaceTexture`, `fitSurfaceTexture`, `batchUvProject`/`Cylindrical`/`Spherical` | covered |
-| Stitch UV Across Connected Selection | `stitchSurfaces` pair by pair, `alignSurfaceTexture` | partial: a whole connected selection in one operation |
+| Stitch UV Across Connected Selection | `stitchConnected` | covered |
 
 ## Building and recipes
 

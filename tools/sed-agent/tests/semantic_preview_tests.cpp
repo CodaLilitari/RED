@@ -382,7 +382,7 @@ void testDiscovery()
     {
         operationNames.insert(operation.str.substr(0, operation.str.find('{')));
     }
-    check(operationNames.size() == 128 && operationNames.contains("panelSwitch")
+    check(operationNames.size() == 130 && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("scatterThings"),
         "semantic-preview discovery includes the existing operations, panel switch, and community parity ops");
     checkNumber(schema, "commandCount", static_cast<double>(property(schema, "commands").array.size()),

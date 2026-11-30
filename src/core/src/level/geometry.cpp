@@ -5151,6 +5151,72 @@ bool levelStitchSurfaces(Level& level, const SurfaceRef source, const SurfaceRef
     return true;
 }
 
+StitchConnectedResult levelStitchConnectedSurfaces(
+    Level& level, const SurfaceRef reference, const std::span<const SurfaceRef> surfaces)
+{
+    StitchConnectedResult result{};
+    if ( !isValidSurfaceRef(level, reference) )
+    {
+        result.unreached.assign(surfaces.begin(), surfaces.end());
+        return result;
+    }
+    const auto same = [](const SurfaceRef a, const SurfaceRef b) { return a.sector == b.sector && a.surface == b.surface; };
+    // The faces still waiting, in the caller's order, each once and without the reference.
+    std::vector<SurfaceRef> waiting{};
+    for ( const SurfaceRef face : surfaces )
+    {
+        const bool repeated = std::any_of(waiting.begin(), waiting.end(), [&](const SurfaceRef other) { return same(face, other); });
+        if ( !same(face, reference) && !repeated )
+        {
+            waiting.push_back(face);
+        }
+    }
+    const auto shareEdge = [&level](const SurfaceRef a, const SurfaceRef b)
+    {
+        const Sector& sectorA = level.sectors[static_cast<std::size_t>(a.sector)];
+        const Sector& sectorB = level.sectors[static_cast<std::size_t>(b.sector)];
+        return findSharedSurfaceEdgeByPosition(sectorA, sectorA.surfaces[static_cast<std::size_t>(a.surface)],
+            sectorB, sectorB.surfaces[static_cast<std::size_t>(b.surface)]).has_value();
+    };
+    std::vector<SurfaceRef> frontier{ reference };
+    for ( std::size_t next = 0; next < frontier.size(); ++next )
+    {
+        const SurfaceRef from = frontier[next];
+        for ( std::size_t i = 0; i < waiting.size(); )
+        {
+            const SurfaceRef to = waiting[i];
+            if ( !isValidSurfaceRef(level, to) || !shareEdge(from, to) )
+            {
+                ++i;
+                continue;
+            }
+            if ( levelStitchSurfaces(level, from, to) )
+            {
+                result.stitched.push_back(to);
+                frontier.push_back(to);
+                std::erase_if(result.refused, [&](const SurfaceRef other) { return same(to, other); });
+                waiting.erase(waiting.begin() + static_cast<std::ptrdiff_t>(i));
+                continue;
+            }
+            // Another neighbour may still carry it; it is refused only if none does.
+            if ( std::none_of(result.refused.begin(), result.refused.end(), [&](const SurfaceRef other) { return same(to, other); }) )
+            {
+                result.refused.push_back(to);
+            }
+            ++i;
+        }
+    }
+    for ( const SurfaceRef face : waiting )
+    {
+        const bool wasRefused = std::any_of(result.refused.begin(), result.refused.end(), [&](const SurfaceRef other) { return same(face, other); });
+        if ( !wasRefused )
+        {
+            result.unreached.push_back(face);
+        }
+    }
+    return result;
+}
+
 void surfaceCalcUV(const double pixelsPerUnit, const Sector& sector, Surface& surface, const std::int32_t orgVertex) noexcept
 {
     TVector un{};

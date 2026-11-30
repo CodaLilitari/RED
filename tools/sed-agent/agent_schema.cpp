@@ -398,6 +398,10 @@ Json operation(const std::string& name, Json result)
             runtime += " Hierarchy/world addressing, source-light and blocker budgets remain runtime checks. These explicit editor profiles do not claim retail-baker equivalence; the v1 bake-input digest excludes blocker geometry.";
         }
     }
+    if ( name == "addPrism" )
+    {
+        runtime += " center is the middle of the floor. radius reaches the corners, wallDistance the middle of each wall; give one. The first corner points along +X before rotationDegrees turns the room about its vertical axis. Geometry must not overlap an existing sector.";
+    }
     if ( name == "addBox" )
     {
         runtime += " Corner spelling requires each max-min extent in 0.0002..200000; all final coordinates must remain within +/-1000000. Geometry must be closed, convex and non-overlapping.";
@@ -474,6 +478,18 @@ Json operationShape(const std::string_view name)
         return object({ { "sector", index() }, { "template", token() }, { "name", token() },
             { "position", coordinate() }, { "propIntent", enumeration({ "jkForceThrow", "motsSetDressing" }) } },
             { "sector", "template", "name", "position" });
+    if ( name == "addPrism" )
+    {
+        Json result = object({ { "center", coordinate() }, { "radius", numeric(0.0002, 100000) },
+            { "wallDistance", numeric(0.0002, 100000) }, { "height", numeric(0.0002, 200000) },
+            { "sides", numeric(3, 24, true) }, { "rotationDegrees", numeric(-36000, 36000) } }, { "center", "height", "sides" });
+        Json toCorners = required({ "radius" });
+        allOf(toCorners, absent({ "wallDistance" }));
+        Json toWalls = required({ "wallDistance" });
+        allOf(toWalls, absent({ "radius" }));
+        allOf(result, choice("oneOf", { toCorners, toWalls }));
+        return result;
+    }
     if ( name == "addBox" )
     {
         Json result = object({ { "center", coordinate() },
@@ -601,6 +617,9 @@ Json operationShape(const std::string_view name)
             { "knots", array(tuple(numeric(-1000000, 1000000), 2), 2, 64) },
             { "keepTextureScale", type("boolean") } }, { "sectors", "knots" });
     }
+    if ( name == "stitchConnected" )
+        return object({ { "reference", tuple(index(), 2) }, { "surfaces", array(tuple(index(), 2), 1, 4096) },
+            { "allowPartial", type("boolean") } }, { "reference", "surfaces" });
     if ( name == "fitAndAdjoin" || name == "stitchSurfaces" )
         return object({ { "sector", index() }, { "surface", index() }, { "otherSector", index() },
             { "otherSurface", index() } }, { "sector", "surface", "otherSector", "otherSurface" });
@@ -1041,6 +1060,7 @@ const std::vector<StoredOperation>& operations()
             "setThingValue{thing,key,value}",
             "clearThingArchitecture{thing}",
             "addBox{center,halfSize|min,max}",
+            "addPrism{center,radius|wallDistance,height,sides,rotationDegrees?}",
             "extrudeSurface{sector,surface,distance}",
             "cleaveSurface{sector,surface,normal,point}",
             "cleaveSector{sector,normal,point}",
@@ -1126,6 +1146,7 @@ const std::vector<StoredOperation>& operations()
             "duplicateSector{sector,offset}",
             "fitAndAdjoin{sector,surface,otherSector,otherSurface}",
             "stitchSurfaces{sector,surface,otherSector,otherSurface}",
+            "stitchConnected{reference,surfaces,allowPartial?}",
             "mergeSurfaces{surfaces}",
             "mergeSectors{sector,otherSector}",
             "subdivideSurfaces{surfaces}",

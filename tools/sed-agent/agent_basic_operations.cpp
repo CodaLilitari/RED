@@ -25,6 +25,7 @@
 #include <limits>
 #include <locale>
 #include <map>
+#include <numbers>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -595,6 +596,85 @@ void applyGeometry(sed::Level& level, const Json& operation, const std::string& 
         box.colormapIndex = level.colormaps.empty() ? -1 : 0;
         checkGeometryAppendReferences(level, candidate);
         checkNoOverlap(level, box);
+        level = std::move(candidate);
+        return;
+    }
+    if ( name == "addPrism" )
+    {
+        // An upright room with a regular polygon for its floor: three sides to twenty-four, the most
+        // corners the engine takes on one face. 'radius' reaches the corners; 'wallDistance' reaches
+        // the middle of each wall, which is the clear radius of the room.
+        fields(operation, { "op", "center", "radius", "wallDistance", "height", "sides", "rotationDegrees" });
+        const auto center = vector(field(operation, "center", Json::Type::Array),
+            -kCoordinateLimit, kCoordinateLimit, "center");
+        const double sidesValue = number(operation, "sides", 3.0, 24.0);
+        if ( sidesValue != std::floor(sidesValue) )
+        {
+            invalid("addPrism 'sides' must be a whole number from 3 to 24");
+        }
+        const int sides = static_cast<int>(sidesValue);
+        const bool toCorners = operation.find("radius") != nullptr;
+        if ( toCorners == (operation.find("wallDistance") != nullptr) )
+        {
+            invalid("addPrism requires exactly one of 'radius' (to the corners) or 'wallDistance' (to the walls)");
+        }
+        const double pi = std::numbers::pi_v<double>;
+        const double radius = toCorners ? number(operation, "radius", 0.0002, 100000.0)
+            : number(operation, "wallDistance", 0.0002, 100000.0) / std::cos(pi / sides);
+        const double height = number(operation, "height", 0.0002, 200000.0);
+        double rotation = 0.0;
+        if ( operation.find("rotationDegrees") )
+        {
+            rotation = number(operation, "rotationDegrees", -36000.0, 36000.0);
+        }
+        // The core fits a shape's own bounding box to the box it is given, and a polygon's box is
+        // square only when its sides divide by four: a hexagon in a square box comes out stretched.
+        // So the box handed over is the polygon's own, corner k at angle 2 pi k / sides.
+        double minX = 1.0, maxX = -1.0, minY = 1.0, maxY = -1.0;
+        for ( int k = 0; k < sides; ++k )
+        {
+            const double angle = 2.0 * pi * k / sides;
+            minX = std::min(minX, std::cos(angle));
+            maxX = std::max(maxX, std::cos(angle));
+            minY = std::min(minY, std::sin(angle));
+            maxY = std::max(maxY, std::sin(angle));
+        }
+        sed::Level candidate = level;
+        const sed::TVector low{ center.x + radius * minX, center.y + radius * minY, center.z };
+        const sed::TVector high{ center.x + radius * maxX, center.y + radius * maxY, center.z + height };
+        const auto created = sed::level::levelCreateSectorPrimitiveBox(candidate,
+            sed::level::SectorPrimitive::Cylinder, low, high, sides);
+        if ( created < 0 || candidate.sectors.size() != level.sectors.size() + 1 )
+        {
+            refuse("basicGeometryUnsupported", "The shared core could not construct the requested prism");
+        }
+        if ( rotation != 0.0 )
+        {
+            const std::int32_t turned[]{ created };
+            if ( !sed::level::levelRotateSectorsChecked(candidate, turned, sed::TVector{ 0.0, 0.0, 1.0 },
+                    center.x, center.y, center.z, rotation) )
+            {
+                refuse("basicGeometryUnsupported", "The shared core could not turn the prism by rotationDegrees");
+            }
+        }
+        auto& prism = candidate.sectors[created];
+        for ( const auto& vertex : prism.vertices )
+        {
+            if ( std::abs(vertex.x) > kCoordinateLimit || std::abs(vertex.y) > kCoordinateLimit
+                || std::abs(vertex.z) > kCoordinateLimit )
+            {
+                invalid("addPrism corners must remain within the coordinate limit");
+            }
+        }
+        for ( auto& surface : prism.surfaces )
+        {
+            surface.material.clear();
+            surface.nMat = -1;
+        }
+        prism.colormap = level.colormaps.empty() ? std::string{} : level.colormaps.front();
+        prism.colormapIndex = level.colormaps.empty() ? -1 : 0;
+        checkGeometryAppendReferences(level, candidate);
+        checkNoOverlap(level, prism);
         level = std::move(candidate);
         return;
     }
@@ -1829,7 +1909,7 @@ bool tryApplyBasicOperation(sed::Level& level, const Json& operation, Json& repo
         return false;
     }
     const auto& name = nameValue->str;
-    constexpr std::string_view names[] = { "addBox", "extrudeSurface", "adjoinSurfaces",
+    constexpr std::string_view names[] = { "addBox", "addPrism", "extrudeSurface", "adjoinSurfaces",
         "cleaveSurface", "cleaveSector",
         "translateSectors", "scaleSectors", "rotateSectors",
         "registerMaterial", "registerColormap", "renameMaterial", "renameColormap",
@@ -1847,7 +1927,7 @@ bool tryApplyBasicOperation(sed::Level& level, const Json& operation, Json& repo
     {
         makeMotsGeometryCopy(level, operation, report);
     }
-    else if ( name == "addBox" || name == "extrudeSurface" || name == "adjoinSurfaces" )
+    else if ( name == "addBox" || name == "addPrism" || name == "extrudeSurface" || name == "adjoinSurfaces" )
     {
         applyGeometry(level, operation, name);
     }

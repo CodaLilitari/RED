@@ -1967,7 +1967,7 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
                 geometryBefore = level;
             }
         }
-        constexpr std::string_view allocatingOperations[] = { "addBox", "extrudeSurface", "addThing", "panelSwitch",
+        constexpr std::string_view allocatingOperations[] = { "addBox", "addPrism", "extrudeSurface", "addThing", "panelSwitch",
             "addLight", "placeThingArray", "placeLightArray", "buildSweptCorridor", "buildDome",
             "buildSectorArray", "buildSpiralStairs", "buildStairs", "buildSwitchbackStairs", "buildRamp",
             "buildHeightmapTerrain", "insertPrefab", "addCog", "makeDoor", "doorAssistant", "elevatorAssistant", "switchAssistant", "objectivesAssistant",

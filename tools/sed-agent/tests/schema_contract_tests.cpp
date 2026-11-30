@@ -277,12 +277,12 @@ void focusedContracts()
             name + " has an exact operation discriminator");
         check(schema.find("additionalProperties") != nullptr, name + " explicitly documents unknown-field admission");
     }
-    check(operationNames.size() == 128 && operationNames.contains("makeMotsGeometryCopy")
+    check(operationNames.size() == 130 && operationNames.contains("makeMotsGeometryCopy")
             && operationNames.contains("setExtraBuffers") && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("buildFlowingWater")
             && operationNames.contains("scatterThings") && operationNames.contains("setSpotlight")
             && operationNames.contains("remapAxis"),
-        "all 128 patch operations including remapAxis and the community parity ops are discoverable");
+        "all 130 patch operations including remapAxis, stitchConnected, addPrism and the community parity ops are discoverable");
     fixture(sed_agent::runCommand("schema", { "compileCsgBrushes" }),
         R"({"op":"compileCsgBrushes","brushes":[{"op":"add","min":[0,0,0],"max":[2,2,2]}],"autoAdjoin":true})",
         true, "compileCsgBrushes schema admits valid Add brush");

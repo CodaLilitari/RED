@@ -741,6 +741,53 @@ Json surfacePair(sed::Level& level, const Json& operation, const std::string& na
     return report;
 }
 
+// The editor's "Stitch UV Across Connected Selection": the reference face's mapping carried outward
+// over the listed faces along shared edges. It refuses a run that leaves a listed face behind,
+// because a face nobody stitched keeps a mapping that no longer matches its neighbours and looks
+// like a success; allowPartial takes the faces that can be reached and reports the rest.
+Json stitchConnected(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "reference", "surfaces", "allowPartial" });
+    const Json& pair = field(operation, "reference", Json::Type::Array);
+    if ( pair.array.size() != 2 )
+    {
+        invalid("'reference' must be [sector, surface]");
+    }
+    const auto sector = indexValue(pair.array[0], "reference sector", level.sectors.size());
+    const sed::SurfaceRef reference{ sector, indexValue(pair.array[1], "reference surface",
+        level.sectors[static_cast<std::size_t>(sector)].surfaces.size()) };
+    const auto surfaces = surfaceList(level, operation);
+    const bool allowPartial = optionalBool(operation, "allowPartial", false);
+    const auto result = sed::level::levelStitchConnectedSurfaces(level, reference, surfaces);
+    const auto named = [](const std::vector<sed::SurfaceRef>& faces)
+    {
+        std::string text;
+        for ( std::size_t i = 0; i < faces.size() && i < 8; ++i )
+        {
+            text += (i ? ", [" : "[") + std::to_string(faces[i].sector) + "," + std::to_string(faces[i].surface) + "]";
+        }
+        return faces.size() > 8 ? text + " and " + std::to_string(faces.size() - 8) + " more" : text;
+    };
+    if ( !allowPartial && !result.unreached.empty() )
+    {
+        refuse("stitchConnectedUnreached", std::to_string(result.unreached.size()) + " listed face(s) share no whole edge, "
+            "directly or through other listed faces, with the reference: " + named(result.unreached)
+            + ". List the faces between them, or pass allowPartial to stitch the ones that connect");
+    }
+    if ( !allowPartial && !result.refused.empty() )
+    {
+        refuse("stitchConnectedRefused", std::to_string(result.refused.size()) + " face(s) cannot take a neighbour's texture "
+            "mapping: " + named(result.refused));
+    }
+    Json report = Json::makeObject();
+    report.set("reference", surfaceRows({ reference }).array[0]);
+    report.set("stitched", Json::makeNumber(static_cast<double>(result.stitched.size())));
+    report.set("order", surfaceRows(result.stitched));
+    report.set("unreached", surfaceRows(result.unreached));
+    report.set("refused", surfaceRows(result.refused));
+    return report;
+}
+
 Json surfaceAddress(const sed::SurfaceRef ref)
 {
     Json address = Json::makeArray();
@@ -1916,7 +1963,7 @@ bool tryApplyParityOperation(sed::Level& level, const Json& operation, Json& rep
     constexpr std::string_view names[] = { "deleteThings", "deleteLights", "deleteCogs", "setSectorProperties",
         "setSurfaceProperties", "unadjoinSurfaces", "makeUnderwater", "placeSectorLights", "removeRedundantVertices",
         "snapCorners", "remapAxis",
-        "flipSurfaces", "mirrorSectors", "duplicateSector", "fitAndAdjoin", "stitchSurfaces", "mergeSurfaces",
+        "flipSurfaces", "mirrorSectors", "duplicateSector", "fitAndAdjoin", "stitchSurfaces", "stitchConnected", "mergeSurfaces",
         "mergeSectors", "subdivideSurfaces", "insetSurface", "planarizeSurfaces", "repairSurfaces", "rotateThings",
         "rotateLights", "mirrorThings", "mirrorLights", "shadowCuts", "removeShadowCuts",
         "ensureLogicalCogBindings", "setCogSplitPolicy", "setSpotlight", "setLightingAdjustment",
@@ -1943,6 +1990,7 @@ bool tryApplyParityOperation(sed::Level& level, const Json& operation, Json& rep
     else if ( name == "mirrorSectors" ) report = mirrorSectors(level, operation);
     else if ( name == "duplicateSector" ) report = duplicateSector(level, operation);
     else if ( name == "fitAndAdjoin" || name == "stitchSurfaces" ) report = surfacePair(level, operation, name);
+    else if ( name == "stitchConnected" ) report = stitchConnected(level, operation);
     else if ( name == "mergeSurfaces" ) report = mergeSurfaces(level, operation);
     else if ( name == "mergeSectors" ) report = mergeSectors(level, operation);
     else if ( name == "subdivideSurfaces" ) report = subdivideSurfaces(level, operation);

@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 128 patch operations and 78 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 130 patch operations and 78 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -1069,3 +1069,25 @@ white is entry 16 (fullbright) and entry 255 (lit). The wall then has white spec
   collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,
   `lightingAdjustments`), `cog-check` retail source `hazards`, and `validate` (`sed_diagnose`) `cog-difficulty-recycling`
   and `jk-extended-rgb-non-retail` warnings.
+
+### Round rooms and texture runs
+
+Two things level editors have asked for since the first editors: a room that is not a box, and a texture that runs
+unbroken over many faces.
+
+- **`addPrism {center, radius | wallDistance, height, sides, rotationDegrees?}`** builds an upright room on a regular
+  polygon of 3 to 24 sides, the most corners the engine takes on one face. `center` is the middle of the floor.
+  `radius` reaches the corners; `wallDistance` reaches the middle of each wall, which is the room's clear radius; give
+  one. The first corner points along +X until `rotationDegrees` turns the room about its vertical axis: an octagon
+  with flat walls facing the axes is `sides: 8, rotationDegrees: 22.5`. Like `addBox` it registers no material and
+  refuses to overlap a sector. Join it to its neighbours with `connectSurfaces`: a wall of the prism and a face of the
+  room beside it are cut along each other's outline.
+- **`stitchConnected {reference, surfaces, allowPartial?}`** is the editor's Stitch UV Across Connected Selection.
+  `reference` is one `[sector, surface]` whose mapping is right; `surfaces` lists the faces to bring into line with
+  it. Each face that shares a whole edge with a face already done takes the mapping from it, nearest to the reference
+  first, so the pattern runs unbroken along every chain of shared edges, round corners and from one room into the
+  next. It reports `stitched`, the `order`, and the faces `unreached` or `refused`. A listed face that no chain of
+  listed faces joins to the reference refuses the whole operation with `stitchConnectedUnreached`, because a face left
+  as it was looks like a success; `allowPartial: true` stitches what connects and reports the rest. A stitch carries
+  the reference's direction and its stored texture scale. Around a closed ring the last seam cannot match unless the
+  ring's length is a whole number of texture repeats: start the reference opposite the place where a seam shows least.
