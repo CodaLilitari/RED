@@ -5060,9 +5060,12 @@ Json cmdConvert(const std::vector<std::string>& args)
     const std::string outExt = extensionOf(outputPath);
     if (outExt != ".jkl" && outExt != ".ndy" && outExt != ".sed" && outExt != ".jed")
         fail(kExitUsage, "convert output must end in .jkl, .ndy, .sed or .jed");
+    if (stripDoNotExport && (outExt == ".sed" || outExt == ".jed"))
+        fail(kExitUsage, "--strip-do-not-export applies to a JKL or NDY output; a project keeps its guides");
     const auto doc = openDocument(inputPath);
     std::string output;
     Json jedLosses = Json::makeArray();
+    std::size_t strippedThings = 0, strippedSectors = 0;
     if (outExt != ".sed" && outExt != ".jed")
     {
         const std::string expected = doc.level.kind == sed::ProjectType::IJIM ? ".ndy" : ".jkl";
@@ -5081,9 +5084,14 @@ Json cmdConvert(const std::vector<std::string>& args)
         }
         else
         {
+            // buildJklExport writes the level it is given and does not act on stripDoNotExport, so
+            // the guide Things and rooms are taken out here, before it. Without this the receipt
+            // said strippedDoNotExport and the file still had every one of them.
             sed::assets::JklSaveOptions saveOptions{};
-            saveOptions.stripDoNotExport = stripDoNotExport;
-            const auto built = sed::assets::buildJklExport(doc.level, saveOptions);
+            const sed::Level exported = stripDoNotExport ? sed::level::levelStripDoNotExportEntities(doc.level) : doc.level;
+            strippedThings = doc.level.things.size() - exported.things.size();
+            strippedSectors = doc.level.sectors.size() - exported.sectors.size();
+            const auto built = sed::assets::buildJklExport(exported, saveOptions);
             std::istringstream in(built.text);
             (void)sed::assets::loadFromJKL(in);
             output = built.text;
@@ -5108,7 +5116,12 @@ Json cmdConvert(const std::vector<std::string>& args)
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("convert"));
     if (outExt == ".jed") out.set("jedLosses", jedLosses);
-    if (stripDoNotExport) out.set("strippedDoNotExport", Json::makeBool(true));
+    if (stripDoNotExport)
+    {
+        out.set("strippedDoNotExport", Json::makeBool(true));
+        out.set("strippedThings", Json::makeNumber(static_cast<double>(strippedThings)));
+        out.set("strippedSectors", Json::makeNumber(static_cast<double>(strippedSectors)));
+    }
     if ( outExt != ".sed" )
     {
         // Spotlights, lighting adjustments, selection sets, linked prefabs and the rest of a

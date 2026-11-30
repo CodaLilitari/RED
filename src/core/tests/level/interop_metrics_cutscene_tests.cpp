@@ -274,6 +274,24 @@ void runInteropMetricsCutsceneTests()
             "interop-metrics-cutscene: Play-From-Here stripped EF_DoNotExport guide and set yaw");
         check(authored.things.size() == 2 && authored.things[0].sector == 0 && std::abs(authored.things[0].x - 1.0) < 1e-6,
             "interop-metrics-cutscene: authored Level untouched by Play-From-Here");
+
+        // A start with a template of the level's own (type=player) is the one moved, not joined by a second.
+        Level custom = authored;
+        custom.things[0].templateName = "mpstart";
+        custom.things[0].name = "start1";
+        ThingTemplate startTemplate{};
+        startTemplate.name = "mpstart";
+        TplValue typeValue{};
+        typeValue.name = "type";
+        typeValue.type = ValueType::str;
+        typeValue.stringValue = "player";
+        startTemplate.values.push_back(typeValue);
+        custom.templates.push_back(startTemplate);
+        const level::PlayFromHereResult customStart =
+            level::levelCreatePlayFromHereCopy(custom, TVector{ 6.0, 2.0, 1.5 }, 0.0, true);
+        check(customStart.ok && customStart.level.things.size() == 1 && customStart.level.things[0].templateName == "mpstart"
+                && std::abs(customStart.level.things[0].x - 6.0) < 1e-6,
+            "interop-metrics-cutscene: Play-From-Here moves a start whose template is the level's own");
     }
 }
 

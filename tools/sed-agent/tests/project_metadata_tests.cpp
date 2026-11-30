@@ -178,6 +178,33 @@ void sedProjectStaysEditable(const fs::path& root)
             && readSpot(later),
         "selection set, linked prefab and spotlight all survive an unrelated patch");
 
+    // A guide Thing marked doNotExport stays in the project and is left out of a stripped export.
+    const auto guided = root / "project-8.sed";
+    (void)apply(root, later, guided,
+        R"({"op":"defineTemplate","name":"guide","parent":"none","values":{"type":"ghost"}},)"
+        R"({"op":"addThing","sector":0,"template":"guide","name":"keep","position":[0,0,0]},)"
+        R"({"op":"addThing","sector":0,"template":"guide","name":"marker","position":[0.3,0,0]})");
+    const auto flagged = root / "project-9.sed";
+    (void)apply(root, guided, flagged, R"({"op":"setEditorFlags","things":[1],"doNotExport":true})");
+    const auto whole = root / "exported-whole.jkl";
+    (void)sed_agent::runCommand("convert", { flagged.string(), whole.string() });
+    const auto stripped = root / "exported-stripped.jkl";
+    const Json strip = sed_agent::runCommand("convert", { flagged.string(), stripped.string(), "--strip-do-not-export" });
+    const Json* strippedThings = strip.find("strippedThings");
+    check(itemCount(query(root, whole, "things")) == 2 && itemCount(query(root, stripped, "things")) == 1
+            && strippedThings && strippedThings->number == 1 && itemCount(query(root, flagged, "things")) == 2,
+        "convert --strip-do-not-export leaves the marked guide out of the JKL and in the project");
+    bool refusedForProject = false;
+    try
+    {
+        (void)sed_agent::runCommand("convert", { flagged.string(), (root / "never.sed").string(), "--strip-do-not-export" });
+    }
+    catch ( const sed_agent::AgentError& )
+    {
+        refusedForProject = true;
+    }
+    check(refusedForProject && !fs::exists(root / "never.sed"), "stripping guides from a project output is refused");
+
     // Leaving the project format says what stays behind.
     const auto exported = root / "exported.jkl";
     const Json converted = sed_agent::runCommand("convert", { later.string(), exported.string() });

@@ -1,5 +1,7 @@
 #include "sed/level/game_launch.hpp"
 
+#include "sed/level/thing.hpp"
+
 #include "sed/level/geometry.hpp"
 #include "sed/level/workspace_sets.hpp"
 #include "sed/text.hpp"
@@ -200,6 +202,17 @@ PlayFromHereResult levelCreatePlayFromHereCopy(
         {
             playerIdx = static_cast<std::int32_t>(i);
             break;
+        }
+    }
+    // A level may give its player start a template of its own. Anything whose template says
+    // type=player is the start; adding a second one beside it would leave the game to choose.
+    for ( std::size_t i = 0; playerIdx < 0 && i < copy.things.size(); ++i )
+    {
+        const TplValue* type = thingFindValue(copy, copy.things[i], "type");
+        const std::string typeText = type ? (type->stringValue.empty() ? type->asString() : type->stringValue) : std::string{};
+        if ( sed::text::lowerAscii(typeText) == "player" )
+        {
+            playerIdx = static_cast<std::int32_t>(i);
         }
     }
     if ( playerIdx < 0 )

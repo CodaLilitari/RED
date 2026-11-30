@@ -52,6 +52,10 @@
   [Agent workflow](docs/agent_workflow.md#lessons-from-lumen-cistern)
 - The workflow documents what each community operation and command takes and does, and where its data is kept.
   [Agent workflow](docs/agent_workflow.md#using-the-community-operations)
+- `convert --strip-do-not-export` strips. It reported `strippedDoNotExport` and wrote every guide Thing and room
+  into the JKL all the same; it now leaves them out and reports `strippedThings` and `strippedSectors`.
+- `play-from-here` moves a player start whose template is the level's own (`type=player`) and no longer adds a
+  second start beside it.
 - **Full GUI / CLI (`red-agent`) / MCP (`red-mcp`) 1:1 parity.** Added 22 new schema-validated patch operations (128
   total with `remapAxis`), 10 new standalone CLI subcommands (77 total), 11 new named MCP tools (70 total), 6 read-only `query`
   collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,
