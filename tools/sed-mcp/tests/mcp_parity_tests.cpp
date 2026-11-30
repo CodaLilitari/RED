@@ -4,6 +4,7 @@
 #undef main
 
 #include "../../../src/core/tests/assets/raven_bsp_fixture.hpp"
+#include "sed/assets/cog_template_library.hpp"
 #include "sed/assets/jkl.hpp"
 #include "sed/assets/gob.hpp"
 #include "sed/assets/sed.hpp"
@@ -310,7 +311,9 @@ void catalogAndDiscovery()
         "sed_query", "sed_select", "sed_diagnose",
         "sed_workbench_query", "sed_map_requirements", "sed_arch_validate", "sed_plan", "sed_apply", "sed_new", "sed_convert", "sed_archive",
         "sed_campaign_check", "sed_archive_create", "sed_dependencies", "sed_package_plan", "sed_package_apply", "sed_snapshot", "sed_overview", "sed_bindings",
-        "sed_cog_links", "sed_cog_check", "sed_cog_compile", "sed_cog_run", "sed_assistant_check", "sed_assistant_script", "sed_model_hierarchy", "sed_model_hierarchy_edit", "sed_key_from_model", "sed_prefab_capture", "sed_export_dxf", "sed_dxf_inspect", "sed_dxf_import", "sed_mat_inspect",
+        "sed_cog_links", "sed_cog_check", "sed_cog_compile", "sed_cog_run", "sed_cog_templates", "sed_cog_template_write",
+        "sed_mots_bake_delta", "sed_item_placement_check", "sed_projectile_audit",
+        "sed_assistant_check", "sed_assistant_script", "sed_model_hierarchy", "sed_model_hierarchy_edit", "sed_key_from_model", "sed_prefab_capture", "sed_export_dxf", "sed_dxf_inspect", "sed_dxf_import", "sed_mat_inspect",
         "sed_mat_export_png", "sed_mat_create", "sed_cmp_create", "sed_cmp_master_create", "sed_model_import", "sed_terrain_3do", "sed_model_lighting_inspect",
         "sed_model_lighting_plan", "sed_model_lighting_apply", "sed_model_native_inspect", "sed_model_native_plan", "sed_model_native_apply", "sed_model_collision_compare", "sed_key_inspect", "sed_key_plan", "sed_key_apply",
         "sed_jo_ja_inspect", "sed_jo_ja_plan", "sed_jo_ja_apply",
@@ -1308,6 +1311,84 @@ void communityParityRoutes()
                 sawRgbWarning = true;
     }
     check(sawRgbWarning, "sed_diagnose emits jk-extended-rgb-non-retail warning on JK level with extendedRgbLightingForJk");
+
+    // 9. Verify the 5 newly exposed MCP parity tools match CLI byte-for-byte.
+    {
+        // sed_projectile_audit
+        Json paArgs = args("level.jkl");
+        paArgs.set("game", Json::makeString("jk"));
+        const auto mcpPa = call("sed_projectile_audit", paArgs);
+        const auto cliPa = sed_agent::runCommand("projectile-audit", { (g_workspace / "level.jkl").string(), "jk" });
+        check(sed_agent::toJsonString(mcpPa) == sed_agent::toJsonString(cliPa),
+            "sed_projectile_audit matches CLI output byte-for-byte");
+
+        // sed_mots_bake_delta
+        const auto motsDay = g_workspace / "mots_day.jkl";
+        const auto motsNight = g_workspace / "mots_night.jkl";
+        (void)sed_agent::runCommand("new", { motsDay.string(), "mots" });
+        writeFile(motsNight, sed_agent::readFileBytes(motsDay));
+        Json mbdArgs = Json::makeObject();
+        mbdArgs.set("dayPath", Json::makeString("mots_day.jkl"));
+        mbdArgs.set("nightPath", Json::makeString("mots_night.jkl"));
+        const auto mcpMbd = call("sed_mots_bake_delta", mbdArgs);
+        const auto cliMbd = sed_agent::runCommand("mots-bake-delta", { motsDay.string(), motsNight.string() });
+        check(sed_agent::toJsonString(mcpMbd) == sed_agent::toJsonString(cliMbd),
+            "sed_mots_bake_delta matches CLI output byte-for-byte");
+
+        // sed_item_placement_check
+        const auto ipcJkl = g_workspace / "ipc_level.jkl";
+        (void)sed_agent::runCommand("new", { ipcJkl.string(), "jk" });
+        const std::string ipcSha = sed_agent::sha256Hex(sed_agent::readFileBytes(ipcJkl));
+        const auto ipcWithThing = g_workspace / "ipc_with_thing.jkl";
+        Json addThingPatch = object(R"({"schemaVersion":1,"operations":[{"op":"defineTemplate","name":"crate_test","parent":"none","values":{"collide":"1"}},{"op":"addThing","name":"crate_test","template":"crate_test","sector":0,"position":[0,0,0.2]}]})");
+        addThingPatch.set("inputSha256", Json::makeString(ipcSha));
+        Json addThingArgs = requestArgs("ipc_level.jkl", addThingPatch);
+        addThingArgs.set("output", Json::makeString("ipc_with_thing.jkl"));
+        (void)call("sed_apply", addThingArgs);
+        const auto ipcGob = g_workspace / "ipc_assets.gob";
+        writeFile(ipcGob, sed::assets::buildGobBytes({ { "misc\\readme.txt", "ok" } }));
+        Json ipcReq = object(R"({"schemaVersion":1,"things":[0]})");
+        Json archives = Json::makeArray();
+        archives.array.push_back(bound("ipc_assets.gob"));
+        ipcReq.set("resourceArchives", archives);
+        const auto mcpIpc = call("sed_item_placement_check", requestArgs("ipc_with_thing.jkl", ipcReq));
+        Json cliIpcReq = ipcReq;
+        cliIpcReq.object.at("resourceArchives").array[0].set("path", Json::makeString(ipcGob.string()));
+        const auto ipcReqFile = g_workspace / "ipc_req.json";
+        writeFile(ipcReqFile, sed_agent::toJsonString(cliIpcReq));
+        const auto cliIpc = sed_agent::runCommand("item-placement-check", { ipcWithThing.string(), ipcReqFile.string() });
+        check(sed_agent::toJsonString(mcpIpc) == sed_agent::toJsonString(cliIpc),
+            "sed_item_placement_check matches CLI output byte-for-byte");
+
+        // sed_cog_templates & sed_cog_template_write
+        const auto libDir = g_workspace / "cog_tpl_lib";
+        fs::create_directories(libDir);
+        const auto catalogSets = sed::assets::cogTemplateCatalog();
+        if ( !catalogSets.empty() )
+        {
+            const auto& firstSet = catalogSets.front();
+            for ( const auto& sc : firstSet.scripts )
+            {
+                writeFile(libDir / sc.file, "# dummy cog\nsymbols\nend\ncode\nend\n");
+            }
+            writeFile(libDir / std::string(sed::assets::kCogTemplateRows), "dummy_tpl none\n");
+            Json listArgs = Json::makeObject();
+            listArgs.set("library", Json::makeString("cog_tpl_lib"));
+            const auto mcpList = call("sed_cog_templates", listArgs);
+            const auto cliList = sed_agent::runCommand("cog-templates", { "-", libDir.string() });
+            check(sed_agent::toJsonString(mcpList) == sed_agent::toJsonString(cliList),
+                "sed_cog_templates matches CLI output byte-for-byte");
+
+            Json writeArgs = Json::makeObject();
+            writeArgs.set("set", Json::makeString(firstSet.id));
+            writeArgs.set("projectDir", Json::makeString("cog_tpl_proj"));
+            writeArgs.set("library", Json::makeString("cog_tpl_lib"));
+            const auto mcpWrite = call("sed_cog_template_write", writeArgs);
+            check(mcpWrite.find("ok") && mcpWrite.find("ok")->boolean
+                    && fs::exists(g_workspace / "cog_tpl_proj" / "cog" / firstSet.scripts.front().file),
+                "sed_cog_template_write copies template set into workspace project folder");
+        }
+    }
 }
 } // namespace
 
