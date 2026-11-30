@@ -1,4 +1,4 @@
-#include "ui/sector/sector_import_utils.hpp"
+#include "sed/level/sector_import_export.hpp"
 
 #include "sed/level/geometry.hpp"
 #include "sed/level/uv.hpp"
@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace sed::ui::sector
+namespace sed::level
 {
 namespace
 {
@@ -2045,4 +2045,4 @@ ExportedSectorTextResult exportSectorsTo3do(
     return result;
 }
 
-} // namespace sed::ui::sector
+} // namespace sed::level

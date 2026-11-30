@@ -1248,6 +1248,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "native-inspect", "red-agent native-inspect <input> <jk|mots|ijim|droidworks> <jkl|native-sed> <worker-config.json>", "Use the declared bounded inspection worker; this is not a live GUI editing bridge." },
         { "prefab-capture", "red-agent prefab-capture <level> <request.json|-> <new-output.prefab>", "Capture selected sectors as an internally hash-checked prefab." },
         { "export-dxf", "red-agent export-dxf <level> <new-output.dxf>", "Write world geometry to a fresh DXF output." },
+        { "export-sectors-model", "red-agent export-sectors-model <level> <request.json|-> <new-output.3do|.obj>", "Export selected sectors (or all sectors) as a deterministic 3DO or Wavefront OBJ model without Qt." },
         { "dxf-inspect", "red-agent dxf-inspect <file.dxf>", "Inspect supported DXF faces and bounds." },
         { "dxf-import", "red-agent dxf-import <input.dxf> <height> <new-output.jkl>", "Extrude supported horizontal DXF footprints into a new JK level." },
         { "cog-check", "red-agent cog-check <file.cog> <jk|mots|ijim> [--strict]", "Run bounded COG preflight for the declared game; this is not a compiler or runtime." },

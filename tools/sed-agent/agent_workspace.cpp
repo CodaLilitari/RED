@@ -35,6 +35,8 @@
 #include "sed/assets/tpl.hpp"
 #include "sed/assets/mat.hpp"
 #include "sed/assets/mat_write.hpp"
+#include "sed/assets/material_dimensions.hpp"
+#include "sed/level/sector_import_export.hpp"
 #include "sed/assets/jpeg.hpp"
 #include "sed/assets/obj_import.hpp"
 #include "sed/assets/png.hpp"
@@ -7472,6 +7474,122 @@ Json cmdPrefabCapture(const std::vector<std::string>& args)
     return out;
 }
 
+Json cmdExportSectorsModel(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "export-sectors-model requires <level> <request.json|-> <new-output.3do|.obj>");
+    const fs::path inputPath = args[0];
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "export-sectors-model request must be a JSON object");
+    checkSchemaVersion(request);
+    for ( const auto& [key, value] : request.object )
+    {
+        (void)value;
+        if ( key != "schemaVersion" && key != "inputSha256" && key != "sectors" && key != "format"
+            && key != "resourceRoots" && key != "gobs" && key != "defaultMaterialSize" )
+            fail(kExitUsage, "Unknown field '" + key + "' in export-sectors-model request");
+    }
+    const fs::path outputPath = args[2];
+    const std::string ext = lower(outputPath.extension().string());
+    if ( ext != ".3do" && ext != ".obj" )
+        fail(kExitUsage, "export-sectors-model output must end in .3do or .obj");
+    std::string format = (ext == ".3do") ? "3do" : "obj";
+    if ( const Json* f = request.find("format") )
+    {
+        if ( f->type != Json::Type::String || (f->str != "3do" && f->str != "obj") )
+            fail(kExitUsage, "export-sectors-model 'format' must be \"3do\" or \"obj\"");
+        if ( f->str != format )
+            fail(kExitUsage, "export-sectors-model 'format' disagrees with output extension");
+    }
+    const auto doc = openDocument(inputPath);
+    checkRevision(doc, request);
+    std::vector<std::int32_t> sectors;
+    if ( const Json* sList = request.find("sectors") )
+    {
+        if ( sList->type != Json::Type::Array || sList->array.empty() || sList->array.size() > 4096 )
+            fail(kExitUsage, "export-sectors-model 'sectors' must list 1..4096 sector indices");
+        for ( const Json& item : sList->array )
+        {
+            if ( item.type != Json::Type::Number || !std::isfinite(item.number)
+                || std::floor(item.number) != item.number || item.number < 0
+                || item.number >= static_cast<double>(doc.level.sectors.size()) )
+                fail(kExitUsage, "export-sectors-model sector index out of range");
+            sectors.push_back(static_cast<std::int32_t>(item.number));
+        }
+    }
+    else
+    {
+        sectors.reserve(doc.level.sectors.size());
+        for ( std::size_t i = 0; i < doc.level.sectors.size(); ++i )
+            sectors.push_back(static_cast<std::int32_t>(i));
+    }
+    sed::assets::ResourceLocator locator;
+    bool hasResources = false;
+    if ( const Json* roots = request.find("resourceRoots") )
+    {
+        if ( roots->type != Json::Type::Array ) fail(kExitUsage, "'resourceRoots' must be an array of paths");
+        for ( const Json& r : roots->array )
+        {
+            if ( r.type != Json::Type::String ) fail(kExitUsage, "'resourceRoots' entries must be strings");
+            locator.addRoot(fs::path(r.str));
+            hasResources = true;
+        }
+    }
+    if ( const Json* gobs = request.find("gobs") )
+    {
+        if ( gobs->type != Json::Type::Array ) fail(kExitUsage, "'gobs' must be an array of paths");
+        for ( const Json& g : gobs->array )
+        {
+            if ( g.type != Json::Type::String ) fail(kExitUsage, "'gobs' entries must be strings");
+            const auto archivePath = fs::path(g.str);
+            const auto bytes = readArchiveBytes(archivePath);
+            admitCapturedArchive(bytes, archivePath);
+            locator.mountGob(sed::assets::GobArchive::fromBytes(toBytes(bytes), archivePath));
+            hasResources = true;
+        }
+    }
+    sed::level::UvTextureDimensions fallbackDims{ 64.0f, 64.0f };
+    if ( const Json* dms = request.find("defaultMaterialSize") )
+    {
+        if ( dms->type != Json::Type::Array || dms->array.size() != 2
+            || dms->array[0].type != Json::Type::Number || dms->array[1].type != Json::Type::Number
+            || !std::isfinite(dms->array[0].number) || !std::isfinite(dms->array[1].number)
+            || dms->array[0].number <= 0.0 || dms->array[1].number <= 0.0 )
+            fail(kExitUsage, "defaultMaterialSize must be [width, height] with positive numbers");
+        fallbackDims = { static_cast<float>(dms->array[0].number), static_cast<float>(dms->array[1].number) };
+    }
+    std::size_t fallbackCount = 0;
+    sed::level::SectorExportOptions exportOpts{};
+    exportOpts.materialTextureDimensions = [&](const std::string_view material)
+        -> std::optional<sed::level::UvTextureDimensions>
+    {
+        if ( hasResources )
+        {
+            if ( const auto resolved = sed::assets::resolveMaterialTextureDimensions(locator, material) )
+                return resolved;
+        }
+        ++fallbackCount;
+        return fallbackDims;
+    };
+    const sed::level::ExportedSectorTextResult exported = (format == "3do")
+        ? sed::level::exportSectorsTo3do(doc.level, sectors, exportOpts)
+        : sed::level::exportSectorsToObj(doc.level, sectors, exportOpts);
+    if ( !exported )
+        failCoded(kExitRefusal, "sectorExportFailed", exported.error.empty() ? "Sector export failed" : exported.error);
+    checkNewOutputTarget(inputPath, outputPath, true);
+    writeNewFileAtomic(outputPath, exported.text);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("export-sectors-model"));
+    out.set("format", Json::makeString(format));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("outputSha256", Json::makeString(sha256Hex(exported.text)));
+    out.set("sectorsExported", Json::makeNumber(static_cast<double>(sectors.size())));
+    out.set("fallbackMaterialDimensionsUsed", Json::makeNumber(static_cast<double>(fallbackCount)));
+    out.set("output", Json::makeString(outputPath.string()));
+    return out;
+}
+
 Json cmdExportDxf(const std::vector<std::string>& args)
 {
     if (args.size() < 2)
@@ -11312,6 +11430,7 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "rebindCogReference") return cogPlanOrApply(args, false);
     if (command == "prefab-capture") return cmdPrefabCapture(args);
     if (command == "export-dxf") return cmdExportDxf(args);
+    if (command == "export-sectors-model") return cmdExportSectorsModel(args);
     if (command == "terrain-3do") return cmdTerrain3do(args);
     if (command == "statistics") return cmdStatistics(args);
     if (command == "level-metrics") return cmdLevelMetrics(args);

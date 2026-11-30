@@ -313,7 +313,7 @@ void catalogAndDiscovery()
         "sed_campaign_check", "sed_archive_create", "sed_dependencies", "sed_package_plan", "sed_package_apply", "sed_snapshot", "sed_overview", "sed_bindings",
         "sed_cog_links", "sed_cog_check", "sed_cog_compile", "sed_cog_run", "sed_cog_templates", "sed_cog_template_write",
         "sed_mots_bake_delta", "sed_item_placement_check", "sed_projectile_audit",
-        "sed_assistant_check", "sed_assistant_script", "sed_model_hierarchy", "sed_model_hierarchy_edit", "sed_key_from_model", "sed_prefab_capture", "sed_export_dxf", "sed_dxf_inspect", "sed_dxf_import", "sed_mat_inspect",
+        "sed_assistant_check", "sed_assistant_script", "sed_model_hierarchy", "sed_model_hierarchy_edit", "sed_key_from_model", "sed_prefab_capture", "sed_export_dxf", "sed_export_sectors_model", "sed_dxf_inspect", "sed_dxf_import", "sed_mat_inspect",
         "sed_mat_export_png", "sed_mat_create", "sed_cmp_create", "sed_cmp_master_create", "sed_model_import", "sed_terrain_3do", "sed_model_lighting_inspect",
         "sed_model_lighting_plan", "sed_model_lighting_apply", "sed_model_native_inspect", "sed_model_native_plan", "sed_model_native_apply", "sed_model_collision_compare", "sed_key_inspect", "sed_key_plan", "sed_key_apply",
         "sed_jo_ja_inspect", "sed_jo_ja_plan", "sed_jo_ja_apply",
@@ -1388,6 +1388,25 @@ void communityParityRoutes()
                     && fs::exists(g_workspace / "cog_tpl_proj" / "cog" / firstSet.scripts.front().file),
                 "sed_cog_template_write copies template set into workspace project folder");
         }
+
+        // sed_export_sectors_model (both 3DO and OBJ)
+        Json exp3doArgs = requestArgs("level.jkl", object(R"({"sectors":[0]})"));
+        exp3doArgs.set("output", Json::makeString("exported_sec0.3do"));
+        const auto mcp3do = call("sed_export_sectors_model", exp3doArgs);
+        const auto expReqFile = g_workspace / "exp_sec0.json";
+        writeFile(expReqFile, R"({"sectors":[0]})");
+        const auto cli3do = sed_agent::runCommand("export-sectors-model",
+            { (g_workspace / "level.jkl").string(), expReqFile.string(), (g_workspace / "exported_sec0_cli.3do").string() });
+        check(stringField(mcp3do, "outputSha256") == stringField(cli3do, "outputSha256")
+                && fs::exists(g_workspace / "exported_sec0.3do"),
+            "sed_export_sectors_model 3DO matches CLI outputSha256 byte-for-byte");
+
+        Json expObjArgs = requestArgs("level.jkl", object(R"({"sectors":[0],"format":"obj"})"));
+        expObjArgs.set("output", Json::makeString("exported_sec0.obj"));
+        const auto mcpObj = call("sed_export_sectors_model", expObjArgs);
+        check(mcpObj.find("ok") && mcpObj.find("ok")->boolean
+                && sed_agent::readFileBytes(g_workspace / "exported_sec0.obj").find("usemtl ") != std::string::npos,
+            "sed_export_sectors_model OBJ exports valid Wavefront OBJ text");
     }
 }
 } // namespace

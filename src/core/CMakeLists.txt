@@ -58,6 +58,7 @@ add_library(sed_core
   src/level/sealed_seams.cpp
   src/level/seam_conform.cpp
   src/level/recipes.cpp
+  src/level/sector_import_export.cpp
   src/level/prefab.cpp
   src/level/linked_prefabs.cpp
   src/level/csg_sectors.cpp

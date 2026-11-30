@@ -289,6 +289,8 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
     const auto* collection = request.find("collection");
     if (tool == "sed_query" && collection && collection->type == Json::Type::String
         && collection->str == "thingModelSector" && !fileArray(request, "resourceArchives")) return false;
+    if (tool == "sed_export_sectors_model")
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
     if (patch || tool == "sed_snapshot" || tool == "sed_overview" || tool == "sed_bindings"
         || tool == "sed_diagnose" || tool == "sed_item_placement_check")
         if (!fileArray(request, "resourceArchives") || !boundFile(request, "templateSource")) return false;
@@ -1266,12 +1268,12 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         return runWrite(name, arguments, "mat-batch-cmp", { "-" }, isError, request);
     }
     if (name == "sed_bindings" || name == "sed_overview" || name == "sed_launch_plan"
-        || name == "sed_prefab_capture" || name == "sed_mat_create" || name == "sed_cmp_create" || name == "sed_cmp_master_create" || name == "sed_archive_create"
+        || name == "sed_prefab_capture" || name == "sed_export_sectors_model" || name == "sed_mat_create" || name == "sed_cmp_create" || name == "sed_cmp_master_create" || name == "sed_archive_create"
         || name == "sed_campaign_check" || name == "sed_cog_run" || name == "sed_assistant_check" || name == "sed_model_import" || name == "sed_terrain_3do" || name == "sed_key_plan" || name == "sed_key_apply")
     {
         const bool input = name == "sed_bindings" || name == "sed_overview" || name == "sed_prefab_capture"
-            || name == "sed_key_plan" || name == "sed_key_apply";
-        const bool outputArg = name == "sed_prefab_capture" || name == "sed_mat_create" || name == "sed_cmp_create"
+            || name == "sed_export_sectors_model" || name == "sed_key_plan" || name == "sed_key_apply";
+        const bool outputArg = name == "sed_prefab_capture" || name == "sed_export_sectors_model" || name == "sed_mat_create" || name == "sed_cmp_create"
             || name == "sed_cmp_master_create"
             || name == "sed_archive_create"
             || name == "sed_model_import" || name == "sed_terrain_3do" || name == "sed_key_apply";
@@ -1970,6 +1972,8 @@ Json toolCatalog()
         schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_export_dxf", "Export world faces into a fresh DXF (agent export-dxf).",
         schema({ "path", "output" }, { "path", "output", "operationId" })));
+    tools.array.push_back(tool("sed_export_sectors_model", "Export selected sectors (or all sectors) as a deterministic 3DO or Wavefront OBJ model (agent export-sectors-model).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_dxf_inspect", "Inspect a DXF face inventory (agent dxf-inspect).",
         schema({ "path" }, { "path" })));
     tools.array.push_back(tool("sed_dxf_import", "Import DXF outlines at an explicit numeric height into a fresh level (agent dxf-import).",

@@ -18,7 +18,7 @@ receipts have different schemas. The file-based agent keeps its existing native 
 
 ## Discover exact request shapes
 
-The shared agent implementation exposes 130 patch operations, 78 CLI commands and 71 named MCP tools.
+The shared agent implementation exposes 130 patch operations, 79 CLI commands and 77 named MCP tools.
 Run `red-agent schema` for the full inventory. Focused topics return standalone Draft 2020-12 JSON Schemas.
 
 ```text
@@ -44,7 +44,7 @@ The schema preserves each existing family's unknown-field behavior; legacy root 
 remain compatible. The six vertex/texture/ARCH operations below reject unknown fields.
 
 For a [whole-level COG link audit](agent_workflow.md#audit-all-placed-cog-links), `cog-links`
-uses RED’s decoded placed-instance order and the `bindings` tool’s hash-bound script mounts.
+uses REDâ€™s decoded placed-instance order and the `bindings` toolâ€™s hash-bound script mounts.
 
 ## Inspect dependency evidence
 
@@ -351,7 +351,7 @@ The report gives `limits`, the `camera` used, `viewpoints` and `frames` traced, 
 The game draws the first 128 of that list, so the rest are the black part of the frame. `complete: false` means a
 frame could not finish within four million portal tests or the sweep used its 400 million tests before finishing.
 Fixed poses and swept headings share that total in input order. Partial counts are lower bounds. The sector list
-replays the same partial frame. To inspect the frame with the most translucent faces, replay the row�s
+replays the same partial frame. To inspect the frame with the most translucent faces, replay the row’s
 `alphaYawDegrees` and `alphaPitchDegrees` at its position. IJIM and DroidWorks return `renderBudgetUnsupported`.
 
 #### Checking a JKWeb target
@@ -389,10 +389,10 @@ Check the target engine revision and use matched in-game captures for colored ar
 and filtered foliage. The reference JKWeb lighting change was developed specifically against RJA Training
 Redux 2. Engine and level each contribute to its appearance.
 
-[Web build constants](https://github.com/tristamus/OpenJKDF2/blob/2ed07aac710e06e88a47c8deec0fca0ff7ca77c1/src/engine_config.h#L79-L98) ·
-[Thing index storage](https://github.com/tristamus/OpenJKDF2/blob/2ed07aac710e06e88a47c8deec0fca0ff7ca77c1/symbols.syms#L238) ·
-[Thing loader](https://github.com/tristamus/OpenJKDF2/blob/2ed07aac710e06e88a47c8deec0fca0ff7ca77c1/src/World/sithThing.c#L1665-L1681) ·
-[Adjoin loader](https://github.com/tristamus/OpenJKDF2/blob/2ed07aac710e06e88a47c8deec0fca0ff7ca77c1/src/World/sithSurface.c#L83-L113) ·
+[Web build constants](https://github.com/tristamus/OpenJKDF2/blob/2ed07aac710e06e88a47c8deec0fca0ff7ca77c1/src/engine_config.h#L79-L98) Â·
+[Thing index storage](https://github.com/tristamus/OpenJKDF2/blob/2ed07aac710e06e88a47c8deec0fca0ff7ca77c1/symbols.syms#L238) Â·
+[Thing loader](https://github.com/tristamus/OpenJKDF2/blob/2ed07aac710e06e88a47c8deec0fca0ff7ca77c1/src/World/sithThing.c#L1665-L1681) Â·
+[Adjoin loader](https://github.com/tristamus/OpenJKDF2/blob/2ed07aac710e06e88a47c8deec0fca0ff7ca77c1/src/World/sithSurface.c#L83-L113) Â·
 [RJA lighting and cutout changes](https://github.com/tristamus/OpenJKDF2/pull/144)
 
 A sweep samples headings and one point per sector, so a clean report is strong evidence and not a proof; add
