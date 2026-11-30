@@ -117,6 +117,34 @@ void runSnapshotGeometryTests()
               "a fully lit model face ignores its sector's ambient light");
         options.fullbright = true;
     }
+    // Under baked lighting a model face is lit as the engine lights it: its
+    // sector's ambient light plus the light stored at the model's corners.
+    {
+        green.image = {1, 1, {0, 255, 0, 255}};
+        model.uvCoordinateSpace = UvCoordinateSpace::TexturePixels;
+        model.sector = quad(1, "green");
+        model.sector.ambient = ColorF{ 0.25f, 0.25f, 0.25f, 0.0f };
+        model.sector.surfaces[0].light = 3;
+        const auto lightingBefore = options.lighting;
+        options.fullbright = false;
+        options.lighting = SnapshotLighting::baked;
+        const auto withStored = [&](const float value)
+        {
+            for ( auto &corner : model.sector.surfaces[0].texVertices )
+            {
+                corner.color = ColorF{ value, value, value, 1.0f };
+            }
+            return center(renderSoftwareSnapshot(world, resolve, options, {&model, 1}));
+        };
+        const auto ambientOnly = withStored(0.0f);
+        const auto stored = withStored(0.5f);
+        const auto full = withStored(1.0f);
+        check(ambientOnly[1] > 56 && ambientOnly[1] < 72 && stored[1] > 183 && stored[1] < 199
+                  && full == std::array<std::uint8_t, 3>{0, 255, 0},
+              "a baked snapshot adds a model's stored corner light to its sector's ambient light, up to full");
+        options.lighting = lightingBefore;
+        options.fullbright = true;
+    }
     // Keep the original three-argument callable type, not just default arguments.
     SoftwareSnapshotResult (*legacyCall)(const Level &, const SnapshotMaterialResolver &,
                                          const SoftwareSnapshotOptions &) = &renderSoftwareSnapshot;

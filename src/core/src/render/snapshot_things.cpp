@@ -466,15 +466,20 @@ SnapshotThingScene prepareSnapshotThings(const Level& level, const SnapshotCamer
                     surface.texVertices.reserve(face.vertices.size());
                     for ( std::size_t i = 0; i < face.vertices.size(); ++i )
                     {
+                        // The corner carries the light stored at the model's vertex: the engine adds
+                        // it to the room's ambient light, and so does a baked snapshot.
+                        TexVertex corner{};
                         if ( face.geo >= 4 )
                         {
                             const auto& uv = mesh.texVertices[face.texVertices[i]];
-                            surface.texVertices.push_back({uv.u, uv.v});
+                            corner.u = uv.u;
+                            corner.v = uv.v;
                         }
-                        else
-                        {
-                            surface.texVertices.push_back({0, 0});
-                        }
+                        const auto vertexIndex = static_cast<std::size_t>(face.vertices[i]);
+                        corner.color = face.vertices[i] >= 0 && vertexIndex < mesh.vertices.size()
+                                           ? mesh.vertices[vertexIndex].color
+                                           : ColorF{ 0.0f, 0.0f, 0.0f, 1.0f };
+                        surface.texVertices.push_back(corner);
                     }
                     geometry.sector.surfaces.push_back(std::move(surface));
                 }
@@ -539,7 +544,9 @@ SnapshotThingScene prepareSnapshotThings(const Level& level, const SnapshotCamer
                 surface.light = 3; // lit by its sector, as before
                 surface.material = sprite.material;
                 surface.vertices = {0, 1, 2, 3};
-                surface.texVertices = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+                // A sprite stores no light of its own: its corners add nothing to the room's.
+                const ColorF none{ 0.0f, 0.0f, 0.0f, 1.0f };
+                surface.texVertices = {{0, 0, none}, {1, 0, none}, {1, 1, none}, {0, 1, none}};
                 geometry.sector.surfaces.push_back(std::move(surface));
                 scene.geometry.push_back(std::move(geometry));
                 ++scene.sprites;

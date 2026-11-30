@@ -270,6 +270,9 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
     {
         const bool blend = only != nullptr;
         const bool baked = !thing && !options.fullbright && options.lighting == SnapshotLighting::baked;
+        // Under baked lighting a Thing's face is lit as the engine lights it: its room's ambient
+        // light plus the light stored at the model's own vertices, clamped to full.
+        const bool thingLit = thing && !options.fullbright && options.lighting == SnapshotLighting::baked;
         const double shadeR = options.fullbright || baked ? 1.0 : clamp01(sector.ambient.r);
         const double shadeG = options.fullbright || baked ? 1.0 : clamp01(sector.ambient.g);
         const double shadeB = options.fullbright || baked ? 1.0 : clamp01(sector.ambient.b);
@@ -412,6 +415,14 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
                     vv.lr = r * tint.r;
                     vv.lg = g * tint.g;
                     vv.lb = b * tint.b;
+                }
+                else if ( thingLit && surface.light != 0 )
+                {
+                    const ColorF corner = i < surface.texVertices.size() ? surface.texVertices[i].color : ColorF{ 0.0f, 0.0f, 0.0f, 1.0f };
+                    const auto stored = [](const float value) { return std::isfinite(value) ? static_cast<double>(value) : 0.0; };
+                    vv.lr = clamp01(shadeR + stored(corner.r));
+                    vv.lg = clamp01(shadeG + stored(corner.g));
+                    vv.lb = clamp01(shadeB + stored(corner.b));
                 }
                 poly.push_back(vv);
             }
@@ -622,7 +633,7 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
                             // a model face in light mode 0 (fully lit), such as a lamp's lens
                             lightR = lightG = lightB = 1.0;
                         }
-                        if ( baked )
+                        if ( baked || (thingLit && surface.light != 0) )
                         {
                             lightR = (w0 * a.lr + w1 * b.lr + w2 * c.lr) / invZ;
                             lightG = (w0 * a.lg + w1 * b.lg + w2 * c.lg) / invZ;
