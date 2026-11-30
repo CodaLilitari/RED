@@ -135,6 +135,20 @@ set_tests_properties(sed_agent_project_metadata PROPERTIES
   TIMEOUT 60
 )
 
+add_executable(sed_agent_palette_commands_tests
+  tests/palette_commands_tests.cpp
+)
+target_link_libraries(sed_agent_palette_commands_tests PRIVATE sed_agent_domain)
+target_compile_features(sed_agent_palette_commands_tests PRIVATE cxx_std_20)
+if(MSVC)
+  target_compile_options(sed_agent_palette_commands_tests PRIVATE /FS)
+endif()
+add_test(NAME sed_agent_palette_commands COMMAND sed_agent_palette_commands_tests)
+set_tests_properties(sed_agent_palette_commands PROPERTIES
+  LABELS "integration;agent;resources"
+  TIMEOUT 60
+)
+
 add_executable(sed_agent_atomic_output_tests
   tests/atomic_output_tests.cpp
 )

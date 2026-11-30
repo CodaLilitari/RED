@@ -1164,6 +1164,24 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         }
         return runAgent("model-lint", args, isError);
     }
+    if (name == "sed_mat_fullbright")
+    {
+        std::string colormap;
+        if (!requiredPathArg(arguments, "colormap", colormap)) { isError = true; return missingArg(name.c_str(), "colormap"); }
+        if (!checkReadable(colormap, policyError)) { isError = true; return policyError; }
+        const Json* pathsArg = findArg(arguments, "paths");
+        if (!pathsArg || pathsArg->type != Json::Type::Array || pathsArg->array.empty() || pathsArg->array.size() > 256)
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_mat_fullbright requires 1..256 'paths'"); }
+        std::vector<std::string> args{ workspaceRelativeArg(colormap) };
+        for (const Json& entry : pathsArg->array)
+        {
+            if (entry.type != Json::Type::String || entry.str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_mat_fullbright paths must be non-empty strings"); }
+            if (!checkReadable(entry.str, policyError)) { isError = true; return policyError; }
+            args.push_back(workspaceRelativeArg(entry.str));
+        }
+        return runAgent("mat-fullbright", args, isError);
+    }
     if (name == "sed_lower_split_cogs")
     {
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
@@ -1842,6 +1860,8 @@ Json toolCatalog()
         schema({ "path" }, { "path" })));
     tools.array.push_back(tool("sed_model_lint", "Audit selected native 3DO models (including optional deep Parsec checks) and loose MAT dependencies (agent model-lint).",
         schema({ "paths" }, { "paths", "checkMaterials", "parsec" })));
+    tools.array.push_back(tool("sed_mat_fullbright", "List which indexed8 MATs draw palette entries a colormap shows at full brightness (agent mat-fullbright).",
+        schema({ "colormap", "paths" }, { "colormap", "paths" })));
     tools.array.push_back(tool("sed_lower_split_cogs", "Lower split logical COG bindings into retail-valid placed COGs and generated .cog scripts, optionally writing a fresh JKL (agent lower-split-cogs).",
         schema({ "path", "request" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_play_from_here", "Export a fresh test-ready JKL with walkplayer moved to (x, y, z, yawDeg) and guides stripped (agent play-from-here).",

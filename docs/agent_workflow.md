@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 128 patch operations and 77 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 128 patch operations and 78 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -1019,11 +1019,36 @@ A missing row in the captured JKL is not proof that the template is absent
 from an external static world. A bound row is not proof of successful firing,
 asset resolution, or the behavior of custom inventory and COG overrides.
 
+### Palette work: fullbright entries and moving textures between colormaps
+
+A colormap's light tables map some palette entries to themselves at every light level. The stock masters keep
+entries 1 to 31 that way: lamps, screens, blaster bolts. A texel on such an entry is drawn at full brightness in the
+software renderer whatever the room's light. A texture built from an image lands on them by accident whenever the
+palette has the same colour twice, once lit and once fullbright, and the fullbright copy has the lower index: stock
+white is entry 16 (fullbright) and entry 255 (lit). The wall then has white specks that glow in the dark.
+
+- **`red-agent mat-fullbright <colormap.cmp> <material.mat> [...]` (`sed_mat_fullbright`)** is read-only. It lists the
+  colormap's fullbright entries (`colormapFullbrightIndices`; black entries are left out, black cannot glow) and, for
+  each MAT, `texels`, `fullbrightTexels`, `fullbrightShare` and one row per fullbright entry it draws with the entry's
+  colour and texel count. Texels are counted in the full-size image of every cel, not in the mips. Give it the
+  level's master colormap: a sector's tinted colormap has different tables. A 16-bit MAT reports `palettized: false`.
+- **`red-agent mat-batch-cmp <request.json|->` (`sed_mat_batch_cmp`)** moves 8-bit MATs from `sourcePalette` to
+  `targetPalette` (both `{path, sha256}`), one `inputs` entry `{path, sha256, output}` per MAT. The default
+  `"method":"indexTable"` replaces each palette index by one index, the same in every cel and mip. An index keeps its
+  place when the target has the same colour and the same kind of entry there; otherwise it takes the nearest colour
+  among entries of its own kind, so lit texels stay lit and fullbright texels stay fullbright; index 0 stays 0 in a
+  colour-keyed MAT. The file keeps its own mips and layout. Each result reports `texels`, `changedTexels`,
+  `fullbrightTexelsBefore`, `fullbrightTexelsAfter` and `meanError` (mean per-channel difference, 0 to 255).
+  `"method":"requantize"` decodes to colour and builds the MAT again against the target palette, which can `dither`
+  and rebuilds the mips; it does not know lit from fullbright, so run `mat-fullbright` on its output.
+
 ### Extended model linting, COG-aware Shadow Cuts, level health metrics, and full GUI/CLI/MCP parity
 
 - **`red-agent model-lint --parsec <model.3do> [...]` (`sed_model_lint`):** Runs RED's deep static 3DO audit (`auditModel3doParsec`) in
-  addition to standard loader/hierarchy checks, reporting non-planar faces, zero-area polygons, micro-distance unmerged
-  vertices, `dflt.mat` leaks, unused vertices/TVs/materials, extreme UV skew, sharp shared edges, and node cycles.
+  addition to standard loader/hierarchy checks, reporting non-planar faces, zero-area polygons, vertices that are near
+  but not on one another (`microDistanceVertices`), a vertex stored twice with the same light and normal
+  (`duplicateVertices`), `dflt.mat` leaks, unused vertices/TVs/materials, extreme UV skew, sharp shared edges, and node
+  cycles. Vertices that share a place and differ in light or normal are how a 3DO draws a hard edge and are not reported.
 - **`shadowCuts` COG-protection flags:** The `shadowCuts` operation accepts optional booleans `skipCogBoundSurfaces`
   (skip splitting COG-bound surfaces while counting `cogProtectedSkips`) and `allowCogBindings` (permit splitting
   COG-bound surfaces while preserving logical IDs).

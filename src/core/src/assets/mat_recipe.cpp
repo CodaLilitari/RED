@@ -5,7 +5,9 @@
 #include "sed/update/updater.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cstdlib>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -406,6 +408,55 @@ MatRecipeCompileResult compileMatRecipe(
         out.error = ex.what();
     }
     return out;
+}
+
+MatColormapRemapResult remapMatToColormap(
+    const std::span<const std::byte> mat,
+    const CmpFile& source,
+    const CmpFile& target)
+{
+    MatColormapRemapResult result{};
+    try
+    {
+        const MatFile parsed = MatFile::parse(std::vector<std::byte>(mat.begin(), mat.end()), &source.palette);
+        if ( parsed.bitsPerPixel() != 8 && !parsed.isColor() )
+        {
+            result.error = "Only an 8-bit MAT draws palette entries; this one stores "
+                + std::to_string(parsed.bitsPerPixel()) + "-bit colour.";
+            return result;
+        }
+        const CmpTranslation table = cmpIndexTable(source, target, parsed.hasColorKey());
+        const std::array<std::size_t, 256> counts = matPaletteHistogram(mat);
+        const std::array<bool, 256> glowsBefore = cmpFullbrightIndices(source);
+        const std::array<bool, 256> glowsAfter = cmpFullbrightIndices(target);
+        double errorSum = 0.0;
+        for ( std::size_t index = 0; index < counts.size(); ++index )
+        {
+            const std::size_t count = counts[index];
+            if ( count == 0 )
+            {
+                continue;
+            }
+            const std::uint8_t moved = table[index];
+            result.texels += count;
+            result.changedTexels += moved != index ? count : 0u;
+            result.fullbrightTexelsBefore += glowsBefore[index] ? count : 0u;
+            result.fullbrightTexelsAfter += glowsAfter[moved] ? count : 0u;
+            const CmpColor& before = source.palette[index];
+            const CmpColor& after = target.palette[moved];
+            errorSum += static_cast<double>(count)
+                * (std::abs(before.r - after.r) + std::abs(before.g - after.g) + std::abs(before.b - after.b)) / 3.0;
+        }
+        result.meanError = result.texels != 0 ? errorSum / static_cast<double>(result.texels) : 0.0;
+        const std::vector<std::byte> moved = remapMatPaletteIndices(mat, table);
+        result.matBytes.assign(reinterpret_cast<const char*>(moved.data()), moved.size());
+        result.ok = true;
+    }
+    catch ( const std::exception& ex )
+    {
+        result.error = ex.what();
+    }
+    return result;
 }
 
 std::vector<BatchCmpConvertItem> batchConvertMatsToColormap(

@@ -242,6 +242,78 @@ std::uint8_t nearestCmpColor(const CmpPalette& palette, const double r, const do
     return best;
 }
 
+std::array<bool, 256> cmpFullbrightIndices(const CmpFile& cmp) noexcept
+{
+    std::array<bool, 256> fullbright{};
+    for ( std::size_t index = 0; index < fullbright.size(); ++index )
+    {
+        const CmpColor& colour = cmp.palette[index];
+        if ( colour.r == 0 && colour.g == 0 && colour.b == 0 )
+        {
+            continue;
+        }
+        bool itself = true;
+        for ( const CmpTranslation& level : cmp.lightLevels )
+        {
+            itself = itself && level[index] == index;
+        }
+        fullbright[index] = itself;
+    }
+    return fullbright;
+}
+
+CmpTranslation cmpIndexTable(const CmpFile& source, const CmpFile& target, const bool keepIndexZero) noexcept
+{
+    const std::array<bool, 256> sourceFullbright = cmpFullbrightIndices(source);
+    const std::array<bool, 256> targetFullbright = cmpFullbrightIndices(target);
+    const auto sameColour = [](const CmpColor& a, const CmpColor& b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
+    // Nearest target entry to a colour among those `admit` allows; -1 when it allows none.
+    const auto nearest = [&](const CmpColor& colour, const auto& admit)
+    {
+        int best = -1;
+        double bestDistance = std::numeric_limits<double>::infinity();
+        for ( std::size_t i = keepIndexZero ? 1u : 0u; i < target.palette.size(); ++i )
+        {
+            if ( !admit(i) )
+            {
+                continue;
+            }
+            const double dr = static_cast<double>(target.palette[i].r) - colour.r;
+            const double dg = static_cast<double>(target.palette[i].g) - colour.g;
+            const double db = static_cast<double>(target.palette[i].b) - colour.b;
+            const double distance = 0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db;
+            if ( distance < bestDistance )
+            {
+                bestDistance = distance;
+                best = static_cast<int>(i);
+            }
+        }
+        return best;
+    };
+    CmpTranslation table{};
+    for ( std::size_t index = 0; index < table.size(); ++index )
+    {
+        if ( keepIndexZero && index == 0 )
+        {
+            table[index] = 0;
+            continue;
+        }
+        const bool glows = sourceFullbright[index];
+        if ( sameColour(source.palette[index], target.palette[index]) && targetFullbright[index] == glows )
+        {
+            table[index] = static_cast<std::uint8_t>(index);
+            continue;
+        }
+        int choice = nearest(source.palette[index], [&](const std::size_t i) { return targetFullbright[i] == glows; });
+        if ( choice < 0 )
+        {
+            choice = nearest(source.palette[index], [](std::size_t) { return true; });
+        }
+        table[index] = static_cast<std::uint8_t>(std::max(choice, 0));
+    }
+    return table;
+}
+
 CmpMasterBuild makeMasterCmp(const std::span<const std::byte> master,
                              const std::span<const CmpPaletteAddition> additions,
                              const std::span<const std::uint8_t> candidateSlots,

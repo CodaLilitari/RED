@@ -2,9 +2,12 @@
 
 #include "sed/assets/cmp.hpp"
 #include "sed/assets/mat.hpp"
+#include "sed/assets/mat_recipe.hpp"
+#include "sed/assets/mat_write.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <initializer_list>
 #include <cstddef>
 #include <cstdint>
@@ -305,6 +308,61 @@ void runMatCmpTests()
         put(color, { 0, 78, 0, 0, 0, 0 });
         const auto colors = sed::assets::matPaletteIndices(color);
         check(colors[77] && colors[78] && !colors[0], "MAT.matPaletteIndices reads a colour MAT's colour numbers");
+
+        // Moving a texture between colormaps by index table. Entry 7 is a fullbright white in the
+        // source; the target keeps a lit white there and has its fullbright white at 20.
+        sed::assets::CmpFile from{};
+        sed::assets::CmpFile to{};
+        const auto glow = [](sed::assets::CmpFile& cmp, const std::size_t index) {
+            for (auto& level : cmp.lightLevels) level[index] = static_cast<std::uint8_t>(index);
+        };
+        from.palette[7] = from.palette[8] = from.palette[200] = sed::assets::CmpColor{ 255, 255, 255 };
+        from.palette[9] = sed::assets::CmpColor{ 10, 200, 10 };
+        glow(from, 7);
+        to.palette[7] = to.palette[8] = to.palette[200] = sed::assets::CmpColor{ 255, 255, 255 };
+        to.palette[9] = sed::assets::CmpColor{ 10, 10, 200 };
+        to.palette[20] = sed::assets::CmpColor{ 250, 250, 250 };
+        to.palette[30] = sed::assets::CmpColor{ 12, 198, 12 };
+        glow(to, 20);
+        glow(to, 63); // black: maps to itself at every level and is not fullbright
+        const auto fromGlow = sed::assets::cmpFullbrightIndices(from);
+        const auto toGlow = sed::assets::cmpFullbrightIndices(to);
+        check(fromGlow[7] && !fromGlow[8] && !fromGlow[0] && toGlow[20] && !toGlow[7] && !toGlow[63],
+              "CMP.cmpFullbrightIndices finds the entries every light level maps to themselves, black aside");
+        const auto table = sed::assets::cmpIndexTable(from, to, false);
+        check(table[7] == 20, "CMP.cmpIndexTable keeps a fullbright entry on a fullbright entry");
+        check(table[8] == 8 && table[200] == 200, "CMP.cmpIndexTable keeps an index whose colour and kind are unchanged");
+        check(table[9] == 30, "CMP.cmpIndexTable sends a changed colour to the nearest lit entry");
+        check(sed::assets::cmpIndexTable(from, to, true)[0] == 0, "CMP.cmpIndexTable keeps index 0 for a colour-keyed texture");
+        const auto counts = sed::assets::matPaletteHistogram(tex);
+        check(counts[7] == 2 && counts[8] == 1 && counts[9] == 1 && counts[200] == 0,
+              "MAT.matPaletteHistogram counts the full-size texels and not the mips");
+        const auto moved = sed::assets::remapMatPaletteIndices(tex, table);
+        const std::size_t texels = tex.size() - 5;
+        bool restKept = moved.size() == tex.size() && std::equal(tex.begin(), tex.begin() + static_cast<std::ptrdiff_t>(texels), moved.begin());
+        check(restKept && moved[texels] == std::byte{ 20 } && moved[texels + 1] == std::byte{ 8 } && moved[texels + 2] == std::byte{ 30 }
+                  && moved[texels + 3] == std::byte{ 20 } && moved[texels + 4] == std::byte{ 200 },
+              "MAT.remapMatPaletteIndices changes every texel of every mip and nothing else");
+
+        // The same move on a built MAT, with its report. White lands on entry 7 when the MAT is
+        // built (the lowest index of that colour), which is the fullbright one.
+        std::vector<sed::assets::RgbaImage> cels(1);
+        cels[0].width = 8;
+        cels[0].height = 8;
+        cels[0].rgba.assign(8 * 8 * 4, 255);
+        for (std::size_t i = 0; i < 16; ++i) { cels[0].rgba[i * 4] = 10; cels[0].rgba[i * 4 + 1] = 200; cels[0].rgba[i * 4 + 2] = 10; }
+        sed::assets::IndexedMatOptions plain{};
+        plain.dither = false;
+        const auto built = sed::assets::buildIndexedMat(cels, from.palette, plain);
+        const auto builtBytes = std::as_bytes(std::span(built.bytes.data(), built.bytes.size()));
+        const auto report = sed::assets::remapMatToColormap(builtBytes, from, to);
+        check(report.ok && report.texels == 64 && report.changedTexels == 64 && report.fullbrightTexelsBefore == 48
+                  && report.fullbrightTexelsAfter == 48 && report.matBytes.size() == built.bytes.size(),
+              "MAT.remapMatToColormap moves a texture and reports what glowed before and after");
+        const auto after = sed::assets::matPaletteHistogram(std::as_bytes(std::span(report.matBytes.data(), report.matBytes.size())));
+        check(after[20] == 48 && after[30] == 16, "MAT.remapMatToColormap wrote the moved indices");
+        check(std::abs(report.meanError - (48.0 * 5.0 + 16.0 * 2.0) / 64.0) < 1e-9,
+              "MAT.remapMatToColormap reports the mean colour change");
         const auto rejectsIndexed = [](const std::vector<std::byte>& bytes) {
             try { (void)sed::assets::MatFile::parseIndexedSnapshotCel(bytes); }
             catch (const std::runtime_error&) { return true; }

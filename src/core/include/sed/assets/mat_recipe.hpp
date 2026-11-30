@@ -82,6 +82,36 @@ struct BatchCmpConvertItem
     std::string error{};
 };
 
+struct MatColormapRemapResult
+{
+    bool ok{ false };
+    std::string matBytes{};
+    /** Texels in the full-size image of every cel. */
+    std::size_t texels{};
+    /** How many of them were given a different palette index. */
+    std::size_t changedTexels{};
+    /** Texels on a fullbright entry of the source colormap, and of the target after the move. */
+    std::size_t fullbrightTexelsBefore{};
+    std::size_t fullbrightTexelsAfter{};
+    /** Mean per-channel absolute difference (0..255) between a texel's colour under the source and under the target. */
+    double meanError{};
+    std::string error{};
+};
+
+/**
+ * Moves an 8-bit MAT from one colormap to another by index table
+ * (cmpIndexTable): each palette index is replaced by one index, the same in
+ * every cel and mip, so the file keeps its sizes, its stored mips and its
+ * layout byte for byte apart from the texels. A lit texel stays on a lit
+ * entry and a fullbright texel on a fullbright one; index 0 stays 0 in a
+ * colour-keyed MAT. Nothing is dithered. Refuses a 16/32-bit MAT, which draws
+ * no palette entry.
+ */
+[[nodiscard]] MatColormapRemapResult remapMatToColormap(
+    std::span<const std::byte> mat,
+    const CmpFile& source,
+    const CmpFile& target);
+
 /**
  * Batch-converts 8-bit indexed MAT files from `sourcePalette` to `targetPalette`,
  * preserving cel count, dimensions, mipmaps, and color-key transparency.

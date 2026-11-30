@@ -65,6 +65,27 @@ std::vector<std::byte> makeTintedCmp(std::span<const std::byte> master, const Cm
 std::optional<CmpPalette> parseCmpPalette(std::span<const std::byte> data) noexcept;
 
 /**
+ * The palette entries a colormap draws at full brightness whatever the light:
+ * the entries all 64 light levels map to themselves, as the stock emissive
+ * entries do. A black entry also maps to itself at every level and is not
+ * counted, because black looks the same lit or unlit.
+ */
+std::array<bool, 256> cmpFullbrightIndices(const CmpFile& cmp) noexcept;
+
+/**
+ * The index table that carries a texture drawn with `source` over to `target`
+ * with the least change. An entry keeps its index when `target` has the same
+ * colour there and the same kind of entry (fullbright or lit). Otherwise it
+ * goes to the nearest colour (nearestCmpColor's distance, lowest index on a
+ * tie) among target entries of its own kind, so a lit texel never lands on a
+ * glowing entry and a glowing one never goes dull; only when `target` has no
+ * entry of that kind does it take the nearest of any kind. With
+ * `keepIndexZero`, entry 0 maps to 0 and nothing else maps onto it: index 0 is
+ * the transparent texel of a colour-keyed texture.
+ */
+CmpTranslation cmpIndexTable(const CmpFile& source, const CmpFile& target, bool keepIndexZero) noexcept;
+
+/**
  * The palette entry nearest a colour under the distance the stock JK light
  * tables were built with: squared channel differences weighted 0.30, 0.59 and
  * 0.11 (red, green, blue). Measured on dflt.cmp, it reproduces 98.7% of the

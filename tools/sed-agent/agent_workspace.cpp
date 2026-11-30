@@ -10644,63 +10644,194 @@ Json cmdMatRecipeCompile(const std::vector<std::string>& args)
     return out;
 }
 
+// A colormap for palette work. A whole CMP gives its light tables, which say which entries are
+// fullbright; a file with only a palette gives none, so no entry counts as fullbright.
+sed::assets::CmpFile colormapOrPalette(const BoundFile& file, const char* what)
+{
+    const auto bytes = std::as_bytes(std::span(file.bytes.data(), file.bytes.size()));
+    if ( const auto whole = sed::assets::parseCmp(bytes) ) return *whole;
+    const auto palette = sed::assets::parseCmpPalette(bytes);
+    if ( !palette ) fail(kExitInput, std::string("cannot parse ") + what + " CMP palette: " + file.path.string());
+    sed::assets::CmpFile out{};
+    out.palette = *palette;
+    return out;
+}
+
 Json cmdMatBatchCmp(const std::vector<std::string>& args)
 {
     if (args.size() != 1)
         fail(kExitUsage, "mat-batch-cmp requires <request.json|->");
     const Json request = readRequest(args[0]);
     if (!request.isObject()) fail(kExitUsage, "mat-batch-cmp request must be a JSON object");
+    for (const auto& [key, value] : request.object)
+    {
+        (void)value;
+        if (key != "schemaVersion" && key != "sourcePalette" && key != "targetPalette" && key != "inputs"
+            && key != "method" && key != "dither")
+            fail(kExitUsage, "Unknown field '" + key + "' in mat-batch-cmp request");
+    }
     const Json* srcPalJson = request.find("sourcePalette");
     const Json* dstPalJson = request.find("targetPalette");
     const Json* inputsJson = request.find("inputs");
     if (!srcPalJson || !dstPalJson || !inputsJson || inputsJson->type != Json::Type::Array || inputsJson->array.empty())
         fail(kExitUsage, "mat-batch-cmp requires sourcePalette, targetPalette, and non-empty inputs");
+    // indexTable moves each palette index to one index and keeps the file's own mips; requantize
+    // decodes to colour and builds the MAT again, which is the only way to dither.
+    bool requantize = false;
+    if (const Json* method = request.find("method"))
+    {
+        if (method->type != Json::Type::String || (method->str != "indexTable" && method->str != "requantize"))
+            fail(kExitUsage, "mat-batch-cmp 'method' must be \"indexTable\" or \"requantize\"");
+        requantize = method->str == "requantize";
+    }
+    sed::assets::IndexedMatOptions options{};
+    if (const Json* d = request.find("dither"))
+    {
+        if (d->type != Json::Type::Bool) fail(kExitUsage, "mat-batch-cmp 'dither' must be boolean");
+        if (!requantize && d->boolean)
+            fail(kExitUsage, "mat-batch-cmp 'dither' needs \"method\":\"requantize\"; an index table cannot dither");
+        options.dither = d->boolean;
+    }
     const BoundFile srcPalFile = readBoundFile(*srcPalJson, "sourcePalette", 1u << 20);
     const BoundFile dstPalFile = readBoundFile(*dstPalJson, "targetPalette", 1u << 20);
-    const auto srcPal = sed::assets::parseCmpPalette(std::as_bytes(std::span(srcPalFile.bytes.data(), srcPalFile.bytes.size())));
-    const auto dstPal = sed::assets::parseCmpPalette(std::as_bytes(std::span(dstPalFile.bytes.data(), dstPalFile.bytes.size())));
-    if (!srcPal || !dstPal) fail(kExitInput, "cannot parse source or target CMP palette");
+    const sed::assets::CmpFile srcCmp = colormapOrPalette(srcPalFile, "source");
+    const sed::assets::CmpFile dstCmp = colormapOrPalette(dstPalFile, "target");
 
     std::vector<std::pair<std::string, std::vector<std::byte>>> inputs;
     std::vector<fs::path> outputs;
     for (const Json& entry : inputsJson->array)
     {
         if (!entry.isObject()) fail(kExitUsage, "mat-batch-cmp input entry must be an object");
-        const BoundFile matFile = readBoundFile(entry, "inputs entry", 16u << 20);
+        // An entry is a bound file {path, sha256} plus where its converted copy goes. The bound-file
+        // reader admits only its own fields, so 'output' is taken off before the entry reaches it.
         const fs::path outPath = requiredString(entry, "output", "inputs entry");
+        Json source = entry;
+        source.object.erase("output");
+        const BoundFile matFile = readBoundFile(source, "inputs entry", 16u << 20);
+        if ( std::find(outputs.begin(), outputs.end(), outPath) != outputs.end() )
+            fail(kExitUsage, "mat-batch-cmp inputs name the output " + outPath.string() + " more than once");
         checkNewOutputTarget(matFile.path, outPath, false);
         std::vector<std::byte> raw(matFile.bytes.size());
         std::memcpy(raw.data(), matFile.bytes.data(), matFile.bytes.size());
         inputs.emplace_back(matFile.path.filename().string(), std::move(raw));
         outputs.push_back(outPath);
     }
-    sed::assets::IndexedMatOptions options{};
-    if (const Json* d = request.find("dither"); d && d->type == Json::Type::Bool) options.dither = d->boolean;
-    const auto results = sed::assets::batchConvertMatsToColormap(inputs, *srcPal, *dstPal, options);
     Json items = Json::makeArray();
-    for (std::size_t i = 0; i < results.size(); ++i)
+    const auto publish = [&](Json& row, const std::size_t i, const std::string& matBytes, const double meanError)
     {
-        const auto& r = results[i];
-        Json row = Json::makeObject();
-        row.set("name", Json::makeString(r.name));
-        row.set("ok", Json::makeBool(r.ok));
-        if (r.ok)
+        writeNewFileAtomic(outputs[i], matBytes);
+        row.set("output", Json::makeString(outputs[i].string()));
+        row.set("outputSha256", Json::makeString(sha256Hex(matBytes)));
+        row.set("meanError", Json::makeNumber(meanError));
+    };
+    if (requantize)
+    {
+        const auto results = sed::assets::batchConvertMatsToColormap(inputs, srcCmp.palette, dstCmp.palette, options);
+        for (std::size_t i = 0; i < results.size(); ++i)
         {
-            writeNewFileAtomic(outputs[i], r.matBytes);
-            row.set("output", Json::makeString(outputs[i].string()));
-            row.set("outputSha256", Json::makeString(sha256Hex(r.matBytes)));
-            row.set("meanError", Json::makeNumber(r.meanError));
+            const auto& r = results[i];
+            Json row = Json::makeObject();
+            row.set("name", Json::makeString(r.name));
+            row.set("ok", Json::makeBool(r.ok));
+            if (r.ok) publish(row, i, r.matBytes, r.meanError);
+            else row.set("error", Json::makeString(r.error));
+            items.array.push_back(std::move(row));
         }
-        else
+    }
+    else
+    {
+        for (std::size_t i = 0; i < inputs.size(); ++i)
         {
-            row.set("error", Json::makeString(r.error));
+            const auto r = sed::assets::remapMatToColormap(inputs[i].second, srcCmp, dstCmp);
+            Json row = Json::makeObject();
+            row.set("name", Json::makeString(inputs[i].first));
+            row.set("ok", Json::makeBool(r.ok));
+            if (r.ok)
+            {
+                publish(row, i, r.matBytes, r.meanError);
+                row.set("texels", Json::makeNumber(static_cast<double>(r.texels)));
+                row.set("changedTexels", Json::makeNumber(static_cast<double>(r.changedTexels)));
+                row.set("fullbrightTexelsBefore", Json::makeNumber(static_cast<double>(r.fullbrightTexelsBefore)));
+                row.set("fullbrightTexelsAfter", Json::makeNumber(static_cast<double>(r.fullbrightTexelsAfter)));
+            }
+            else row.set("error", Json::makeString(r.error));
+            items.array.push_back(std::move(row));
         }
-        items.array.push_back(std::move(row));
     }
     Json out = Json::makeObject();
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("mat-batch-cmp"));
+    out.set("method", Json::makeString(requantize ? "requantize" : "indexTable"));
     out.set("results", std::move(items));
+    return out;
+}
+
+// Which 8-bit textures draw palette entries the colormap shows at full brightness, and how much
+// of each. Those texels glow in a dark room in the software renderer and are flat-lit in the
+// hardware one; a texture made from an image often lands on them by accident.
+Json cmdMatFullbright(const std::vector<std::string>& args)
+{
+    if (args.size() < 2 || args.size() > 257)
+        fail(kExitUsage, "mat-fullbright requires <colormap.cmp> and 1 to 256 .mat paths");
+    const auto pathFromArg = [](const std::string& path) {
+        if (!isUtf8PathText(path)) fail(kExitUsage, "mat-fullbright paths must be valid UTF-8 without NUL bytes");
+        return pathFromUtf8(path);
+    };
+    const fs::path cmpPath = pathFromArg(args[0]);
+    const std::string cmpBytes = readFileBytes(cmpPath, 1u << 20);
+    const auto cmp = sed::assets::parseCmp(std::as_bytes(std::span(cmpBytes.data(), cmpBytes.size())));
+    if (!cmp) fail(kExitInput, "cannot parse CMP with its light tables: " + args[0]);
+    const std::array<bool, 256> glows = sed::assets::cmpFullbrightIndices(*cmp);
+    Json glowing = Json::makeArray();
+    for (std::size_t i = 0; i < glows.size(); ++i)
+        if (glows[i]) glowing.array.push_back(Json::makeNumber(static_cast<double>(i)));
+
+    Json materials = Json::makeArray();
+    std::size_t withFullbright = 0;
+    const std::set<std::string> paths(args.begin() + 1, args.end());
+    for (const std::string& arg : paths)
+    {
+        const fs::path path = pathFromArg(arg);
+        if (lower(pathForDiagnostic(path.extension())) != ".mat") fail(kExitUsage, "mat-fullbright accepts only .mat paths after the colormap");
+        const std::string bytes = readFileBytes(path, 16u << 20);
+        Json row = Json::makeObject();
+        row.set("path", Json::makeString(arg));
+        row.set("inputSha256", Json::makeString(sha256Hex(bytes)));
+        std::array<std::size_t, 256> counts{};
+        try { counts = sed::assets::matPaletteHistogram(std::as_bytes(std::span(bytes.data(), bytes.size()))); }
+        catch (const std::exception& e) { fail(kExitInput, "mat-fullbright: " + arg + " is unreadable: " + e.what()); }
+        std::size_t texels = 0, fullbright = 0;
+        Json indices = Json::makeArray();
+        for (std::size_t i = 0; i < counts.size(); ++i)
+        {
+            texels += counts[i];
+            if (!glows[i] || counts[i] == 0) continue;
+            fullbright += counts[i];
+            Json entry = Json::makeObject();
+            entry.set("index", Json::makeNumber(static_cast<double>(i)));
+            Json rgb = Json::makeArray();
+            rgb.array.push_back(Json::makeNumber(cmp->palette[i].r));
+            rgb.array.push_back(Json::makeNumber(cmp->palette[i].g));
+            rgb.array.push_back(Json::makeNumber(cmp->palette[i].b));
+            entry.set("rgb", std::move(rgb));
+            entry.set("texels", Json::makeNumber(static_cast<double>(counts[i])));
+            indices.array.push_back(std::move(entry));
+        }
+        row.set("palettized", Json::makeBool(texels != 0));
+        row.set("texels", Json::makeNumber(static_cast<double>(texels)));
+        row.set("fullbrightTexels", Json::makeNumber(static_cast<double>(fullbright)));
+        row.set("fullbrightShare", Json::makeNumber(texels != 0 ? static_cast<double>(fullbright) / static_cast<double>(texels) : 0.0));
+        row.set("fullbrightIndices", std::move(indices));
+        withFullbright += fullbright != 0 ? 1u : 0u;
+        materials.array.push_back(std::move(row));
+    }
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("mat-fullbright"));
+    out.set("colormapSha256", Json::makeString(sha256Hex(cmpBytes)));
+    out.set("colormapFullbrightIndices", std::move(glowing));
+    out.set("materials", std::move(materials));
+    out.set("materialsWithFullbright", Json::makeNumber(static_cast<double>(withFullbright)));
     return out;
 }
 
@@ -10903,6 +11034,7 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "model-transplant-hierarchy") return cmdModelTransplantHierarchy(args);
     if (command == "mat-recipe-compile") return cmdMatRecipeCompile(args);
     if (command == "mat-batch-cmp") return cmdMatBatchCmp(args);
+    if (command == "mat-fullbright") return cmdMatFullbright(args);
     if (command == "terrain-3do-tiles") return cmdTerrain3doTiles(args);
     if (command == "cutscene-dialogue-script") return cmdCutsceneDialogueScript(args);
     if (command == "dxf-inspect") return cmdDxfInspect(args);

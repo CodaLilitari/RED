@@ -169,4 +169,21 @@ private:
  */
 std::array<bool, 256> matPaletteIndices(std::span<const std::byte> mat);
 
+/**
+ * How many texels draw each palette entry, counted over the full-size image
+ * of every cel of an 8-bit texture MAT (the mips repeat it at smaller sizes
+ * and are left out); a colour MAT counts one per colour number. All zero for
+ * a 16/32-bit MAT. Throws like matPaletteIndices.
+ */
+std::array<std::size_t, 256> matPaletteHistogram(std::span<const std::byte> mat);
+
+/**
+ * A copy of a MAT with every stored palette index passed through `table`:
+ * every texel of every cel and mip of an 8-bit texture MAT, or each colour
+ * number of a colour MAT. Every other byte is the input's, so sizes, mips,
+ * cel order and flags are kept exactly. A 16/32-bit MAT comes back unchanged.
+ * Throws like matPaletteIndices.
+ */
+std::vector<std::byte> remapMatPaletteIndices(std::span<const std::byte> mat, const CmpTranslation& table);
+
 } // namespace sed::assets

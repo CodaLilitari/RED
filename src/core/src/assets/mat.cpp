@@ -806,7 +806,13 @@ bool matDiscardsPaletteIndex(
         resolveMatTransparencyMode(colorInfo, faceFlags), paletteIndex, isSolidColor);
 }
 
-std::array<bool, 256> matPaletteIndices(const std::span<const std::byte> mat)
+namespace
+{
+// Walks every palette index an 8-bit MAT stores. `visit(offset, mip)` is called with the byte
+// offset of each texel (mip 0 is the full-size image of a cel) or, for a colour MAT, of each
+// colour number (mip 0). A 16/32-bit MAT stores none. Throws for bytes that are not a whole MAT.
+template <typename Visit>
+void forEachMatPaletteIndex(const std::span<const std::byte> mat, Visit&& visit)
 {
     const auto word = [&](const std::size_t at) {
         if ( at + 4 > mat.size() )
@@ -821,7 +827,6 @@ std::array<bool, 256> matPaletteIndices(const std::span<const std::byte> mat)
     {
         throw std::runtime_error("not a MAT");
     }
-    std::array<bool, 256> used{};
     const std::uint32_t type = word(8);
     const std::uint32_t records = word(12);
     const std::uint32_t textures = word(16);
@@ -835,13 +840,14 @@ std::array<bool, 256> matPaletteIndices(const std::span<const std::byte> mat)
     {
         for ( std::uint32_t i = 0; i < records; ++i, at += 24 )
         {
-            used[word(at + 4) & 0xFFu] = true;
+            (void)word(at + 4);
+            visit(at + 4, std::uint32_t{ 0 });
         }
-        return used;
+        return;
     }
     if ( bits != 8 )
     {
-        return used;
+        return;
     }
     at += static_cast<std::size_t>(records) * 40u;
     for ( std::uint32_t t = 0; t < textures; ++t )
@@ -864,12 +870,42 @@ std::array<bool, 256> matPaletteIndices(const std::span<const std::byte> mat)
             }
             for ( std::size_t i = 0; i < w * h; ++i )
             {
-                used[std::to_integer<std::uint8_t>(mat[at + i])] = true;
+                visit(at + i, m);
             }
             at += w * h;
         }
     }
+}
+} // namespace
+
+std::array<bool, 256> matPaletteIndices(const std::span<const std::byte> mat)
+{
+    std::array<bool, 256> used{};
+    forEachMatPaletteIndex(mat, [&](const std::size_t offset, std::uint32_t) {
+        used[std::to_integer<std::uint8_t>(mat[offset])] = true;
+    });
     return used;
+}
+
+std::array<std::size_t, 256> matPaletteHistogram(const std::span<const std::byte> mat)
+{
+    std::array<std::size_t, 256> counts{};
+    forEachMatPaletteIndex(mat, [&](const std::size_t offset, const std::uint32_t mip) {
+        if ( mip == 0 )
+        {
+            ++counts[std::to_integer<std::uint8_t>(mat[offset])];
+        }
+    });
+    return counts;
+}
+
+std::vector<std::byte> remapMatPaletteIndices(const std::span<const std::byte> mat, const CmpTranslation& table)
+{
+    std::vector<std::byte> out(mat.begin(), mat.end());
+    forEachMatPaletteIndex(mat, [&](const std::size_t offset, std::uint32_t) {
+        out[offset] = static_cast<std::byte>(table[std::to_integer<std::uint8_t>(mat[offset])]);
+    });
+    return out;
 }
 
 } // namespace sed::assets

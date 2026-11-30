@@ -31,6 +31,14 @@
   arrives as the plain cutscene does, and a cue marked `skippable: false` holds through a skip. A skip now cancels the
   script's timers; `KillTimerEx` does not cancel a plain `SetTimer`, so a leftover one could step the cues of the
   next play.
+- `mat-batch-cmp` works: every request was refused, because the reader of an input entry rejected the entry's own
+  `output` field. It now moves a texture by index table by default: each palette index goes to one index, lit texels
+  stay on lit entries and fullbright texels on fullbright ones, index 0 stays the transparent texel of a colour-keyed
+  MAT, and the file keeps its own mips. `"method":"requantize"` is the earlier rebuild from colour, with `dither`.
+- `mat-fullbright <colormap.cmp> <material.mat> [...]` (`sed_mat_fullbright`) lists which 8-bit textures draw palette
+  entries the colormap shows at full brightness, and how many texels of each: the texels that glow in a dark room in
+  the software renderer. 78 CLI commands and 71 MCP tools.
+  [Agent workflow](docs/agent_workflow.md#palette-work-fullbright-entries-and-moving-textures-between-colormaps)
 - **Full GUI / CLI (`red-agent`) / MCP (`red-mcp`) 1:1 parity.** Added 22 new schema-validated patch operations (128
   total with `remapAxis`), 10 new standalone CLI subcommands (77 total), 11 new named MCP tools (70 total), 6 read-only `query`
   collections (`adjoinHops`, `selectionSets`, `linkedPrefabs`, `logicalCogBindings`, `emissiveOverrides`,
