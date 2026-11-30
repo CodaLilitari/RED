@@ -669,6 +669,346 @@ CornerSnapResult levelSnapCorners(Level& level, const std::span<const std::int32
     return result;
 }
 
+AxisRemapResult levelRemapAxis(Level& level, const std::span<const std::int32_t> sectors, const TVector& axis,
+    const std::span<const AxisKnot> knots, const bool keepTextureScale)
+{
+    using Status = AxisRemapResult::Status;
+    const auto refused = [](const Status status, const std::int32_t sector = -1, const std::int32_t surface = -1)
+    {
+        AxisRemapResult result{};
+        result.status = status;
+        result.sector = sector;
+        result.surface = surface;
+        return result;
+    };
+    const double axisLength = std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+    if ( !std::isfinite(axisLength) || !(axisLength > 1e-12) )
+    {
+        return refused(Status::InvalidAxis);
+    }
+    // An axis along a coordinate moves that coordinate alone and exactly; any other is normalized.
+    const int coordinate = axis.y == 0.0 && axis.z == 0.0 && axis.x > 0.0 ? 0
+        : axis.x == 0.0 && axis.z == 0.0 && axis.y > 0.0 ? 1
+        : axis.x == 0.0 && axis.y == 0.0 && axis.z > 0.0 ? 2
+        : -1;
+    const TVector unit = coordinate == 0 ? TVector{ 1.0, 0.0, 0.0 }
+        : coordinate == 1 ? TVector{ 0.0, 1.0, 0.0 }
+        : coordinate == 2 ? TVector{ 0.0, 0.0, 1.0 }
+        : TVector{ axis.x / axisLength, axis.y / axisLength, axis.z / axisLength };
+    if ( knots.size() < 2 )
+    {
+        return refused(Status::InvalidKnots);
+    }
+    for ( std::size_t k = 0; k < knots.size(); ++k )
+    {
+        if ( !std::isfinite(knots[k].from) || !std::isfinite(knots[k].to)
+            || (k > 0 && (!(knots[k].from > knots[k - 1].from) || !(knots[k].to > knots[k - 1].to))) )
+        {
+            return refused(Status::InvalidKnots);
+        }
+    }
+    if ( sectors.empty() )
+    {
+        return refused(Status::InvalidSelection);
+    }
+    std::set<std::int32_t> named{};
+    for ( const std::int32_t index : sectors )
+    {
+        if ( index < 0 || static_cast<std::size_t>(index) >= level.sectors.size() || !named.insert(index).second )
+        {
+            return refused(Status::InvalidSelection, index);
+        }
+    }
+
+    // A corner exactly on a knot lands exactly on its target, and the map depends on the place
+    // along the axis alone, so corners that shared a place still share one.
+    const auto mapped = [&knots](const double t)
+    {
+        if ( t <= knots.front().from )
+        {
+            return t == knots.front().from ? knots.front().to : t + (knots.front().to - knots.front().from);
+        }
+        if ( t >= knots.back().from )
+        {
+            return t == knots.back().from ? knots.back().to : t + (knots.back().to - knots.back().from);
+        }
+        const auto upper = std::upper_bound(knots.begin(), knots.end(), t,
+            [](const double value, const AxisKnot& knot) { return value < knot.from; });
+        const AxisKnot& high = *upper;
+        const AxisKnot& low = *(upper - 1);
+        if ( t == low.from )
+        {
+            return low.to;
+        }
+        if ( high.to - low.to == high.from - low.from )
+        {
+            // A stretch of the map that only shifts: exactly t where the shift is nothing.
+            return t + (low.to - low.from);
+        }
+        return low.to + (t - low.from) * ((high.to - low.to) / (high.from - low.from));
+    };
+    const auto place = [&unit, coordinate](const Vertex& vertex)
+    {
+        return coordinate == 0 ? vertex.x
+            : coordinate == 1 ? vertex.y
+            : coordinate == 2 ? vertex.z
+            : vertex.x * unit.x + vertex.y * unit.y + vertex.z * unit.z;
+    };
+
+    const auto faceValid = [](const Sector& sector, const Surface& surface)
+    {
+        return surface.vertices.size() >= 3
+            && std::all_of(surface.vertices.begin(), surface.vertices.end(), [&sector](const std::int32_t corner)
+                   { return corner >= 0 && static_cast<std::size_t>(corner) < sector.vertices.size(); });
+    };
+    // The planarity check uses the stored normal, so a copy gets a fresh one first.
+    const auto faceSound = [&faceValid](const Sector& sector, Surface surface)
+    {
+        if ( !faceValid(sector, surface) )
+        {
+            return false;
+        }
+        surface.normal = surfaceCalcNormalNewell(sector, surface);
+        return surface.normal.lengthSqr() >= 0.99 && surfaceHasSimpleBoundary(sector, surface)
+            && surfaceIsPlanarAsStored(sector, surface) && surfaceIsConvexAsStored(sector, surface);
+    };
+    // The corner positions of a face, ordered, to tell whether a portal's two sides coincide.
+    using Point = std::array<double, 3>;
+    const auto outline = [&faceValid](const Sector& sector, const Surface& surface)
+    {
+        std::vector<Point> points{};
+        if ( faceValid(sector, surface) )
+        {
+            for ( const std::int32_t corner : surface.vertices )
+            {
+                const Vertex& vertex = sector.vertices[static_cast<std::size_t>(corner)];
+                points.push_back({ vertex.x, vertex.y, vertex.z });
+            }
+            std::sort(points.begin(), points.end());
+        }
+        return points;
+    };
+    // A face's own frame for the remap: `across` lies in the face and across the axis, so no corner
+    // moves along it; `along` lies in the face and leans along the axis.
+    const auto frame = [&unit](const TVector& normal, TVector& across, TVector& along)
+    {
+        across = normal.Cross(unit);
+        const double length = std::sqrt(across.lengthSqr());
+        if ( !(length > 1e-9) )
+        {
+            return false;
+        }
+        across = { across.x / length, across.y / length, across.z / length };
+        along = across.Cross(normal);
+        return true;
+    };
+
+    AxisRemapResult result{};
+    std::map<std::int32_t, Sector> changed{};
+    for ( const std::int32_t index : named )
+    {
+        const Sector& source = level.sectors[static_cast<std::size_t>(index)];
+        Sector candidate = source;
+        std::vector<double> shifts(source.vertices.size(), 0.0);
+        bool moved = false;
+        for ( std::size_t v = 0; v < source.vertices.size(); ++v )
+        {
+            const Vertex& vertex = source.vertices[v];
+            if ( !std::isfinite(vertex.x) || !std::isfinite(vertex.y) || !std::isfinite(vertex.z) )
+            {
+                ++result.unchangedCorners;
+                continue;
+            }
+            const double before = place(vertex);
+            const double after = mapped(before);
+            if ( after == before )
+            {
+                ++result.unchangedCorners;
+                continue;
+            }
+            Vertex& target = candidate.vertices[v];
+            if ( coordinate == 0 ) target.x = after;
+            else if ( coordinate == 1 ) target.y = after;
+            else if ( coordinate == 2 ) target.z = after;
+            else
+            {
+                target.x = vertex.x + (after - before) * unit.x;
+                target.y = vertex.y + (after - before) * unit.y;
+                target.z = vertex.z + (after - before) * unit.z;
+            }
+            shifts[v] = after - before;
+            moved = true;
+            ++result.movedCorners;
+            result.maxForward = std::max(result.maxForward, after - before);
+            result.maxBackward = std::max(result.maxBackward, before - after);
+        }
+        if ( !moved )
+        {
+            continue;
+        }
+        for ( std::size_t s = 0; s < candidate.surfaces.size(); ++s )
+        {
+            const Surface& original = source.surfaces[s];
+            Surface& surface = candidate.surfaces[s];
+            const bool wasSound = faceSound(source, original);
+            if ( faceValid(candidate, surface) )
+            {
+                surface.normal = surfaceCalcNormalNewell(candidate, surface);
+            }
+            if ( wasSound && !faceSound(candidate, surface) )
+            {
+                return refused(Status::GeometryRefused, index, static_cast<std::int32_t>(s));
+            }
+            if ( !keepTextureScale || !wasSound || surface.texVertices.size() != surface.vertices.size() )
+            {
+                continue;
+            }
+            // Only a face whose corners moved by different amounts is stretched. Its texture
+            // coordinates follow each corner's new place along the face through the face's own
+            // gradient in that direction. The knot at or before the face's first corner carries
+            // the texture, so faces that continued one another across an edge between two knots
+            // still do; the pattern steps only at a knot where the stretch changes.
+            const std::size_t corners = surface.vertices.size();
+            std::size_t first = 0;
+            double least = 0.0;
+            double most = 0.0;
+            for ( std::size_t c = 0; c < corners; ++c )
+            {
+                const auto corner = static_cast<std::size_t>(surface.vertices[c]);
+                least = c == 0 ? shifts[corner] : std::min(least, shifts[corner]);
+                most = c == 0 ? shifts[corner] : std::max(most, shifts[corner]);
+                if ( place(source.vertices[corner]) < place(source.vertices[static_cast<std::size_t>(surface.vertices[first])]) )
+                {
+                    first = c;
+                }
+            }
+            if ( !(most - least > 1e-12) )
+            {
+                continue;
+            }
+            TVector acrossBefore{}, alongBefore{}, acrossAfter{}, alongAfter{};
+            if ( !frame(surfaceCalcNormalNewell(source, original), acrossBefore, alongBefore)
+                || !frame(surface.normal, acrossAfter, alongAfter) )
+            {
+                continue;
+            }
+            const Vertex& firstVertex = source.vertices[static_cast<std::size_t>(surface.vertices[first])];
+            const TVector originBefore = position(firstVertex);
+            // How far along the axis one unit along the face goes: never negative, and nothing
+            // for a face that lies across the axis, which has no stretch to follow.
+            const double climbBefore = alongBefore.Dot(unit);
+            const double climbAfter = alongAfter.Dot(unit);
+            if ( !(climbBefore > 1e-9) || !(climbAfter > 1e-9) )
+            {
+                continue;
+            }
+            const auto beyond = std::upper_bound(knots.begin(), knots.end(), place(firstVertex),
+                [](const double value, const AxisKnot& knot) { return value < knot.from; });
+            const AxisKnot& carrier = beyond == knots.begin() ? knots.front() : *(beyond - 1);
+            // Least squares for the old face's texture gradient per unit across and along.
+            double a11 = 0.0, a12 = 0.0, a22 = 0.0;
+            double bu1 = 0.0, bu2 = 0.0, bv1 = 0.0, bv2 = 0.0;
+            std::vector<double> gain(corners);
+            for ( std::size_t c = 0; c < corners; ++c )
+            {
+                const auto corner = static_cast<std::size_t>(surface.vertices[c]);
+                const TVector before = position(source.vertices[corner]) - originBefore;
+                const double q1 = before.Dot(acrossBefore);
+                const double q2 = before.Dot(alongBefore);
+                // Distance along the face from where it meets the carrying knot, after and before.
+                gain[c] = (place(candidate.vertices[corner]) - carrier.to) / climbAfter
+                    - (place(source.vertices[corner]) - carrier.from) / climbBefore;
+                const double du = static_cast<double>(original.texVertices[c].u)
+                    - static_cast<double>(original.texVertices[first].u);
+                const double dv = static_cast<double>(original.texVertices[c].v)
+                    - static_cast<double>(original.texVertices[first].v);
+                a11 += q1 * q1;
+                a12 += q1 * q2;
+                a22 += q2 * q2;
+                bu1 += du * q1;
+                bu2 += du * q2;
+                bv1 += dv * q1;
+                bv2 += dv * q2;
+            }
+            const double determinant = a11 * a22 - a12 * a12;
+            if ( !std::isfinite(determinant) || !(determinant > 1e-18) )
+            {
+                continue;
+            }
+            const double uPerUnit = (a11 * bu2 - a12 * bu1) / determinant;
+            const double vPerUnit = (a11 * bv2 - a12 * bv1) / determinant;
+            bool finite = std::isfinite(uPerUnit) && std::isfinite(vPerUnit);
+            std::vector<TexVertex> mappedCorners = surface.texVertices;
+            for ( std::size_t c = 0; c < corners && finite; ++c )
+            {
+                const double u = static_cast<double>(original.texVertices[c].u) + uPerUnit * gain[c];
+                const double v = static_cast<double>(original.texVertices[c].v) + vPerUnit * gain[c];
+                finite = std::isfinite(u) && std::isfinite(v)
+                    && std::abs(u) <= static_cast<double>(std::numeric_limits<float>::max())
+                    && std::abs(v) <= static_cast<double>(std::numeric_limits<float>::max());
+                mappedCorners[c].u = static_cast<float>(u);
+                mappedCorners[c].v = static_cast<float>(v);
+            }
+            if ( finite )
+            {
+                surface.texVertices = std::move(mappedCorners);
+                ++result.retexturedFaces;
+            }
+        }
+        if ( sectorIsConvexAsStored(source) && !sectorIsConvexAsStored(candidate) )
+        {
+            return refused(Status::GeometryRefused, index);
+        }
+        changed.emplace(index, std::move(candidate));
+        result.movedSectors.push_back(index);
+    }
+
+    // A portal on a room that moved must still meet its other side. Where the two outlines were
+    // the same corners before, they must be again; a looser pair must at least still overlap.
+    const auto current = [&level, &changed](const std::int32_t index) -> const Sector&
+    {
+        const auto it = changed.find(index);
+        return it != changed.end() ? it->second : level.sectors[static_cast<std::size_t>(index)];
+    };
+    for ( const auto& [index, sector] : changed )
+    {
+        const Sector& before = level.sectors[static_cast<std::size_t>(index)];
+        for ( std::size_t s = 0; s < sector.surfaces.size(); ++s )
+        {
+            const Surface& surface = sector.surfaces[s];
+            if ( !surface.adjoin )
+            {
+                continue;
+            }
+            const SurfaceRef mate = *surface.adjoin;
+            if ( mate.sector < 0 || static_cast<std::size_t>(mate.sector) >= level.sectors.size() || mate.surface < 0
+                || static_cast<std::size_t>(mate.surface)
+                    >= level.sectors[static_cast<std::size_t>(mate.sector)].surfaces.size() )
+            {
+                continue;
+            }
+            const Sector& mateBefore = level.sectors[static_cast<std::size_t>(mate.sector)];
+            const Sector& mateAfter = current(mate.sector);
+            const auto mateSurface = static_cast<std::size_t>(mate.surface);
+            const bool coincided =
+                outline(before, before.surfaces[s]) == outline(mateBefore, mateBefore.surfaces[mateSurface]);
+            const bool meets = coincided
+                ? outline(sector, surface) == outline(mateAfter, mateAfter.surfaces[mateSurface])
+                : surfaceDoOverlap(sector, surface, mateAfter, mateAfter.surfaces[mateSurface]);
+            if ( !meets )
+            {
+                return refused(Status::AdjoinBroken, index, static_cast<std::int32_t>(s));
+            }
+        }
+    }
+
+    for ( auto& [index, sector] : changed )
+    {
+        level.sectors[static_cast<std::size_t>(index)] = std::move(sector);
+    }
+    return result;
+}
+
 namespace
 {
 

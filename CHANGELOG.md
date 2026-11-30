@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `remapAxis {sectors, knots, axis?, keepTextureScale?}` makes built rooms taller, shorter or longer: every corner
+  moves along an axis through a rising piecewise-linear map, portals and baked light ride along, and stretched walls
+  keep their texture scale with one continuous pattern between knots. Lumen Cistern's hall went from 0.8 storeys to
+  1.6 this way. [Agent workflow](docs/agent_workflow.md#lessons-from-lumen-cistern)
+- A baked `snapshot` lights a model by its room's ambient plus the light stored at the model's vertices, as the
+  engine does. It used the ambient alone, so models in dim rooms looked darker than they are in the game.
+- The workflow notes that a ramp steeper than a rise over run of 0.75 lets a standing player slide.
 - Compare the same view against retail or opt-in [JKWeb frame budgets](docs/agent_design.md#checking-a-jkweb-target).
   The audit reports whole-map Thing slots and adjoin entries separately from visible sectors and translucent portals.
 - Convert Quake III and Quake Live model scenes, preserve brush-triggered jump pads and teleports, and

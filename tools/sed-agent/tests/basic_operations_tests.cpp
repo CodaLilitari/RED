@@ -1424,6 +1424,68 @@ void parityOperations(const fs::path& root, const fs::path& starter)
     }
 }
 
+// A room on top of the starter room, joined through the deck between them. remapAxis makes the lower storey three
+// times as tall and carries the upper one up whole.
+void remapAxis(const fs::path& root, const fs::path& starter)
+{
+    const auto original = sed::assets::loadFromJKL(starter);
+    double lo[3] = { 1e9, 1e9, 1e9 }, hi[3] = { -1e9, -1e9, -1e9 };
+    for ( const auto& v : original.sectors[0].vertices )
+    {
+        const double c[3] = { v.x, v.y, v.z };
+        for ( int k = 0; k < 3; ++k ) { lo[k] = std::min(lo[k], c[k]); hi[k] = std::max(hi[k], c[k]); }
+    }
+    const double storey = hi[2] - lo[2];
+    const auto rowNumber = [](const sed_agent::Json& row, const char* name)
+    {
+        const auto* value = row.find(name);
+        return value && value->type == sed_agent::Json::Type::Number ? value->number : -1.0;
+    };
+    const auto stackedRooms = root / "remap-rooms.jkl";
+    apply(root, starter, stackedRooms, boxOperation(lo[0], lo[1], hi[2], hi[0], hi[1], hi[2] + storey));
+    const auto roomsLevel = sed::assets::loadFromJKL(stackedRooms);
+    const int ceiling = faceWhere(roomsLevel.sectors[0], &sed::Vertex::z, hi[2]);
+    const int floor = faceWhere(roomsLevel.sectors[1], &sed::Vertex::z, hi[2]);
+    check(ceiling >= 0 && floor >= 0, "remap fixture: a second room stands on the first");
+    const auto joined = root / "remap-joined.jkl";
+    apply(root, stackedRooms, joined, surfacePair("adjoinSurfaces", 0, ceiling, 1, floor));
+
+    const std::string knots = "[[" + exactNumber(lo[2]) + "," + exactNumber(lo[2]) + "],[" + exactNumber(hi[2]) + ","
+        + exactNumber(hi[2] + 2.0 * storey) + "],[" + exactNumber(hi[2] + storey) + "," + exactNumber(hi[2] + 3.0 * storey) + "]]";
+    const std::string remap = R"({"op":"remapAxis","sectors":[0,1],"knots":)" + knots + "}";
+    const auto plan = sed_agent::runCommand("plan", { joined.string(), request(root, remap).string() });
+    const auto* reports = plan.find("editReports");
+    check(reports && reports->array.size() == 1 && reports->array[0].find("op")->str == "remapAxis"
+            && rowNumber(reports->array[0], "movedCorners") == 12 && rowNumber(reports->array[0], "unchangedCorners") == 4
+            && std::abs(rowNumber(reports->array[0], "maxForward") - 2.0 * storey) < 1e-12
+            && rowNumber(reports->array[0], "maxBackward") == 0
+            && reports->array[0].find("keepTextureScale") && reports->array[0].find("keepTextureScale")->boolean
+            && reports->array[0].find("movedSectors")->array.size() == 2,
+        "remapAxis reports the corners it moved, how far, and the rooms that changed");
+
+    const auto taller = root / "remap-taller.jkl";
+    apply(root, joined, taller, remap);
+    const auto tallerLevel = sed::assets::loadFromJKL(taller);
+    bool heights = true;
+    for ( const auto& v : tallerLevel.sectors[0].vertices ) heights = heights && (v.z == lo[2] || v.z == hi[2] + 2.0 * storey);
+    for ( const auto& v : tallerLevel.sectors[1].vertices )
+        heights = heights && (v.z == hi[2] + 2.0 * storey || v.z == hi[2] + 3.0 * storey);
+    check(heights && tallerLevel.sectors[0].surfaces[static_cast<std::size_t>(ceiling)].adjoin
+            && tallerLevel.sectors[1].surfaces[static_cast<std::size_t>(floor)].adjoin && levelValid(taller),
+        "the lower room is three times as tall, the upper one rode up whole, the portal holds and the level validates");
+
+    // The lower room alone would leave its portal behind; a leaning axis and its knots are checked like the rest.
+    expectRefusal(root, joined, R"({"op":"remapAxis","sectors":[0],"knots":)" + knots + "}", "parityRemapAdjoin");
+    expectRefusal(root, joined, R"({"op":"remapAxis","sectors":[0,1],"knots":[[0,0]]})", "parityOperationInvalid");
+    expectRefusal(root, joined, R"({"op":"remapAxis","sectors":[0,1],"knots":[[0,0],[1,0]]})", "parityOperationInvalid");
+    expectRefusal(root, joined, R"({"op":"remapAxis","sectors":[0,1],"knots":[[1,0],[0,1]]})", "parityOperationInvalid");
+    expectRefusal(root, joined, R"({"op":"remapAxis","sectors":[0,0],"knots":)" + knots + "}", "parityOperationInvalid");
+    expectRefusal(root, joined, R"({"op":"remapAxis","sectors":[0,1],"axis":[0,0,0],"knots":)" + knots + "}",
+        "parityOperationInvalid");
+    expectRefusal(root, joined, R"({"op":"remapAxis","sectors":[0,1],"knots":)" + knots + R"(,"keepTextureScale":1})",
+        "parityOperationInvalid");
+}
+
 // A room built beside one read from a file lands a few billionths from the
 // corners the file rounded. snapCorners moves it onto them so they can adjoin.
 void snapCorners(const fs::path& root, const fs::path& starter)
@@ -1763,6 +1825,7 @@ void runTests(const fs::path& root)
         mirrorFloor(root, starter);
         parityOperations(root, starter);
         snapCorners(root, starter);
+        remapAxis(root, starter);
         ramp(root, starter);
     }
     catch ( const sed_agent::AgentError& error )

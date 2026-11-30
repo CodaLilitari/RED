@@ -180,6 +180,74 @@ struct CornerSnapResult
 CornerSnapResult levelSnapCorners(Level& level, std::span<const std::int32_t> sectors, double tolerance,
     std::span<const std::int32_t> references = {});
 
+/** One knot of an axis remap: every corner at `from` along the axis goes to `to`. */
+struct AxisKnot
+{
+    double from{};
+    double to{};
+};
+
+/** Result of levelRemapAxis. */
+struct AxisRemapResult
+{
+    enum class Status
+    {
+        Done,
+        InvalidSelection, ///< An index is out of range or repeated, or no sector is named.
+        InvalidAxis,      ///< The axis is not a finite, nonzero direction.
+        InvalidKnots,     ///< Fewer than two knots, a non-finite value, or `from` or `to` not strictly rising.
+        GeometryRefused,  ///< A face would stop being a simple planar convex polygon, or its room convex.
+        AdjoinBroken,     ///< A portal would no longer meet its other side.
+    };
+
+    Status status{ Status::Done };
+    std::size_t movedCorners{};     ///< Corners of the named rooms that moved.
+    std::size_t unchangedCorners{}; ///< Corners the map leaves where they are.
+    std::size_t retexturedFaces{};  ///< Faces whose texture coordinates were recomputed to keep their scale.
+    double maxForward{};            ///< The longest move along the axis.
+    double maxBackward{};           ///< The longest move against it, as a positive number.
+    std::vector<std::int32_t> movedSectors{};
+    /// On a refusal, the room (`sector`) or face (`sector`, `surface`) it concerns.
+    std::int32_t sector{ -1 };
+    std::int32_t surface{ -1 };
+};
+
+/** Moves every corner of `sectors` along `axis`, from its place t on the axis to f(t), a rising
+ * piecewise-linear map through `knots`.
+ *
+ * With the axis straight up, this is how a hall's storeys are made taller or
+ * shorter without rebuilding it: knots at the floors and ceilings say where
+ * each goes, and what lies between two knots stretches evenly. Along a level
+ * axis it lengthens a corridor or a ramp. A corner's place is its position
+ * projected on the axis (the axis is normalized first). Before the first knot
+ * and past the last, corners shift by that knot's move. Corners that share a
+ * place on the axis move alike, so with the axis up floors stay level and
+ * walls stay vertical. A face with corners on both sides of a knot stays
+ * planar when it is parallel to the axis or has no corner strictly between
+ * its ends; one that would bend is refused, as is any other that stops being
+ * a simple planar convex polygon.
+ *
+ * With `keepTextureScale`, a face that is stretched keeps the size of its
+ * texture: its coordinates follow the face's own mapping over its new
+ * corners, so on a wall made taller the blocks keep their height and more
+ * courses appear. The knot at or before the face's first corner along the
+ * axis carries the texture: the pattern stays where that knot's corners go.
+ * Faces that continued one another's texture across an edge between two
+ * knots therefore still do, and the pattern steps only at a knot where the
+ * stretch changes. A face that only shifts keeps its coordinates exactly.
+ * Without `keepTextureScale` the coordinates stay and the texture stretches
+ * with the face.
+ *
+ * Rooms not named never move, so a portal between a named room and another
+ * must lie where the map changes nothing, or the call is refused. Every face
+ * that was a simple planar convex polygon must remain one and every convex
+ * room convex, under the allowance editing gives stored rooms. Things,
+ * lights, vertex lighting, indices and adjoins are unchanged. The Level is
+ * unchanged on refusal.
+ */
+AxisRemapResult levelRemapAxis(Level& level, std::span<const std::int32_t> sectors, const TVector& axis,
+    std::span<const AxisKnot> knots, bool keepTextureScale = true);
+
 /** Underwater sector settings (the JED Water Works plug-in). */
 struct UnderwaterSettings
 {

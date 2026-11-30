@@ -265,9 +265,10 @@ void focusedContracts()
             name + " has an exact operation discriminator");
         check(schema.find("additionalProperties") != nullptr, name + " explicitly documents unknown-field admission");
     }
-    check(operationNames.size() == 105 && operationNames.contains("makeMotsGeometryCopy")
-            && operationNames.contains("setExtraBuffers") && operationNames.contains("panelSwitch"),
-        "the 104 prior patch operations and panelSwitch are discoverable");
+    check(operationNames.size() == 106 && operationNames.contains("makeMotsGeometryCopy")
+            && operationNames.contains("setExtraBuffers") && operationNames.contains("panelSwitch")
+            && operationNames.contains("remapAxis"),
+        "the 104 prior patch operations, panelSwitch and remapAxis are discoverable");
     fixture(sed_agent::runCommand("schema", { "panelSwitch" }),
         R"({"op":"panelSwitch","owner":0,"mesh":0,"face":2,"cog":0,"symbol":"button","radius":0.022})",
         true, "the discovered panel switch schema accepts a placed Thing, face and activation binding");

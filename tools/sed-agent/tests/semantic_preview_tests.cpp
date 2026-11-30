@@ -382,7 +382,7 @@ void testDiscovery()
     {
         operationNames.insert(operation.str.substr(0, operation.str.find('{')));
     }
-    check(operationNames.size() == 105 && operationNames.contains("panelSwitch"),
+    check(operationNames.size() == 106 && operationNames.contains("panelSwitch"),
         "semantic-preview discovery includes the existing operations and the panel switch");
     checkNumber(schema, "commandCount", static_cast<double>(property(schema, "commands").array.size()),
         "command count matches the enumerated inventory");

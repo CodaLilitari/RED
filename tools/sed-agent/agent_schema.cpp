@@ -590,6 +590,14 @@ Json operationShape(const std::string_view name)
         return object({ { "sectors", indices }, { "tolerance", positive(0.01) }, { "toSectors", indices } },
             { "sectors" });
     }
+    if ( name == "remapAxis" )
+    {
+        Json indices = array(index(), 1);
+        indices.set("uniqueItems", Json::makeBool(true));
+        return object({ { "sectors", indices }, { "axis", nonzero(coordinate()) },
+            { "knots", array(tuple(numeric(-1000000, 1000000), 2), 2, 64) },
+            { "keepTextureScale", type("boolean") } }, { "sectors", "knots" });
+    }
     if ( name == "fitAndAdjoin" || name == "stitchSurfaces" )
         return object({ { "sector", index() }, { "surface", index() }, { "otherSector", index() },
             { "otherSurface", index() } }, { "sector", "surface", "otherSector", "otherSurface" });
@@ -1022,6 +1030,7 @@ const std::vector<StoredOperation>& operations()
             "placeSectorLights{sectors,intensity}",
             "removeRedundantVertices{sectors}",
             "snapCorners{sectors,tolerance?,toSectors?}",
+            "remapAxis{sectors,knots,axis?,keepTextureScale?}",
             "flipSurfaces{surfaces}",
             "mirrorSectors{sectors,normal,point}",
             "duplicateSector{sector,offset}",

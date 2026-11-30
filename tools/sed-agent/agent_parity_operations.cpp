@@ -508,6 +508,94 @@ Json snapCorners(sed::Level& level, const Json& operation)
     return report;
 }
 
+// A hall's storeys made taller in one step, or a ramp made longer: knots along an axis say where
+// each place goes, and what lies between two knots stretches evenly. Lumen Cistern's galleries
+// were raised to twice their height this way, with the masonry keeping its block size.
+Json remapAxis(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "sectors", "axis", "knots", "keepTextureScale" });
+    const auto sectors = indexList(operation, "sectors", level.sectors.size());
+    sed::TVector axis{ 0.0, 0.0, 1.0 };
+    if ( const auto* value = operation.find("axis") )
+    {
+        if ( value->type != Json::Type::Array || value->array.size() != 3 )
+        {
+            invalid("'axis' must be [x, y, z]");
+        }
+        axis = { bounded(value->array[0], -1000000.0, 1000000.0, "axis"),
+            bounded(value->array[1], -1000000.0, 1000000.0, "axis"),
+            bounded(value->array[2], -1000000.0, 1000000.0, "axis") };
+        if ( !(axis.Length() > 1e-12) )
+        {
+            invalid("'axis' must be a nonzero direction");
+        }
+    }
+    const auto& knotList = field(operation, "knots", Json::Type::Array).array;
+    if ( knotList.size() < 2 || knotList.size() > 64 )
+    {
+        invalid("'knots' must list 2 to 64 [from, to] pairs");
+    }
+    std::vector<sed::level::AxisKnot> knots;
+    for ( const Json& entry : knotList )
+    {
+        if ( entry.type != Json::Type::Array || entry.array.size() != 2 )
+        {
+            invalid("each knot must be [from, to]");
+        }
+        knots.push_back({ bounded(entry.array[0], -1000000.0, 1000000.0, "knots"),
+            bounded(entry.array[1], -1000000.0, 1000000.0, "knots") });
+        if ( knots.size() > 1 && (!(knots.back().from > knots[knots.size() - 2].from)
+                || !(knots.back().to > knots[knots.size() - 2].to)) )
+        {
+            invalid("knots must rise: each 'from' above the one before it, and each 'to' above the one before it");
+        }
+    }
+    bool keepTextureScale = true;
+    if ( const auto* value = operation.find("keepTextureScale") )
+    {
+        if ( value->type != Json::Type::Bool )
+        {
+            invalid("'keepTextureScale' must be a boolean");
+        }
+        keepTextureScale = value->boolean;
+    }
+    const auto result = sed::level::levelRemapAxis(level, sectors, axis, knots, keepTextureScale);
+    using Status = sed::level::AxisRemapResult::Status;
+    const std::string where = "Sector " + std::to_string(result.sector);
+    switch ( result.status )
+    {
+    case Status::Done:
+        break;
+    case Status::InvalidSelection:
+        invalid("remapAxis needs existing sectors, each named once");
+    case Status::InvalidAxis:
+        invalid("'axis' must be a finite nonzero direction");
+    case Status::InvalidKnots:
+        invalid("remapAxis needs at least two finite knots that rise in both 'from' and 'to'");
+    case Status::GeometryRefused:
+        refuse("parityRemapGeometry", result.surface >= 0
+            ? where + " surface " + std::to_string(result.surface) + " would stop being a simple planar convex face: "
+                "a sloped face with a corner between its ends bends where a knot crosses it. Put the knot where no "
+                "such face crosses, or leave that room out and reshape it on its own"
+            : where + " would stop being convex");
+    case Status::AdjoinBroken:
+        refuse("parityRemapAdjoin", where + " surface " + std::to_string(result.surface)
+            + " is a portal that would no longer meet its other side; name the room on its other side too, or "
+              "unadjoin it first");
+    }
+    Json report = Json::makeObject();
+    report.set("movedCorners", Json::makeNumber(static_cast<double>(result.movedCorners)));
+    report.set("unchangedCorners", Json::makeNumber(static_cast<double>(result.unchangedCorners)));
+    report.set("retexturedFaces", Json::makeNumber(static_cast<double>(result.retexturedFaces)));
+    report.set("maxForward", Json::makeNumber(result.maxForward));
+    report.set("maxBackward", Json::makeNumber(result.maxBackward));
+    report.set("keepTextureScale", Json::makeBool(keepTextureScale));
+    report.set("movedSectors", numbers(result.movedSectors));
+    report.set("note", Json::makeString("Things and lights keep their positions; move them with translateThings, "
+        "setThingPosition and translateLights, and bake the lighting again."));
+    return report;
+}
+
 
 // ------------------------------------------------------------------------------------------- second batch
 
@@ -1211,7 +1299,7 @@ bool tryApplyParityOperation(sed::Level& level, const Json& operation, Json& rep
     const std::string& name = nameValue->str;
     constexpr std::string_view names[] = { "deleteThings", "deleteLights", "deleteCogs", "setSectorProperties",
         "setSurfaceProperties", "unadjoinSurfaces", "makeUnderwater", "placeSectorLights", "removeRedundantVertices",
-        "snapCorners",
+        "snapCorners", "remapAxis",
         "flipSurfaces", "mirrorSectors", "duplicateSector", "fitAndAdjoin", "stitchSurfaces", "mergeSurfaces",
         "mergeSectors", "subdivideSurfaces", "insetSurface", "planarizeSurfaces", "repairSurfaces", "rotateThings",
         "rotateLights", "mirrorThings", "mirrorLights", "shadowCuts", "removeShadowCuts" };
@@ -1228,6 +1316,7 @@ bool tryApplyParityOperation(sed::Level& level, const Json& operation, Json& rep
     else if ( name == "placeSectorLights" ) report = placeSectorLights(level, operation);
     else if ( name == "removeRedundantVertices" ) report = removeRedundantVertices(level, operation);
     else if ( name == "snapCorners" ) report = snapCorners(level, operation);
+    else if ( name == "remapAxis" ) report = remapAxis(level, operation);
     else if ( name == "flipSurfaces" ) report = flipSurfaces(level, operation);
     else if ( name == "mirrorSectors" ) report = mirrorSectors(level, operation);
     else if ( name == "duplicateSector" ) report = duplicateSector(level, operation);

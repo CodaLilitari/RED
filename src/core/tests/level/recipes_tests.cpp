@@ -428,6 +428,183 @@ void testSnapCorners()
         "Snap Corners leaves corners that already coincide, portal included");
 }
 
+// Two rooms stacked on a floor at 0 and a deck at 1, joined through the deck; the lower room's walls mapped at 64
+// texels a unit, down the wall.
+Level remapFixture(std::int32_t& below, std::int32_t& above)
+{
+    Level level{};
+    (void)addBox(level, TVector::Create(0, 0, 0), TVector::Create(2, 2, 1));
+    (void)addBox(level, TVector::Create(0, 0, 1), TVector::Create(2, 2, 2));
+    below = surfaceFacing(level.sectors[0], TVector::Create(0, 0, -1));
+    above = surfaceFacing(level.sectors[1], TVector::Create(0, 0, 1));
+    (void)level::levelSysAdjoinSurfaces(level, SurfaceRef{ 0, below }, SurfaceRef{ 1, above }, true);
+    for ( Sector& sector : level.sectors )
+    {
+        for ( Surface& surface : sector.surfaces )
+        {
+            surface.texVertices.resize(surface.vertices.size());
+            for ( std::size_t c = 0; c < surface.vertices.size(); ++c )
+            {
+                const Vertex& corner = sector.vertices[static_cast<std::size_t>(surface.vertices[c])];
+                surface.texVertices[c].u = static_cast<float>(64.0 * (corner.x + corner.y));
+                surface.texVertices[c].v = static_cast<float>(-64.0 * corner.z);
+            }
+        }
+    }
+    return level;
+}
+
+void testRemapAxis()
+{
+    using Status = level::AxisRemapResult::Status;
+    using Knot = level::AxisKnot;
+    std::int32_t below = -1, above = -1;
+    Level level = remapFixture(below, above);
+    check(below >= 0 && above >= 0 && adjoinsBetween(level, 0, 1) == 1, "remap fixture: two rooms joined through a deck");
+    const Level before = level;
+    const TVector up = TVector::Create(0, 0, 1);
+    const std::array<std::int32_t, 2> both{ 0, 1 };
+    const std::array<std::int32_t, 1> lower{ 0 };
+    // The lower room three times as tall; the upper one carried up whole.
+    const std::array<Knot, 3> taller{ Knot{ 0.0, 0.0 }, Knot{ 1.0, 3.0 }, Knot{ 2.0, 4.0 } };
+
+    const std::array<Knot, 1> one{ Knot{ 0.0, 0.0 } };
+    const std::array<Knot, 2> backwards{ Knot{ 1.0, 0.0 }, Knot{ 0.0, 1.0 } };
+    const std::array<Knot, 2> folding{ Knot{ 0.0, 1.0 }, Knot{ 1.0, 1.0 } };
+    const std::array<Knot, 2> notFinite{ Knot{ 0.0, 0.0 }, Knot{ 1.0, std::numeric_limits<double>::quiet_NaN() } };
+    const std::array<std::int32_t, 2> twice{ 0, 0 };
+    const std::array<std::int32_t, 1> missing{ 9 };
+    check(level::levelRemapAxis(level, both, up, one).status == Status::InvalidKnots
+            && level::levelRemapAxis(level, both, up, backwards).status == Status::InvalidKnots
+            && level::levelRemapAxis(level, both, up, folding).status == Status::InvalidKnots
+            && level::levelRemapAxis(level, both, up, notFinite).status == Status::InvalidKnots
+            && level::levelRemapAxis(level, both, TVector::Create(0, 0, 0), taller).status == Status::InvalidAxis
+            && level::levelRemapAxis(level, twice, up, taller).status == Status::InvalidSelection
+            && level::levelRemapAxis(level, missing, up, taller).status == Status::InvalidSelection
+            && level::levelRemapAxis(level, {}, up, taller).status == Status::InvalidSelection
+            && sameGeometry(level.sectors[0], before.sectors[0]) && sameGeometry(level.sectors[1], before.sectors[1]),
+        "Remap Axis refuses knots that do not rise, a zero axis and a bad selection, and changes nothing");
+
+    const auto alone = level::levelRemapAxis(level, lower, up, taller);
+    check(alone.status == Status::AdjoinBroken && alone.sector == 0 && alone.surface == below
+            && sameGeometry(level.sectors[0], before.sectors[0]),
+        "Remap Axis refuses to pull a room off a portal into a room that stays");
+
+    const auto done = level::levelRemapAxis(level, both, up, taller);
+    check(done.status == Status::Done && done.movedCorners == 12 && done.unchangedCorners == 4
+            && done.maxForward == 2.0 && done.maxBackward == 0.0 && done.retexturedFaces == 4
+            && done.movedSectors == std::vector<std::int32_t>({ 0, 1 }),
+        "Remap Axis moves the deck and everything above it and reports what it did");
+    bool heights = true;
+    for ( const Vertex& corner : level.sectors[0].vertices ) heights = heights && (corner.z == 0.0 || corner.z == 3.0);
+    for ( const Vertex& corner : level.sectors[1].vertices ) heights = heights && (corner.z == 3.0 || corner.z == 4.0);
+    check(heights && adjoinsBetween(level, 0, 1) == 1 && level::sectorIsConvexAsStored(level.sectors[0])
+            && level::sectorIsConvexAsStored(level.sectors[1]),
+        "a corner on a knot lands exactly on its target and the portal still joins the two rooms");
+    bool scale = true, carried = true;
+    for ( const Surface& surface : level.sectors[0].surfaces )
+    {
+        if ( std::abs(surface.normal.z) > 0.5 )
+        {
+            continue; // the floor and the deck only ride along; the walls are what stretched
+        }
+        for ( std::size_t c = 0; c < surface.vertices.size(); ++c )
+        {
+            const Vertex& corner = level.sectors[0].vertices[static_cast<std::size_t>(surface.vertices[c])];
+            scale = scale && std::abs(surface.texVertices[c].v - static_cast<float>(-64.0 * corner.z)) < 1e-3f
+                && std::abs(surface.texVertices[c].u - static_cast<float>(64.0 * (corner.x + corner.y))) < 1e-3f;
+        }
+    }
+    for ( std::size_t s = 0; s < level.sectors[1].surfaces.size(); ++s )
+    {
+        for ( std::size_t c = 0; c < level.sectors[1].surfaces[s].texVertices.size(); ++c )
+        {
+            carried = carried && level.sectors[1].surfaces[s].texVertices[c].v == before.sectors[1].surfaces[s].texVertices[c].v;
+        }
+    }
+    check(scale, "a stretched wall keeps its texels per unit: three times the wall shows three times the texture");
+    check(carried, "a room that only rides up keeps its texture coordinates");
+
+    Level plain = before;
+    const auto stretched = level::levelRemapAxis(plain, both, up, taller, false);
+    bool untouched = stretched.status == Status::Done && stretched.retexturedFaces == 0;
+    for ( std::size_t s = 0; s < plain.sectors[0].surfaces.size(); ++s )
+    {
+        for ( std::size_t c = 0; c < plain.sectors[0].surfaces[s].texVertices.size(); ++c )
+        {
+            untouched = untouched && plain.sectors[0].surfaces[s].texVertices[c].v == before.sectors[0].surfaces[s].texVertices[c].v;
+        }
+    }
+    check(untouched, "without keepTextureScale the coordinates stay and the texture stretches with the wall");
+
+    // Both rooms lie between the same two knots now: their walls continued one another's texture and still do.
+    Level stacked = before;
+    const std::array<Knot, 2> whole{ Knot{ 0.0, 0.0 }, Knot{ 2.0, 6.0 } };
+    const auto even = level::levelRemapAxis(stacked, both, up, whole);
+    bool continuous = even.status == Status::Done && even.retexturedFaces == 8;
+    for ( const Sector& sector : stacked.sectors )
+    {
+        for ( const Surface& surface : sector.surfaces )
+        {
+            if ( std::abs(surface.normal.z) > 0.5 )
+            {
+                continue;
+            }
+            for ( std::size_t c = 0; c < surface.vertices.size(); ++c )
+            {
+                const Vertex& corner = sector.vertices[static_cast<std::size_t>(surface.vertices[c])];
+                continuous = continuous && std::abs(surface.texVertices[c].v - static_cast<float>(-64.0 * corner.z)) < 1e-3f;
+            }
+        }
+    }
+    check(continuous, "walls between the same two knots keep one continuous texture across the deck between them");
+
+    // Along a leaning axis: the far end of the lower room goes out by one, the near end stays.
+    Level leaning = before;
+    const double r = std::sqrt(0.5);
+    const std::array<Knot, 2> longer{ Knot{ 2.0 * r, 2.0 * r }, Knot{ 4.0 * r, 4.0 * r + 1.0 } };
+    const auto slid = level::levelRemapAxis(leaning, both, TVector::Create(1, 1, 0), longer);
+    bool farEnd = slid.status == Status::Done && slid.movedCorners == 4;
+    for ( const Sector& sector : leaning.sectors )
+    {
+        for ( const Vertex& corner : sector.vertices )
+        {
+            const bool far = corner.x > 1.5 && corner.y > 1.5;
+            farEnd = farEnd && (far ? std::abs(corner.x - (2.0 + r)) < 1e-12 && std::abs(corner.y - (2.0 + r)) < 1e-12
+                                    : (corner.x == 0.0 || corner.x == 2.0) && (corner.y == 0.0 || corner.y == 2.0));
+        }
+    }
+    check(farEnd, "an axis that is not a coordinate is normalized and moves corners along itself");
+}
+
+void testRemapAxisKeepsFacesFlat()
+{
+    using Status = level::AxisRemapResult::Status;
+    using Knot = level::AxisKnot;
+    // A room whose ceiling leans across both ways: its four corners stand at three heights.
+    Level level{};
+    (void)addBox(level, TVector::Create(0, 0, 0), TVector::Create(1, 1, 1));
+    for ( Vertex& corner : level.sectors[0].vertices )
+    {
+        if ( corner.z == 1.0 ) corner.z = 1.0 + 0.5 * corner.x + 0.5 * corner.y;
+    }
+    for ( Surface& surface : level.sectors[0].surfaces ) surface.normal = level::surfaceCalcNormalNewell(level.sectors[0], surface);
+    check(level::sectorIsConvexAsStored(level.sectors[0]), "remap fixture: a room under a leaning ceiling is convex");
+    const Level before = level;
+    const std::array<std::int32_t, 1> room{ 0 };
+    const TVector up = TVector::Create(0, 0, 1);
+    // A knot through the middle of the ceiling with a different stretch on each side would fold it.
+    const std::array<Knot, 3> fold{ Knot{ 1.0, 1.0 }, Knot{ 1.5, 1.5 }, Knot{ 2.0, 3.0 } };
+    const auto refused = level::levelRemapAxis(level, room, up, fold);
+    check(refused.status == Status::GeometryRefused && refused.sector == 0 && sameGeometry(level.sectors[0], before.sectors[0]),
+        "Remap Axis refuses a map that would fold a flat face and changes nothing");
+    // One stretch over the whole ceiling keeps it flat.
+    const std::array<Knot, 2> even{ Knot{ 1.0, 1.0 }, Knot{ 2.0, 3.0 } };
+    const auto done = level::levelRemapAxis(level, room, up, even);
+    check(done.status == Status::Done && done.movedCorners == 3 && level::sectorIsConvexAsStored(level.sectors[0]),
+        "a single stretch across a leaning face keeps it flat");
+}
+
 void testSnapCornersKeepsWallsFlat()
 {
     // The neighbour is half as tall, so only the wall's lower corners have a
@@ -1623,6 +1800,8 @@ void runRecipeTests()
     testFitAndAdjoinSurfaces();
     testFitAndAdjoinRefusesMismatchAndConcaveResult();
     testSnapCorners();
+    testRemapAxis();
+    testRemapAxisKeepsFacesFlat();
     testSnapCornersKeepsWallsFlat();
     testSnapCornersRefusals();
     testMakeUnderwaterSectors();
