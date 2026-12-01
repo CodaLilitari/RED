@@ -2124,6 +2124,12 @@ public:
     // Centers the grid on origin and aligns it to the plane through origin
     // with the given normal, using axisA (projected into the plane) as grid X.
     bool alignGridToBasis(const QVector3D& origin, const QVector3D& axisA, const QVector3D& normal);
+    bool alignGridAlongSelectedWall();
+    bool alignGridOnSelectedSurface();
+    bool alignGridAlongSelectedEdge();
+    bool setGridOriginAtSelection();
+    void resetGridToWorldAxes();
+    [[nodiscard]] std::optional<level::EdgeRef> activeSelectedEdge() const noexcept;
     void orientGridToSelection();
     void centerGridOnSelection();
     void clearGridCenterOverride();

@@ -370,6 +370,23 @@ struct SelectionSet
     bool operator==(const SelectionSet&) const noexcept = default;
 };
 
+struct PreAdjoinSurfaceMemory
+{
+    std::string material{};
+    std::int32_t nMat{ -1 };
+    std::int32_t surfaceFlags{ SF_Collision };
+    std::uint32_t faceFlags{ 0u };
+    std::int32_t geo{ 4 };
+    std::int32_t light{ 3 };
+    std::int32_t tex{ 1 };
+    ColorF extraLight{ ColorBlack };
+    float uScale{ 1.0f };
+    float vScale{ 1.0f };
+    std::vector<TexVertex> texVertices{};
+
+    bool operator==(const PreAdjoinSurfaceMemory&) const noexcept = default;
+};
+
 struct Surface
 {
     std::int32_t num{};
@@ -395,6 +412,10 @@ struct Surface
 
     // Persistent logical identity inherited across splits/shadow cuts/CSG (0 = unassigned).
     std::uint64_t logicalId{};
+
+    // Remembered solid-wall material/UV/light metadata captured when adjoined so
+    // unadjoining can restore the replaced wall cleanly.
+    std::optional<PreAdjoinSurfaceMemory> preAdjoinMemory{};
 
     // Indices into owning sector vertex list.
     std::vector<std::int32_t> vertices;

@@ -18,11 +18,13 @@
 
 #include "sed/assets/3do.hpp"
 #include "sed/assets/cog_schema.hpp"
+#include "sed/assets/model_parsec_lint.hpp"
 #include "sed/level/cog_bindings.hpp"
 #include "sed/level/cog_retail_lints.hpp"
 #include "sed/assets/resource_locator.hpp"
 #include "sed/assets/tpl.hpp"
 #include "sed/level/geometry.hpp"
+#include "sed/level/surface_validation.hpp"
 #include "sed/level/thing.hpp"
 #include "sed/text.hpp"
 
@@ -88,6 +90,10 @@ constexpr std::array<CheckRuleRecord, static_cast<std::size_t>(CheckRule::count)
        "Report paired adjoin surfaces that do not geometrically overlap.", true }, kProjectAll},
     {{ CheckRule::adjoinVisibility, CheckRuleGroup::consistency, "adjoin_visibility", "Adjoin visibility",
        "Require Visible for translucent or geometry-zero adjoins.", true }, kProjectAll},
+    {{ CheckRule::adjoinOpaqueWall, CheckRuleGroup::consistency, "adjoin_opaque_wall", "Adjoin drawn as opaque wall",
+       "Warn when an adjoined portal uses opaque textured geometry (geo=4 without translucency).", true }, kProjectAll},
+    {{ CheckRule::surfaceRuntimeFlags, CheckRuleGroup::consistency, "surface_runtime_flags", "Runtime-only surface flags",
+       "Warn when a static surface carries Sith runtime-only flag bits (0x800 or 0x8000).", true }, kProjectAll},
     {{ CheckRule::sectorOverlap, CheckRuleGroup::consistency, "sector_overlap", "Sector overlap",
        "Run the slower pairwise check for overlapping, non-adjoined sectors.", false }, kProjectAll},
     {{ CheckRule::thingFinitePosition, CheckRuleGroup::consistency, "thing_finite_position", "Thing finite position",
@@ -126,6 +132,8 @@ constexpr std::array<CheckRuleRecord, static_cast<std::size_t>(CheckRule::count)
        "Verify inherited Thing sprite resources exist.", true }, kProjectAll},
     {{ CheckRule::thingModelResource, CheckRuleGroup::resources, "thing_model_resource", "Thing 3DO availability",
        "Verify inherited Thing 3DO model resources exist.", true }, kProjectAll},
+    {{ CheckRule::thingModelRadiusReach, CheckRuleGroup::resources, "thing_model_radius_reach", "Thing 3DO RADIUS vs vertex reach",
+       "Warn when a Thing's 3DO header RADIUS is smaller than its actual hierarchy vertex reach.", true }, kProjectAll},
     {{ CheckRule::cogScriptResource, CheckRuleGroup::resources, "cog_script_resource", "COG script availability",
        "Verify every placed COG names an available script.", true }, kProjectAll},
 }};
@@ -288,19 +296,36 @@ void appendSurfaceFlagAndCountChecks(
             sectorIndex32));
     }
 
-    // Step 2: validate per-project surface size limits and paired vertex/texcoord arrays.
+    // Step 2: validate per-project surface size limits, runtime-only flags, and paired vertex/texcoord arrays.
     if (selection.isEnabled(CheckRule::surfaceVertexLimit)
         && static_cast<int>(surface.vertices.size()) > maxSurfaceVertices)
     {
         out.push_back(makeIssue(
-            CheckSeverity::warning,
-            QString("Sector %1 / Surface %2: more than %3 vertices in a surface")
+            CheckSeverity::error,
+            QString("Sector %1 / Surface %2: more than %3 vertices in a surface [surface_exceeds_max_vertices]")
                 .arg(sectorIndex32)
                 .arg(surfaceIndex32)
                 .arg(maxSurfaceVertices),
             OutlinerKind::surface,
             surfaceIndex32,
             sectorIndex32));
+    }
+
+    if (selection.isEnabled(CheckRule::surfaceRuntimeFlags))
+    {
+        const std::int32_t runtimeFlags = sed::level::surfaceRuntimeOnlyFlags(surface);
+        if (runtimeFlags != 0)
+        {
+            out.push_back(makeIssue(
+                CheckSeverity::warning,
+                QString("Sector %1 / Surface %2: runtime-only surface flag bit(s) 0x%3 authored in static level data [surface_runtime_only_flags]")
+                    .arg(sectorIndex32)
+                    .arg(surfaceIndex32)
+                    .arg(QString::number(runtimeFlags, 16)),
+                OutlinerKind::surface,
+                surfaceIndex32,
+                sectorIndex32));
+        }
     }
 
     if (selection.isEnabled(CheckRule::surfaceMinimumVertices)
@@ -509,6 +534,19 @@ void appendAdjoinChecks(
         out.push_back(makeIssue(
             CheckSeverity::warning,
             QString("Sector %1 / Surface %2: translucent adjoin not visible (missing Visible adjoin flag)")
+                .arg(sectorIndex32)
+                .arg(surfaceIndex32),
+            OutlinerKind::surface,
+            surfaceIndex32,
+            sectorIndex32));
+    }
+
+    if (selection.isEnabled(CheckRule::adjoinOpaqueWall)
+        && sed::level::surfaceIsOpaqueDrawnAdjoin(surface))
+    {
+        out.push_back(makeIssue(
+            CheckSeverity::warning,
+            QString("Sector %1 / Surface %2: adjoined portal is drawn as an opaque wall (geo=4 without FF_Transluent) [adjoin_drawn_as_opaque_wall]")
                 .arg(sectorIndex32)
                 .arg(surfaceIndex32),
             OutlinerKind::surface,
@@ -1187,7 +1225,8 @@ void appendThingResourceChecks(
         }
 
         // Step 3: models may be named model3d or model3do depending on source data.
-        if (selection.isEnabled(CheckRule::thingModelResource))
+        if (selection.isEnabled(CheckRule::thingModelResource)
+            || selection.isEnabled(CheckRule::thingModelRadiusReach))
         {
             const TplValue* modelValue = sed::level::thingFindValue(level, templatesDb, thing, "model3d");
             if (!modelValue)
@@ -1197,7 +1236,9 @@ void appendThingResourceChecks(
             if (modelValue)
             {
                 const std::string modelName = modelValue->stringValue.empty() ? modelValue->asString() : modelValue->stringValue;
-                if (!modelName.empty() && !resourceExistsWithExt(resources, modelName, ".3do"))
+                const bool modelExists = !modelName.empty() && resourceExistsWithExt(resources, modelName, ".3do");
+                if (selection.isEnabled(CheckRule::thingModelResource)
+                    && !modelName.empty() && !modelExists)
                 {
                     out.push_back(makeIssue(
                         CheckSeverity::warning,
@@ -1207,8 +1248,33 @@ void appendThingResourceChecks(
                         OutlinerKind::thing,
                         thingIndex32));
                 }
-                else if (!modelName.empty() && level.kind == ProjectType::MOTS
-                    && thing.archLightingIndex != -1)
+                else if (modelExists)
+                {
+                    if (selection.isEnabled(CheckRule::thingModelRadiusReach))
+                    {
+                        if (const assets::Model3do* model = parseModelForCheck(modelName))
+                        {
+                            const double actualReach = assets::computeModel3doVertexReach(*model, 0);
+                            const double declaredRadius = model->authoredModelRadius.value_or(model->radius);
+                            if (actualReach > 0.0
+                                && (!std::isfinite(declaredRadius) || declaredRadius + 1e-4 < actualReach))
+                            {
+                                out.push_back(makeIssue(
+                                    CheckSeverity::warning,
+                                    QString("Thing %1: 3DO '%2' header RADIUS (%3) is smaller than actual hierarchy vertex reach (%4) [radius_smaller_than_vertex_reach]")
+                                        .arg(thingIndex32)
+                                        .arg(QString::fromStdString(modelName))
+                                        .arg(QString::number(std::isfinite(declaredRadius) ? declaredRadius : 0.0, 'f', 4))
+                                        .arg(QString::number(actualReach, 'f', 4)),
+                                    OutlinerKind::thing,
+                                    thingIndex32));
+                            }
+                        }
+                    }
+
+                    if (selection.isEnabled(CheckRule::thingModelResource)
+                        && level.kind == ProjectType::MOTS
+                        && thing.archLightingIndex != -1)
                 {
                     if (thing.archLightingIndex < -1
                         || static_cast<std::size_t>(thing.archLightingIndex)
@@ -1268,6 +1334,7 @@ void appendThingResourceChecks(
                                     thingIndex32));
                             }
                         }
+                    }
                     }
                 }
             }

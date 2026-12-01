@@ -3735,6 +3735,8 @@ private:
     QAction* mirrorAction_{};
     QAction* flipSurfaceAction_{};
     QAction* uvAutoAlignAction_{};
+    QAction* uvAlignToBottomEdgeAction_{};
+    QAction* uvAlignToEdgeAction_{};
     QAction* uvEditorAction_{};
     QAction* templateEditorAction_{};
     QAction* uvMoveAction_{};
@@ -3868,6 +3870,11 @@ private:
     QAction* viewportGridOrientToSelectionAction_{};
     QAction* viewportGridCenterOnSelectionAction_{};
     QAction* viewportGridClearCenterAction_{};
+    QAction* viewportGridAlongWallAction_{};
+    QAction* viewportGridOnSurfaceAction_{};
+    QAction* viewportGridAlongEdgeAction_{};
+    QAction* viewportGridOriginAtSelectionAction_{};
+    QAction* viewportGridResetWorldAxesAction_{};
 
     QAction* flyFastAction_{};
     QAction* flySlowAction_{};

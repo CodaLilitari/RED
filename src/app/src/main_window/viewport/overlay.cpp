@@ -3896,7 +3896,12 @@ void MainWindow::setupViewportOverlay() {
          {viewportGridAlignToViewAction_, viewportGridOrientToObjectAction_,
           viewportGridOrientToSelectionAction_,
           viewportGridCenterOnSelectionAction_,
-          viewportGridClearCenterAction_}) {
+          viewportGridClearCenterAction_,
+          viewportGridAlongWallAction_,
+          viewportGridOnSurfaceAction_,
+          viewportGridAlongEdgeAction_,
+          viewportGridOriginAtSelectionAction_,
+          viewportGridResetWorldAxesAction_}) {
       if (action) {
         editorGridActions.push_back(action);
       }

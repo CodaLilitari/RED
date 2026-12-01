@@ -1234,6 +1234,78 @@ void MainWindow::setupViewportKeyBindings(QMenu* viewMenu)
         });
     gridMenu->addAction(viewportGridClearCenterAction_);
 
+    gridMenu->addSeparator();
+
+    viewportGridAlongWallAction_ = new QAction("Grid Along Selected Wall", this);
+    viewportGridAlongWallAction_->setObjectName("viewport.grid_along_wall");
+    viewportGridAlongWallAction_->setProperty("sed_keymap_expose", true);
+    viewportGridAlongWallAction_->setShortcutContext(Qt::WidgetShortcut);
+    glView_->addAction(viewportGridAlongWallAction_);
+    connect(viewportGridAlongWallAction_, &QAction::triggered, this, [this]()
+        {
+            if (glView_)
+            {
+                glView_->alignGridAlongSelectedWall();
+            }
+        });
+    gridMenu->addAction(viewportGridAlongWallAction_);
+
+    viewportGridOnSurfaceAction_ = new QAction("Grid On Selected Surface", this);
+    viewportGridOnSurfaceAction_->setObjectName("viewport.grid_on_surface");
+    viewportGridOnSurfaceAction_->setProperty("sed_keymap_expose", true);
+    viewportGridOnSurfaceAction_->setShortcutContext(Qt::WidgetShortcut);
+    glView_->addAction(viewportGridOnSurfaceAction_);
+    connect(viewportGridOnSurfaceAction_, &QAction::triggered, this, [this]()
+        {
+            if (glView_)
+            {
+                glView_->alignGridOnSelectedSurface();
+            }
+        });
+    gridMenu->addAction(viewportGridOnSurfaceAction_);
+
+    viewportGridAlongEdgeAction_ = new QAction("Grid Along Selected Edge", this);
+    viewportGridAlongEdgeAction_->setObjectName("viewport.grid_along_edge");
+    viewportGridAlongEdgeAction_->setProperty("sed_keymap_expose", true);
+    viewportGridAlongEdgeAction_->setShortcutContext(Qt::WidgetShortcut);
+    glView_->addAction(viewportGridAlongEdgeAction_);
+    connect(viewportGridAlongEdgeAction_, &QAction::triggered, this, [this]()
+        {
+            if (glView_)
+            {
+                glView_->alignGridAlongSelectedEdge();
+            }
+        });
+    gridMenu->addAction(viewportGridAlongEdgeAction_);
+
+    viewportGridOriginAtSelectionAction_ = new QAction("Grid Origin at Selection", this);
+    viewportGridOriginAtSelectionAction_->setObjectName("viewport.grid_origin_at_selection");
+    viewportGridOriginAtSelectionAction_->setProperty("sed_keymap_expose", true);
+    viewportGridOriginAtSelectionAction_->setShortcutContext(Qt::WidgetShortcut);
+    glView_->addAction(viewportGridOriginAtSelectionAction_);
+    connect(viewportGridOriginAtSelectionAction_, &QAction::triggered, this, [this]()
+        {
+            if (glView_)
+            {
+                glView_->setGridOriginAtSelection();
+            }
+        });
+    gridMenu->addAction(viewportGridOriginAtSelectionAction_);
+
+    viewportGridResetWorldAxesAction_ = new QAction("Reset Grid to World Axes", this);
+    viewportGridResetWorldAxesAction_->setObjectName("viewport.grid_reset_world_axes");
+    viewportGridResetWorldAxesAction_->setProperty("sed_keymap_expose", true);
+    viewportGridResetWorldAxesAction_->setShortcutContext(Qt::WidgetShortcut);
+    glView_->addAction(viewportGridResetWorldAxesAction_);
+    connect(viewportGridResetWorldAxesAction_, &QAction::triggered, this, [this]()
+        {
+            if (glView_)
+            {
+                glView_->resetGridToWorldAxes();
+            }
+        });
+    gridMenu->addAction(viewportGridResetWorldAxesAction_);
+
     const auto syncGridMenuAvailability = [this, gridMenu]()
     {
         const bool editorMode = glView_

@@ -51,6 +51,8 @@ enum class CheckRule
     adjoinBackLink,
     adjoinOverlap,
     adjoinVisibility,
+    adjoinOpaqueWall,
+    surfaceRuntimeFlags,
     sectorOverlap,
     thingFinitePosition,
     thingSectorAssignment,
@@ -70,6 +72,7 @@ enum class CheckRule
     thingTemplateResource,
     thingSpriteResource,
     thingModelResource,
+    thingModelRadiusReach,
     cogScriptResource,
     count,
 };

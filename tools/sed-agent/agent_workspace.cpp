@@ -39,6 +39,7 @@
 #include "sed/level/sector_import_export.hpp"
 #include "sed/level/model_sector_clip.hpp"
 #include "sed/level/craft_audit.hpp"
+#include "sed/level/surface_validation.hpp"
 #include "sed/assets/episode.hpp"
 #include "sed/assets/jpeg.hpp"
 #include "sed/assets/obj_import.hpp"
@@ -4735,6 +4736,28 @@ Json cmdValidate(const std::vector<std::string>& args)
             issues.array.push_back(std::move(row));
             hasErrors = true;
         }
+    }
+    for (const auto& retailIssue : sed::level::levelValidateSurfaceRetailLimits(doc.level))
+    {
+        Json row = Json::makeObject();
+        const bool isError = retailIssue.severity == sed::level::SurfaceValidationSeverity::Error;
+        row.set("severity", Json::makeString(isError ? "error" : "warning"));
+        row.set("code", Json::makeString(retailIssue.code));
+        row.set("sector", Json::makeNumber(retailIssue.surface.sector));
+        row.set("surface", Json::makeNumber(retailIssue.surface.surface));
+        if (retailIssue.vertexCount > 0)
+        {
+            row.set("vertexCount", Json::makeNumber(static_cast<double>(retailIssue.vertexCount)));
+            row.set("maxVertices", Json::makeNumber(static_cast<double>(retailIssue.maxVertices)));
+        }
+        if (retailIssue.offendingFlags != 0)
+        {
+            row.set("offendingFlags", Json::makeNumber(static_cast<double>(retailIssue.offendingFlags)));
+        }
+        row.set("message", Json::makeString(retailIssue.message));
+        row.set("repairAuthorized", Json::makeBool(false));
+        issues.array.push_back(std::move(row));
+        if (isError) hasErrors = true;
     }
     if (doc.level.kind == sed::ProjectType::JKDF2 || doc.level.kind == sed::ProjectType::MOTS)
     {

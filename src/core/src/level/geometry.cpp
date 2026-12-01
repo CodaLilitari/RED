@@ -845,6 +845,32 @@ void surfaceCopyAdjoinParams(const Surface& src, Surface& dst)
     dst.material.swap(material);
 }
 
+namespace
+{
+
+std::optional<PreAdjoinSurfaceMemory> snapshotPreAdjoinMemory(const Surface& s)
+{
+    if ( s.adjoin.has_value() || s.preAdjoinMemory.has_value() )
+    {
+        return std::nullopt;
+    }
+    PreAdjoinSurfaceMemory mem{};
+    mem.material = s.material;
+    mem.nMat = s.nMat;
+    mem.surfaceFlags = s.surfaceFlags;
+    mem.faceFlags = s.faceFlags;
+    mem.geo = s.geo;
+    mem.light = s.light;
+    mem.tex = s.tex;
+    mem.extraLight = s.extraLight;
+    mem.uScale = s.uScale;
+    mem.vScale = s.vScale;
+    mem.texVertices = s.texVertices;
+    return mem;
+}
+
+} // namespace
+
 bool levelSysAdjoinSurfaces(Level& level, const SurfaceRef surf1, const SurfaceRef surf2, const bool reset) noexcept
 {
     if (!isValidSurfaceRef(level, surf1) || !isValidSurfaceRef(level, surf2))
@@ -1005,6 +1031,15 @@ bool precision::makeAdjoinFromSectorChecked(Level& level, const SurfaceRef surfa
 
             if (precision::surfaceDoOverlapChecked(srcSector, srcSurf, sector, other))
             {
+                std::optional<PreAdjoinSurfaceMemory> memA{};
+                std::optional<PreAdjoinSurfaceMemory> memB{};
+                if (reset)
+                {
+                    memA = snapshotPreAdjoinMemory(srcSurf);
+                    memB = snapshotPreAdjoinMemory(other);
+                }
+                if (memA.has_value()) srcSurf.preAdjoinMemory = std::move(memA);
+                if (memB.has_value()) other.preAdjoinMemory = std::move(memB);
                 return levelSysAdjoinSurfaces(level, surface, otherRef, reset);
             }
         }
@@ -1168,6 +1203,20 @@ bool levelAdjoinSectors(Level& level, const std::int32_t sector, const std::int3
 
             if (surfaceDoOverlap(sec, surf, sec1, surf1))
             {
+                if (reset)
+                {
+                    try
+                    {
+                        auto memA = snapshotPreAdjoinMemory(surf);
+                        auto memB = snapshotPreAdjoinMemory(surf1);
+                        if (memA.has_value()) surf.preAdjoinMemory = std::move(memA);
+                        if (memB.has_value()) surf1.preAdjoinMemory = std::move(memB);
+                    }
+                    catch (...)
+                    {
+                        return result;
+                    }
+                }
                 (void)levelSysAdjoinSurfaces(level, SurfaceRef{ sector, i }, SurfaceRef{ otherSector, j }, reset);
                 result = true;
             }
@@ -1814,6 +1863,62 @@ bool precision::sourceSectorIsConvex(const Sector& sector) noexcept
     return true;
 }
 
+constexpr double kCollinearTJunctionTolerance = 0.0002;
+
+bool pointOnSegmentWithinTolerance(
+    const TVector& point,
+    const TVector& segStart,
+    const TVector& segEnd,
+    const double tolerance) noexcept
+{
+    if ( !precision::finite(point) || !precision::finite(segStart) || !precision::finite(segEnd) )
+    {
+        return false;
+    }
+    const TVector ab = segEnd - segStart;
+    const double lenSq = ab.lengthSqr();
+    if ( !(lenSq > 0.0) || !std::isfinite(lenSq) )
+    {
+        return false;
+    }
+    const double t = (point - segStart).dot(ab) / lenSq;
+    if ( !std::isfinite(t) || t < -1e-6 || t > 1.0 + 1e-6 )
+    {
+        return false;
+    }
+    const double clampedT = std::clamp(t, 0.0, 1.0);
+    const TVector proj = segStart + ab * clampedT;
+    const double perpDistSq = (point - proj).lengthSqr();
+    return std::isfinite(perpDistSq) && perpDistSq <= tolerance * tolerance;
+}
+
+std::vector<TVector> diagnosticBoundaryWithTJunctionTolerance(
+    const Sector& sector,
+    const Surface& surface,
+    const double tolerance)
+{
+    std::vector<TVector> points = diagnosticBoundary(sector, surface);
+    // Collapse JED 4-decimal quantized intermediate collinear T-junction vertices
+    // (<= 0.0002 JKU off-edge) while never reducing below 3 corners.
+    for ( std::size_t corner = 0; points.size() > 3 && corner < points.size(); )
+    {
+        const std::size_t count = points.size();
+        const TVector& prev = points[(corner + count - 1) % count];
+        const TVector& curr = points[corner];
+        const TVector& next = points[(corner + 1) % count];
+        if ( pointOnSegmentWithinTolerance(curr, prev, next, tolerance) )
+        {
+            points.erase(points.begin() + static_cast<std::ptrdiff_t>(corner));
+            corner = 0;
+        }
+        else
+        {
+            ++corner;
+        }
+    }
+    return points;
+}
+
 bool precision::surfaceBoundariesMatchChecked(const Sector& firstSector, const Surface& first,
     const Sector& secondSector, const Surface& second)
 {
@@ -1850,16 +1955,47 @@ bool precision::surfaceBoundariesMatchChecked(const Sector& firstSector, const S
     }
     const auto a = diagnosticBoundary(firstSector, first);
     const auto b = diagnosticBoundary(secondSector, second);
-    if ( a.size() < 3 || a.size() != b.size() )
+    if ( a.size() >= 3 && a.size() == b.size() )
+    {
+        for ( std::size_t start = 0; start < b.size(); ++start )
+        {
+            bool matches = true;
+            for ( std::size_t corner = 0; corner < a.size(); ++corner )
+            {
+                if ( !precision::samePoint(a[corner], b[(start + b.size() - corner) % b.size()]) )
+                {
+                    matches = false;
+                    break;
+                }
+            }
+            if ( matches )
+            {
+                return true;
+            }
+        }
+    }
+
+    // Fallback for JED 4-decimal quantized collinear T-junction vertices along
+    // shared portal edges (up to 0.0002 JKU perpendicular rounding error).
+    // True corner positions still match with strict `precision::samePoint`, so
+    // real gaps and non-collinear notches remain rejected.
+    const auto aTj = diagnosticBoundaryWithTJunctionTolerance(firstSector, first, kCollinearTJunctionTolerance);
+    const auto bTj = diagnosticBoundaryWithTJunctionTolerance(secondSector, second, kCollinearTJunctionTolerance);
+    if ( aTj.size() < 3 || aTj.size() != bTj.size() )
     {
         return false;
     }
-    for ( std::size_t start = 0; start < b.size(); ++start )
+    if ( !diagnosticBoundaryHasValidTopology(firstSector, first, aTj)
+        || !diagnosticBoundaryHasValidTopology(secondSector, second, bTj) )
+    {
+        return false;
+    }
+    for ( std::size_t start = 0; start < bTj.size(); ++start )
     {
         bool matches = true;
-        for ( std::size_t corner = 0; corner < a.size(); ++corner )
+        for ( std::size_t corner = 0; corner < aTj.size(); ++corner )
         {
-            if ( !precision::samePoint(a[corner], b[(start + b.size() - corner) % b.size()]) )
+            if ( !precision::samePoint(aTj[corner], bTj[(start + bTj.size() - corner) % bTj.size()]) )
             {
                 matches = false;
                 break;

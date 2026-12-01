@@ -4,6 +4,7 @@
 #include "app_settings.hpp"
 
 #include "sed/assets/3do.hpp"
+#include "sed/level/grid_alignment.hpp"
 
 #include "render/cleave/closed_cleave_loop_utils.hpp"
 #include "render/gizmos/light_category_gizmo_utils.hpp"
@@ -4262,6 +4263,208 @@ bool GlView::alignGridToBasis(const QVector3D& origin, const QVector3D& axisA, c
     }
     Q_EMIT viewportStateChanged();
     return true;
+}
+
+bool GlView::alignGridAlongSelectedWall()
+{
+    if (!level_)
+    {
+        return false;
+    }
+
+    std::optional<SurfaceRef> target{};
+    if (selectedSurfaceSector_ >= 0 && selectedSurface_ >= 0)
+    {
+        target = SurfaceRef{ selectedSurfaceSector_, selectedSurface_ };
+    }
+    else if (!highlightedSelection_.surfaces.empty())
+    {
+        target = *highlightedSelection_.surfaces.begin();
+    }
+    if (!target
+        || target->sector < 0 || static_cast<std::size_t>(target->sector) >= level_->sectors.size())
+    {
+        return false;
+    }
+    const Sector& sec = level_->sectors[static_cast<std::size_t>(target->sector)];
+    if (target->surface < 0 || static_cast<std::size_t>(target->surface) >= sec.surfaces.size())
+    {
+        return false;
+    }
+
+    const level::GridFrameResult frame =
+        level::computeGridFrameFromWallEdge(sec, sec.surfaces[static_cast<std::size_t>(target->surface)]);
+    if (!frame.valid)
+    {
+        return false;
+    }
+    return alignGridToBasis(
+        QVector3D(static_cast<float>(frame.origin.x), static_cast<float>(frame.origin.y), static_cast<float>(frame.origin.z)),
+        QVector3D(static_cast<float>(frame.axisA.x), static_cast<float>(frame.axisA.y), static_cast<float>(frame.axisA.z)),
+        QVector3D(static_cast<float>(frame.normal.x), static_cast<float>(frame.normal.y), static_cast<float>(frame.normal.z)));
+}
+
+bool GlView::alignGridOnSelectedSurface()
+{
+    if (!level_)
+    {
+        return false;
+    }
+
+    std::optional<SurfaceRef> target{};
+    if (selectedSurfaceSector_ >= 0 && selectedSurface_ >= 0)
+    {
+        target = SurfaceRef{ selectedSurfaceSector_, selectedSurface_ };
+    }
+    else if (!highlightedSelection_.surfaces.empty())
+    {
+        target = *highlightedSelection_.surfaces.begin();
+    }
+    if (!target
+        || target->sector < 0 || static_cast<std::size_t>(target->sector) >= level_->sectors.size())
+    {
+        return false;
+    }
+    const Sector& sec = level_->sectors[static_cast<std::size_t>(target->sector)];
+    if (target->surface < 0 || static_cast<std::size_t>(target->surface) >= sec.surfaces.size())
+    {
+        return false;
+    }
+
+    const level::GridFrameResult frame =
+        level::computeGridFrameFromSurfacePlane(sec, sec.surfaces[static_cast<std::size_t>(target->surface)]);
+    if (!frame.valid)
+    {
+        return false;
+    }
+    return alignGridToBasis(
+        QVector3D(static_cast<float>(frame.origin.x), static_cast<float>(frame.origin.y), static_cast<float>(frame.origin.z)),
+        QVector3D(static_cast<float>(frame.axisA.x), static_cast<float>(frame.axisA.y), static_cast<float>(frame.axisA.z)),
+        QVector3D(static_cast<float>(frame.normal.x), static_cast<float>(frame.normal.y), static_cast<float>(frame.normal.z)));
+}
+
+std::optional<level::EdgeRef> GlView::activeSelectedEdge() const noexcept
+{
+    if (activeSurfaceEdge_)
+    {
+        return level::EdgeRef{
+            activeSurfaceEdge_->surface.sector,
+            activeSurfaceEdge_->surface.surface,
+            activeSurfaceEdge_->localEdge,
+        };
+    }
+    if (!selectedSurfaceEdges_.empty())
+    {
+        const auto& first = *selectedSurfaceEdges_.begin();
+        return level::EdgeRef{ first.surface.sector, first.surface.surface, first.localEdge };
+    }
+    return std::nullopt;
+}
+
+bool GlView::alignGridAlongSelectedEdge()
+{
+    if (!level_)
+    {
+        return false;
+    }
+
+    std::optional<TVector> ptA{};
+    std::optional<TVector> ptB{};
+
+    if (const auto edgeOpt = activeSelectedEdge())
+    {
+        const level::EdgeRef edge = *edgeOpt;
+        if (edge.sector >= 0 && static_cast<std::size_t>(edge.sector) < level_->sectors.size())
+        {
+            const Sector& sec = level_->sectors[static_cast<std::size_t>(edge.sector)];
+            if (edge.surface >= 0 && static_cast<std::size_t>(edge.surface) < sec.surfaces.size())
+            {
+                const Surface& surf = sec.surfaces[static_cast<std::size_t>(edge.surface)];
+                if (edge.edge >= 0 && static_cast<std::size_t>(edge.edge) < surf.vertices.size()
+                    && surf.vertices.size() >= 2)
+                {
+                    const std::int32_t v0 = surf.vertices[static_cast<std::size_t>(edge.edge)];
+                    const std::int32_t v1 = surf.vertices[(static_cast<std::size_t>(edge.edge) + 1) % surf.vertices.size()];
+                    if (v0 >= 0 && static_cast<std::size_t>(v0) < sec.vertices.size()
+                        && v1 >= 0 && static_cast<std::size_t>(v1) < sec.vertices.size())
+                    {
+                        ptA = TVector{ sec.vertices[static_cast<std::size_t>(v0)].x,
+                                       sec.vertices[static_cast<std::size_t>(v0)].y,
+                                       sec.vertices[static_cast<std::size_t>(v0)].z };
+                        ptB = TVector{ sec.vertices[static_cast<std::size_t>(v1)].x,
+                                       sec.vertices[static_cast<std::size_t>(v1)].y,
+                                       sec.vertices[static_cast<std::size_t>(v1)].z };
+                    }
+                }
+            }
+        }
+    }
+    else if (highlightedSelection_.surfaceVertices.size() >= 2)
+    {
+        std::vector<editor::SurfaceVertexRef> verts(
+            highlightedSelection_.surfaceVertices.begin(),
+            highlightedSelection_.surfaceVertices.end());
+        std::sort(verts.begin(), verts.end(), [](const editor::SurfaceVertexRef& a, const editor::SurfaceVertexRef& b)
+        {
+            if (a.surface.sector != b.surface.sector) return a.surface.sector < b.surface.sector;
+            if (a.surface.surface != b.surface.surface) return a.surface.surface < b.surface.surface;
+            return a.localVertex < b.localVertex;
+        });
+        auto resolvePos = [&](const editor::SurfaceVertexRef& ref) -> std::optional<TVector>
+        {
+            if (ref.surface.sector < 0 || static_cast<std::size_t>(ref.surface.sector) >= level_->sectors.size())
+            {
+                return std::nullopt;
+            }
+            const Sector& sec = level_->sectors[static_cast<std::size_t>(ref.surface.sector)];
+            if (ref.surface.surface < 0 || static_cast<std::size_t>(ref.surface.surface) >= sec.surfaces.size())
+            {
+                return std::nullopt;
+            }
+            const Surface& surf = sec.surfaces[static_cast<std::size_t>(ref.surface.surface)];
+            if (ref.localVertex < 0 || static_cast<std::size_t>(ref.localVertex) >= surf.vertices.size())
+            {
+                return std::nullopt;
+            }
+            const std::int32_t vi = surf.vertices[static_cast<std::size_t>(ref.localVertex)];
+            if (vi < 0 || static_cast<std::size_t>(vi) >= sec.vertices.size())
+            {
+                return std::nullopt;
+            }
+            const Vertex& v = sec.vertices[static_cast<std::size_t>(vi)];
+            return TVector{ v.x, v.y, v.z };
+        };
+        ptA = resolvePos(verts[0]);
+        ptB = resolvePos(verts[1]);
+    }
+
+    if (!ptA || !ptB)
+    {
+        return false;
+    }
+
+    const level::GridFrameResult frame = level::computeGridFrameFromVertexPair(*ptA, *ptB);
+    if (!frame.valid)
+    {
+        return false;
+    }
+    return alignGridToBasis(
+        QVector3D(static_cast<float>(frame.origin.x), static_cast<float>(frame.origin.y), static_cast<float>(frame.origin.z)),
+        QVector3D(static_cast<float>(frame.axisA.x), static_cast<float>(frame.axisA.y), static_cast<float>(frame.axisA.z)),
+        QVector3D(static_cast<float>(frame.normal.x), static_cast<float>(frame.normal.y), static_cast<float>(frame.normal.z)));
+}
+
+bool GlView::setGridOriginAtSelection()
+{
+    const std::optional<QVector3D> before = gridCenterOverride_;
+    centerGridOnSelection();
+    return gridCenterOverride_.has_value()
+        && (!before.has_value() || *before != *gridCenterOverride_ || gridCenterOverride_.has_value());
+}
+
+void GlView::resetGridToWorldAxes()
+{
+    resetGridOverrides();
 }
 
 void GlView::snapGridToObject()

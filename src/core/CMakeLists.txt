@@ -55,6 +55,10 @@ add_library(sed_core
   src/level/extrude_contained_ring.cpp
   src/level/geometry.cpp
   src/level/surface_flag_repair.cpp
+  src/level/surface_validation.cpp
+  src/level/grid_alignment.cpp
+  src/level/uv_edge_align.cpp
+  src/level/sector_carve_tools.cpp
   src/level/sealed_seams.cpp
   src/level/seam_conform.cpp
   src/level/recipes.cpp
@@ -626,3 +630,8 @@ add_executable(sed_craft_audit_tests tests/level/craft_audit_tests.cpp)
 target_link_libraries(sed_craft_audit_tests PRIVATE sed_core)
 add_test(NAME sed_craft_audit COMMAND sed_craft_audit_tests)
 set_tests_properties(sed_craft_audit PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_goblin_holocron_pack1_2_tests tests/level/goblin_holocron_pack1_2_tests.cpp)
+target_link_libraries(sed_goblin_holocron_pack1_2_tests PRIVATE sed_core)
+add_test(NAME sed_goblin_holocron_pack1_2 COMMAND sed_goblin_holocron_pack1_2_tests)
+set_tests_properties(sed_goblin_holocron_pack1_2 PROPERTIES LABELS "unit;level;assets" TIMEOUT 60)

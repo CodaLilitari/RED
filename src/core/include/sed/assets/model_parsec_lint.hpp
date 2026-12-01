@@ -52,10 +52,30 @@ struct ModelParsecReport
 };
 
 /**
+ * Computes the maximum Euclidean distance from the model origin (0, 0, 0) to
+ * any mesh vertex, accounting for hierarchy node pivot, rotation, and parent
+ * translation chains when `model.hierarchyTransformsApplied` is false.
+ * Safe against invalid node/mesh indices and parent cycles.
+ */
+[[nodiscard]] double computeModel3doVertexReach(
+    const Model3do& model,
+    std::int32_t geosetIndex = 0) noexcept;
+
+/**
+ * Enlarges `model.radius`, `model.authoredModelRadius`, and per-mesh radii
+ * whenever smaller than the true transformed vertex reach + `safetyMargin`.
+ * Returns true if any radius field was modified.
+ */
+bool repairModel3doBoundingRadius(
+    Model3do& model,
+    double safetyMargin = 1e-4) noexcept;
+
+/**
  * Deep static 3DO audit ("Parsec for 3DOs"): checks degenerate/non-planar faces,
  * micro-distance unmerged vertices, unused vertices/TVs/materials, `dflt.mat`
  * leaks, missing materials, extreme UV skew, suspect face flags, hard-edge
- * normal splits, broken node hierarchy, and retail mesh/face limits.
+ * normal splits, broken node hierarchy, declared header RADIUS vs hierarchy
+ * vertex reach, and retail mesh/face limits.
  */
 [[nodiscard]] ModelParsecReport auditModel3doParsec(
     const Model3do& model,

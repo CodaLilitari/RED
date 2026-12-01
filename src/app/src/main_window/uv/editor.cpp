@@ -17,6 +17,7 @@
 #include "render/viewport_color_theme.hpp"
 
 #include "sed/assets/material_dimensions.hpp"
+#include "sed/level/uv_edge_align.hpp"
 
 #include <QCborArray>
 #include <QCborMap>
@@ -7047,6 +7048,154 @@ void MainWindow::setupUvEditorSurfaceActions(QMenu* surfaceMenu)
             refreshAfterUvEdit();
         });
     surfaceMenu->addAction(uvAutoAlignAction_);
+
+    uvAlignToBottomEdgeAction_ = new QAction("Align UV to &Bottom Edge", this);
+    uvAlignToBottomEdgeAction_->setObjectName("surface.uv.align_bottom_edge");
+    uvAlignToBottomEdgeAction_->setToolTip(
+        "Pin V=0 along each selected surface's lowest world-Z edge and project UVs at 1:1 scale in the surface's true 3D plane.");
+    connect(uvAlignToBottomEdgeAction_, &QAction::triggered, this, [this, collectSelectedSurfaceRefsSorted, refreshAfterUvEdit, uvEditorHasActiveModalTransform]()
+        {
+            if (uvEditorHasActiveModalTransform())
+            {
+                return;
+            }
+            if (selectionTouchesNonEditableLayer(document_.selection()))
+            {
+                QMessageBox::information(this, "Align UV to Bottom Edge", "Selection contains surfaces on hidden or locked layers.");
+                return;
+            }
+
+            const std::vector<SurfaceRef> refs = collectSelectedSurfaceRefsSorted();
+            if (refs.empty())
+            {
+                QMessageBox::information(this, "Align UV to Bottom Edge", "Select one or more surfaces first.");
+                return;
+            }
+
+            const bool applied = document_.applyUndoable(
+                surfaceUvUndoLabel(refs.size(), "UVs aligned to bottom edge").toStdString(),
+                editor::DocumentDirty::LevelGeometry,
+                [refs](editor::DocumentState& state) -> bool
+                {
+                    const double pixelsPerUnit = ::sed::level::levelPixelPerUnit(state.level);
+                    const auto res = ::sed::level::levelAlignUvToBottomEdge(
+                        state.level, refs, pixelsPerUnit);
+                    return res.valid && res.surfacesAligned > 0;
+                });
+
+            if (!applied)
+            {
+                QMessageBox::warning(this, "Align UV to Bottom Edge", "No UVs were changed.");
+                return;
+            }
+
+            refreshAfterUvEdit();
+        });
+    surfaceMenu->addAction(uvAlignToBottomEdgeAction_);
+
+    uvAlignToEdgeAction_ = new QAction("Align UV to Selected &Edge", this);
+    uvAlignToEdgeAction_->setObjectName("surface.uv.align_to_edge");
+    uvAlignToEdgeAction_->setToolTip(
+        "Align every surface sharing the selected edge (or selected vertex pair) seamlessly at 1:1 3D scale.");
+    connect(uvAlignToEdgeAction_, &QAction::triggered, this, [this, refreshAfterUvEdit, uvEditorHasActiveModalTransform]()
+        {
+            if (uvEditorHasActiveModalTransform())
+            {
+                return;
+            }
+            if (selectionTouchesNonEditableLayer(document_.selection()))
+            {
+                QMessageBox::information(this, "Align UV to Selected Edge", "Selection contains entities on hidden or locked layers.");
+                return;
+            }
+
+            std::int32_t sectorIndex = -1;
+            std::int32_t vertexA = -1;
+            std::int32_t vertexB = -1;
+            const auto& sel = document_.selection();
+            const Level& lvl = document_.level();
+
+            if (const auto edgeOpt = glView_ ? glView_->activeSelectedEdge() : std::nullopt)
+            {
+                const level::EdgeRef edge = *edgeOpt;
+                if (edge.sector >= 0 && static_cast<std::size_t>(edge.sector) < lvl.sectors.size())
+                {
+                    const Sector& sec = lvl.sectors[static_cast<std::size_t>(edge.sector)];
+                    if (edge.surface >= 0 && static_cast<std::size_t>(edge.surface) < sec.surfaces.size())
+                    {
+                        const Surface& surf = sec.surfaces[static_cast<std::size_t>(edge.surface)];
+                        if (edge.edge >= 0 && static_cast<std::size_t>(edge.edge) < surf.vertices.size()
+                            && surf.vertices.size() >= 2)
+                        {
+                            sectorIndex = edge.sector;
+                            vertexA = surf.vertices[static_cast<std::size_t>(edge.edge)];
+                            vertexB = surf.vertices[(static_cast<std::size_t>(edge.edge) + 1) % surf.vertices.size()];
+                        }
+                    }
+                }
+            }
+            else if (sel.surfaceVertices.size() >= 2)
+            {
+                std::vector<editor::SurfaceVertexRef> verts(sel.surfaceVertices.begin(), sel.surfaceVertices.end());
+                std::sort(verts.begin(), verts.end(), [](const editor::SurfaceVertexRef& a, const editor::SurfaceVertexRef& b)
+                {
+                    if (a.surface.sector != b.surface.sector) return a.surface.sector < b.surface.sector;
+                    if (a.surface.surface != b.surface.surface) return a.surface.surface < b.surface.surface;
+                    return a.localVertex < b.localVertex;
+                });
+                auto resolveSectorVertex = [&](const editor::SurfaceVertexRef& ref) -> std::int32_t
+                {
+                    if (ref.surface.sector < 0 || static_cast<std::size_t>(ref.surface.sector) >= lvl.sectors.size())
+                    {
+                        return -1;
+                    }
+                    const Sector& sec = lvl.sectors[static_cast<std::size_t>(ref.surface.sector)];
+                    if (ref.surface.surface < 0 || static_cast<std::size_t>(ref.surface.surface) >= sec.surfaces.size())
+                    {
+                        return -1;
+                    }
+                    const Surface& surf = sec.surfaces[static_cast<std::size_t>(ref.surface.surface)];
+                    if (ref.localVertex < 0 || static_cast<std::size_t>(ref.localVertex) >= surf.vertices.size())
+                    {
+                        return -1;
+                    }
+                    return surf.vertices[static_cast<std::size_t>(ref.localVertex)];
+                };
+                if (verts[0].surface.sector == verts[1].surface.sector)
+                {
+                    sectorIndex = verts[0].surface.sector;
+                    vertexA = resolveSectorVertex(verts[0]);
+                    vertexB = resolveSectorVertex(verts[1]);
+                }
+            }
+
+            if (sectorIndex < 0 || vertexA < 0 || vertexB < 0 || vertexA == vertexB)
+            {
+                QMessageBox::information(this, "Align UV to Selected Edge",
+                    "Select an edge or two vertices in the same sector first.");
+                return;
+            }
+
+            const bool applied = document_.applyUndoable(
+                "Surface: UVs aligned to selected edge",
+                editor::DocumentDirty::LevelGeometry,
+                [sectorIndex, vertexA, vertexB](editor::DocumentState& state) -> bool
+                {
+                    const double pixelsPerUnit = ::sed::level::levelPixelPerUnit(state.level);
+                    const auto res = ::sed::level::levelAlignUvToEdge(
+                        state.level, sectorIndex, vertexA, vertexB, pixelsPerUnit, true);
+                    return res.valid && res.surfacesAligned > 0;
+                });
+
+            if (!applied)
+            {
+                QMessageBox::warning(this, "Align UV to Selected Edge", "No surfaces sharing that edge could be aligned.");
+                return;
+            }
+
+            refreshAfterUvEdit();
+        });
+    surfaceMenu->addAction(uvAlignToEdgeAction_);
 
     uvMoveAction_ = new QAction("Move Surface U&V...", this);
     uvMoveAction_->setObjectName("surface.uv.move");
