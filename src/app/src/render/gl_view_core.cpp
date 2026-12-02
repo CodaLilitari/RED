@@ -8485,6 +8485,18 @@ void GlView::setShowSectorThrustVectors(const bool enabled)
     update();
 }
 
+void GlView::setShowCogWiringOverlay(const bool enabled)
+{
+    if (showCogWiringOverlay_ == enabled)
+    {
+        return;
+    }
+
+    showCogWiringOverlay_ = enabled;
+    update();
+    Q_EMIT viewportStateChanged();
+}
+
 void GlView::setSurfaceCleaveToolEnabled(const bool enabled)
 {
     if (surfaceCleaveToolEnabled_ == enabled)

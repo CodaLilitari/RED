@@ -5,12 +5,15 @@
 
 #include "../../../src/core/tests/assets/raven_bsp_fixture.hpp"
 #include "sed/assets/cog_template_library.hpp"
+#include "sed/assets/cmp.hpp"
 #include "sed/assets/jkl.hpp"
 #include "sed/assets/gob.hpp"
+#include "sed/assets/mat_write.hpp"
 #include "sed/assets/sed.hpp"
 #include "sed/values.hpp"
 
 #include <chrono>
+#include <cstring>
 #include <utility>
 #include <cstdint>
 #include <set>
@@ -305,6 +308,8 @@ void catalogAndDiscovery()
 {
     const std::set<std::string> expected{
         "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_model_lint",
+        "sed_uv_align_edge", "sed_carve_polygon", "sed_hollow_block", "sed_split_oversized_faces",
+        "sed_light_loss_cuts", "sed_cog_wiring_graph", "sed_template_provenance", "sed_mat_convert_16bit", "sed_export_floorplan",
         "sed_lower_split_cogs", "sed_play_from_here", "sed_cog_trace_parse", "sed_model_dissolve",
         "sed_model_transplant_hierarchy", "sed_mat_recipe_compile", "sed_mat_batch_cmp", "sed_mat_fullbright", "sed_terrain_3do_tiles",
         "sed_cutscene_dialogue_script",
@@ -1468,6 +1473,118 @@ void communityParityRoutes()
         check(sed_agent::toJsonString(mcpCraft) == sed_agent::toJsonString(cliCraft)
                 && mcpCraft.find("craftScore") != nullptr && mcpCraft.find("grade") != nullptr,
             "sed_craft_audit matches CLI craft-audit output byte-for-byte");
+
+        // Batch A + Batch B CLI <-> MCP parity routes
+        const auto mcpCogWiring = call("sed_cog_wiring_graph", object(R"({"path":"level.jkl"})"));
+        const auto cliCogWiring = sed_agent::runCommand("cog-wiring-graph", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpCogWiring) == sed_agent::toJsonString(cliCogWiring)
+                && mcpCogWiring.find("nodes") != nullptr && mcpCogWiring.find("tethers") != nullptr,
+            "sed_cog_wiring_graph matches CLI cog-wiring-graph byte-for-byte");
+
+        const auto mcpLightLoss = call("sed_light_loss_cuts", object(R"({"path":"level.jkl"})"));
+        const auto cliLightLoss = sed_agent::runCommand("light-loss-cuts", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpLightLoss) == sed_agent::toJsonString(cliLightLoss)
+                && mcpLightLoss.find("analyzedCount") != nullptr,
+            "sed_light_loss_cuts read-only analysis matches CLI light-loss-cuts byte-for-byte");
+
+        const auto mcpUvAlign = call("sed_uv_align_edge", object(R"({
+            "path": "level.jkl",
+            "request": { "mode": "bottom", "texelsPerUnit": 64.0 },
+            "output": "uv_aligned.jkl"
+        })"));
+        check(mcpUvAlign.find("ok") && mcpUvAlign.find("ok")->boolean
+                && mcpUvAlign.find("surfacesAligned")->number >= 6 && fs::exists(g_workspace / "uv_aligned.jkl"),
+            "sed_uv_align_edge aligns surfaces and writes output level");
+
+        const auto mcpSplitFaces = call("sed_split_oversized_faces", object(R"({
+            "path": "level.jkl",
+            "request": { "maxCorners": 24 },
+            "output": "split_faces.jkl"
+        })"));
+        check(mcpSplitFaces.find("ok") && mcpSplitFaces.find("ok")->boolean
+                && fs::exists(g_workspace / "split_faces.jkl"),
+            "sed_split_oversized_faces runs cleanly and writes output level");
+
+        const auto mcpCarve = call("sed_carve_polygon", object(R"({
+            "path": "level.jkl",
+            "request": { "center": [0.0, 0.0], "radius": 0.4, "sides": 4, "zMin": -1.0, "zMax": 1.0, "wallMaterial": "dflt.mat" },
+            "output": "carved.jkl"
+        })"));
+        check(mcpCarve.find("ok") && mcpCarve.find("ok")->boolean
+                && mcpCarve.find("interiorPiecesDeleted")->number >= 1
+                && fs::exists(g_workspace / "carved.jkl"),
+            "sed_carve_polygon carves convex prism atomically");
+
+        const auto mcpFloorplan = call("sed_export_floorplan", object(R"({
+            "path": "level.jkl",
+            "request": { "mode": "floorplan", "width": 128, "height": 128, "theme": "black-on-white" },
+            "output": "floorplan.png"
+        })"));
+        check(mcpFloorplan.find("ok") && mcpFloorplan.find("ok")->boolean
+                && mcpFloorplan.find("renderedSectorCount")->number >= 1
+                && fs::exists(g_workspace / "floorplan.png"),
+            "sed_export_floorplan renders China-ink floorplan PNG");
+
+        const auto mcpHeightmap = call("sed_export_floorplan", object(R"({
+            "path": "level.jkl",
+            "request": { "mode": "heightmap16", "width": 128, "height": 128 },
+            "output": "heightmap16.png"
+        })"));
+        check(mcpHeightmap.find("ok") && mcpHeightmap.find("ok")->boolean
+                && fs::exists(g_workspace / "heightmap16.png"),
+            "sed_export_floorplan renders 16-bit heightmap PNG");
+
+        writeFile(g_workspace / "prov.tpl", "none none\n_base none size=0.5\nchild _base size=1.0 health=50\n");
+        const auto mcpProv = call("sed_template_provenance", object(R"({
+            "path": "level.jkl",
+            "request": { "templateName": "child", "templateSource": "prov.tpl" }
+        })"));
+        check(mcpProv.find("ok") && mcpProv.find("ok")->boolean
+                && mcpProv.find("chain")->array.size() == 2
+                && mcpProv.find("fieldCount")->number >= 2,
+            "sed_template_provenance resolves root-to-leaf inheritance chain");
+
+        // Create minimal valid indexed8 MAT + CMP fixture to verify sed_mat_convert_16bit
+        sed::assets::CmpPalette pal{};
+        pal[0] = { 0, 0, 0 };
+        pal[1] = { 240, 80, 40 };
+        std::string cmpBytes(832 + 64 * 256, '\0');
+        std::memcpy(cmpBytes.data(), "CMP ", 4);
+        cmpBytes[4] = 30;
+        for ( std::size_t i = 0; i < 256; ++i )
+        {
+            cmpBytes[64 + i * 3 + 0] = static_cast<char>(pal[i].r);
+            cmpBytes[64 + i * 3 + 1] = static_cast<char>(pal[i].g);
+            cmpBytes[64 + i * 3 + 2] = static_cast<char>(pal[i].b);
+        }
+        writeFile(g_workspace / "test_conv.cmp", cmpBytes);
+        sed::assets::RgbaImage img{};
+        img.width = 8;
+        img.height = 8;
+        img.rgba.resize(8u * 8u * 4u);
+        for ( std::size_t p = 0; p < 64; ++p )
+        {
+            img.rgba[p * 4 + 0] = 240;
+            img.rgba[p * 4 + 1] = 80;
+            img.rgba[p * 4 + 2] = 40;
+            img.rgba[p * 4 + 3] = 255;
+        }
+        sed::assets::IndexedMatOptions mbo{};
+        mbo.mipmaps = 1;
+        mbo.dither = false;
+        const auto builtMat = sed::assets::buildIndexedMat({ img }, pal, mbo);
+        writeFile(g_workspace / "test_idx8.mat",
+            std::string(reinterpret_cast<const char*>(builtMat.bytes.data()), builtMat.bytes.size()));
+
+        const auto mcpMat16 = call("sed_mat_convert_16bit", object(R"({
+            "request": { "matPath": "test_idx8.mat", "cmpPath": "test_conv.cmp", "levelCmpPath": "test_conv.cmp" },
+            "output": "test_rgb565.mat"
+        })"));
+        check(mcpMat16.find("ok") && mcpMat16.find("ok")->boolean
+                && mcpMat16.find("paletteMismatch") != nullptr
+                && !mcpMat16.find("paletteMismatch")->find("mismatchWarning")->boolean
+                && fs::exists(g_workspace / "test_rgb565.mat"),
+            "sed_mat_convert_16bit assesses palette mismatch and promotes indexed8 MAT to 16-bit RGB565");
     }
 }
 } // namespace

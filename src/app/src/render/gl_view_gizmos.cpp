@@ -2,6 +2,7 @@
 #include "ui/components/ui_decimal_format.hpp"
 
 #include "sed/level/arch_lighting.hpp"
+#include "sed/level/cog_wiring_overlay.hpp"
 
 #include "render/gizmos/gizmo_icon_utils.hpp"
 #include "render/picking/viewport_ray_utils.hpp"
@@ -3468,6 +3469,163 @@ void GlView::drawSectorThrustGizmos(const QMatrix4x4& mvp, const QVector3D& eye)
         static_cast<GLenum>(previousBlendDstRgb),
         static_cast<GLenum>(previousBlendSrcAlpha),
         static_cast<GLenum>(previousBlendDstAlpha));
+    if (blendWasEnabled) { f->glEnable(GL_BLEND); }
+    else { f->glDisable(GL_BLEND); }
+}
+
+void GlView::drawCogWiringOverlay(const QMatrix4x4& mvp)
+{
+    if (!showCogWiringOverlay_ || renderPipeline_ != RenderPipeline::Editor
+        || !level_ || level_->cogs.empty()
+        || !transformGizmoLineVao_ || !transformGizmoLineVbo_)
+    {
+        return;
+    }
+
+    auto* f = QOpenGLContext::currentContext() ? QOpenGLContext::currentContext()->functions() : nullptr;
+    if (!f)
+    {
+        return;
+    }
+
+    const level::CogWiringGraph graph = level::buildCogWiringGraph(*level_);
+    if (graph.tethers.empty() && graph.nodes.empty())
+    {
+        return;
+    }
+
+    std::vector<float> thingLines{};
+    std::vector<float> sectorLines{};
+    std::vector<float> surfaceLines{};
+    std::vector<float> invalidLines{};
+    std::vector<float> hubLines{};
+
+    auto appendSeg = [](std::vector<float>& dst, const TVector& a, const TVector& b)
+    {
+        dst.push_back(static_cast<float>(a.x));
+        dst.push_back(static_cast<float>(a.y));
+        dst.push_back(static_cast<float>(a.z));
+        dst.push_back(static_cast<float>(b.x));
+        dst.push_back(static_cast<float>(b.y));
+        dst.push_back(static_cast<float>(b.z));
+    };
+
+    for (const level::CogWiringNode& node : graph.nodes)
+    {
+        if (!node.hasSpatialTargets)
+        {
+            continue;
+        }
+        const TVector h = node.hubPosition;
+        constexpr double r = 0.14;
+        appendSeg(hubLines, { h.x - r, h.y, h.z }, { h.x + r, h.y, h.z });
+        appendSeg(hubLines, { h.x, h.y - r, h.z }, { h.x, h.y + r, h.z });
+        appendSeg(hubLines, { h.x, h.y, h.z - r }, { h.x, h.y, h.z + r });
+    }
+
+    for (const level::CogWiringTether& tether : graph.tethers)
+    {
+        if (!tether.valid)
+        {
+            appendSeg(invalidLines, tether.startPos, tether.endPos);
+        }
+        else if (tether.targetKind == level::CogReferenceKind::thing)
+        {
+            appendSeg(thingLines, tether.startPos, tether.endPos);
+        }
+        else if (tether.targetKind == level::CogReferenceKind::sector)
+        {
+            appendSeg(sectorLines, tether.startPos, tether.endPos);
+        }
+        else if (tether.targetKind == level::CogReferenceKind::surface)
+        {
+            appendSeg(surfaceLines, tether.startPos, tether.endPos);
+        }
+    }
+
+    if (thingLines.empty() && sectorLines.empty() && surfaceLines.empty()
+        && invalidLines.empty() && hubLines.empty())
+    {
+        return;
+    }
+
+    QOpenGLShaderProgram* lineProgram = thickLineProgram_ ? thickLineProgram_.get() : program_.get();
+    if (!lineProgram)
+    {
+        return;
+    }
+
+    const GLboolean depthTestWasEnabled = f->glIsEnabled(GL_DEPTH_TEST);
+    const GLboolean blendWasEnabled = f->glIsEnabled(GL_BLEND);
+    const GLboolean cullWasEnabled = f->glIsEnabled(GL_CULL_FACE);
+    GLboolean previousDepthMask = GL_TRUE;
+    GLfloat previousLineWidth = 1.0f;
+    f->glGetBooleanv(GL_DEPTH_WRITEMASK, &previousDepthMask);
+    f->glGetFloatv(GL_LINE_WIDTH, &previousLineWidth);
+
+    // X-ray overlay so authors can see switch->door/elevator wiring through walls.
+    f->glDisable(GL_DEPTH_TEST);
+    f->glDepthMask(GL_FALSE);
+    f->glEnable(GL_BLEND);
+    f->glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    f->glDisable(GL_CULL_FACE);
+
+    auto drawBatch = [&](const std::vector<float>& verts, const QVector4D& color, const float widthPx)
+    {
+        if (verts.empty())
+        {
+            return;
+        }
+        lineProgram->bind();
+        lineProgram->setUniformValue("u_mvp", mvp);
+        lineProgram->setUniformValue("u_frame_xform_enabled", 0);
+        lineProgram->setUniformValue("u_frame_xform_id", 0);
+        lineProgram->setUniformValue("u_frame_xform_matrix", QMatrix4x4());
+        lineProgram->setUniformValue("u_xform_enabled", 0);
+        lineProgram->setUniformValue("u_xform_count", 0);
+        lineProgram->setUniformValue("u_xform_matrix", QMatrix4x4());
+        lineProgram->setUniformValue("u_ndc_z_bias", 0.0f);
+        if (thickLineProgram_)
+        {
+            lineProgram->setUniformValue(
+                "u_viewport_size", QVector2D(static_cast<float>(width()), static_cast<float>(height())));
+            lineProgram->setUniformValue("u_surface_depth_match", 0);
+            lineProgram->setUniformValue("u_line_width_px", widthPx);
+        }
+        else
+        {
+            lineProgram->setUniformValue("u_textured", 0);
+            lineProgram->setUniformValue("u_alpha_test", 0);
+            lineProgram->setUniformValue("u_lighting_mode", 0);
+            lineProgram->setUniformValue("u_geo_min", 0);
+            lineProgram->setUniformValue("u_outline_px", 0.0f);
+            lineProgram->setUniformValue("u_flat_shade", false);
+            f->glLineWidth(std::max(1.0f, widthPx));
+        }
+        lineProgram->setUniformValue("u_color", color);
+        transformGizmoLineVao_->bind();
+        transformGizmoLineVbo_->bind();
+        if (uploadGlViewGizmoFloatBuffer(*transformGizmoLineVbo_, transformGizmoLineVboAllocatedBytes_, verts))
+        {
+            f->glDrawArrays(GL_LINES, 0, static_cast<int>(verts.size() / 3));
+        }
+        transformGizmoLineVbo_->release();
+        transformGizmoLineVao_->release();
+        lineProgram->release();
+    };
+
+    drawBatch(thingLines, QVector4D(0.22f, 0.85f, 1.00f, 0.90f), 2.5f);
+    drawBatch(sectorLines, QVector4D(1.00f, 0.72f, 0.30f, 0.90f), 2.5f);
+    drawBatch(surfaceLines, QVector4D(0.36f, 0.90f, 0.54f, 0.90f), 2.5f);
+    drawBatch(invalidLines, QVector4D(1.00f, 0.25f, 0.25f, 0.95f), 3.0f);
+    drawBatch(hubLines, QVector4D(1.00f, 1.00f, 1.00f, 0.95f), 3.0f);
+
+    f->glLineWidth(previousLineWidth);
+    f->glDepthMask(previousDepthMask);
+    if (cullWasEnabled) { f->glEnable(GL_CULL_FACE); }
+    else { f->glDisable(GL_CULL_FACE); }
+    if (depthTestWasEnabled) { f->glEnable(GL_DEPTH_TEST); }
+    else { f->glDisable(GL_DEPTH_TEST); }
     if (blendWasEnabled) { f->glEnable(GL_BLEND); }
     else { f->glDisable(GL_BLEND); }
 }

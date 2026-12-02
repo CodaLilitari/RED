@@ -296,6 +296,20 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
         if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
         if (request.find("episodePath") && !path(request, "episodePath")) return false;
     }
+    if (tool == "sed_template_provenance")
+    {
+        if (const Json* ts = request.find("templateSource"))
+        {
+            if (ts->type == Json::Type::String) { if (!path(request, "templateSource")) return false; }
+            else if (!boundFile(request, "templateSource")) return false;
+        }
+    }
+    if (tool == "sed_mat_convert_16bit")
+    {
+        if (request.find("matPath") && !path(request, "matPath")) return false;
+        if (request.find("cmpPath") && !path(request, "cmpPath")) return false;
+        if (request.find("levelCmpPath") && !path(request, "levelCmpPath")) return false;
+    }
     if (tool == "sed_model_lighting_plan" || tool == "sed_model_lighting_apply")
     {
         auto wbIt = request.object.find("worldBake");
@@ -1767,6 +1781,132 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         }
         return runAgent("craft-audit", { workspaceRelativeArg(path) }, isError);
     }
+    if (name == "sed_uv_align_edge")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_uv_align_edge requires a 'request' object"); }
+        std::string outPath;
+        if (!requiredPathArg(arguments, "output", outPath)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!writeOk(outPath)) { isError = true; return policyError; }
+        return runWrite(name, arguments, "uv-align-edge", { workspaceRelativeArg(path), "-", workspaceRelativeArg(outPath) }, isError, request);
+    }
+    if (name == "sed_carve_polygon")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_carve_polygon requires a 'request' object"); }
+        std::string outPath;
+        if (!requiredPathArg(arguments, "output", outPath)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!writeOk(outPath)) { isError = true; return policyError; }
+        return runWrite(name, arguments, "carve-polygon", { workspaceRelativeArg(path), "-", workspaceRelativeArg(outPath) }, isError, request);
+    }
+    if (name == "sed_hollow_block")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_hollow_block requires a 'request' object"); }
+        std::string outPath;
+        if (!requiredPathArg(arguments, "output", outPath)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!writeOk(outPath)) { isError = true; return policyError; }
+        return runWrite(name, arguments, "hollow-block", { workspaceRelativeArg(path), "-", workspaceRelativeArg(outPath) }, isError, request);
+    }
+    if (name == "sed_split_oversized_faces")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        std::string outPath;
+        if (!requiredPathArg(arguments, "output", outPath)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!writeOk(outPath)) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (request)
+        {
+            if (!request->isObject())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_split_oversized_faces 'request' must be an object"); }
+            return runWrite(name, arguments, "split-oversized-faces", { workspaceRelativeArg(path), "-", workspaceRelativeArg(outPath) }, isError, request);
+        }
+        return runWrite(name, arguments, "split-oversized-faces", { workspaceRelativeArg(path), workspaceRelativeArg(outPath) }, isError);
+    }
+    if (name == "sed_light_loss_cuts")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (request && !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_light_loss_cuts 'request' must be an object"); }
+        const Json* outArg = findArg(arguments, "output");
+        if (outArg)
+        {
+            if (outArg->type != Json::Type::String || outArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_light_loss_cuts 'output' must be a non-empty path string"); }
+            if (!writeOk(outArg->str)) { isError = true; return policyError; }
+            Json effectiveReq = request ? *request : Json::makeObject();
+            return runWrite(name, arguments, "light-loss-cuts",
+                { workspaceRelativeArg(path), "-", workspaceRelativeArg(outArg->str) }, isError, &effectiveReq);
+        }
+        if (request)
+            return runAgent("light-loss-cuts", { workspaceRelativeArg(path), "-" }, isError, request);
+        return runAgent("light-loss-cuts", { workspaceRelativeArg(path) }, isError);
+    }
+    if (name == "sed_cog_wiring_graph")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (request)
+        {
+            if (!request->isObject())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_cog_wiring_graph 'request' must be an object"); }
+            return runAgent("cog-wiring-graph", { workspaceRelativeArg(path), "-" }, isError, request);
+        }
+        return runAgent("cog-wiring-graph", { workspaceRelativeArg(path) }, isError);
+    }
+    if (name == "sed_template_provenance")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_template_provenance requires a 'request' object"); }
+        return runAgent("template-provenance", { workspaceRelativeArg(path), "-" }, isError, request);
+    }
+    if (name == "sed_mat_convert_16bit")
+    {
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_mat_convert_16bit requires a 'request' object"); }
+        const Json* outArg = findArg(arguments, "output");
+        if (outArg)
+        {
+            if (outArg->type != Json::Type::String || outArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_mat_convert_16bit 'output' must be a non-empty path string"); }
+            if (!writeOk(outArg->str)) { isError = true; return policyError; }
+            return runWrite(name, arguments, "mat-convert-16bit", { "-", workspaceRelativeArg(outArg->str) }, isError, request);
+        }
+        return runAgent("mat-convert-16bit", { "-" }, isError, request);
+    }
+    if (name == "sed_export_floorplan")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        std::string outPath;
+        if (!requiredPathArg(arguments, "output", outPath)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!writeOk(outPath)) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (request)
+        {
+            if (!request->isObject())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_export_floorplan 'request' must be an object"); }
+            return runWrite(name, arguments, "export-floorplan", { workspaceRelativeArg(path), "-", workspaceRelativeArg(outPath) }, isError, request);
+        }
+        return runWrite(name, arguments, "export-floorplan", { workspaceRelativeArg(path), workspaceRelativeArg(outPath) }, isError);
+    }
     if (name == "sed_item_placement_check")
     {
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
@@ -1994,6 +2134,24 @@ Json toolCatalog()
         schema({ "path" }, { "path" })));
     tools.array.push_back(tool("sed_craft_audit", "Run the quantitative Anti-1997 Craft Critic combining Massassi 3,680-level benchmarks with Lumen Cistern engine/craft traps (agent craft-audit).",
         schema({ "path" }, { "path", "request" })));
+    tools.array.push_back(tool("sed_uv_align_edge", "Align surface UVs at 1:1 3D face-plane scale pinned to the lowest world-Z edge or an explicit vertex-pair edge (agent uv-align-edge).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_carve_polygon", "Atomically carve a 3..24-sided convex prism/block across overlapping rooms, texturing exposed faces and nudging interior Things outside (agent carve-polygon).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_hollow_block", "Hollow a closed convex void bounded by selected surrounding walls via 3D half-space intersection, capping floor/ceiling and adjoining walls (agent hollow-block).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_split_oversized_faces", "Split any surface exceeding maxCorners (default 24) along balanced convex diagonals while preserving UVs, corner lights, flags, logicalId, and adjoins (agent split-oversized-faces).",
+        schema({ "path", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_light_loss_cuts", "Analyze interior Gouraud lighting interpolation loss and optionally subdivide high-error walls with optional FULLYLIT bounce (agent light-loss-cuts).",
+        schema({ "path" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_cog_wiring_graph", "Build the spatial 3D/2D hub-and-spoke COG wiring graph across placed COGs and Things/Sectors/Surfaces, with optional reverse entity lookup (agent cog-wiring-graph).",
+        schema({ "path" }, { "path", "request" })));
+    tools.array.push_back(tool("sed_template_provenance", "Resolve root-to-leaf template inheritance chain, per-field defining source and override history, plus optional placed Thing overrides (agent template-provenance).",
+        schema({ "path", "request" }, { "path", "request" })));
+    tools.array.push_back(tool("sed_mat_convert_16bit", "Assess 8-bit indexed MAT palette mismatch against a level CMP and losslessly promote all cels and mips to 16-bit RGB565/ARGB1555 (agent mat-convert-16bit).",
+        schema({ "request" }, { "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_export_floorplan", "Export a clean China-ink 2D top-down floorplan PNG or 16-bit grayscale floor heightmap PNG (agent export-floorplan).",
+        schema({ "path", "output" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_model_lint", "Audit selected native 3DO models (including optional deep Parsec checks) and loose MAT dependencies (agent model-lint).",
         schema({ "paths" }, { "paths", "checkMaterials", "parsec" })));
     tools.array.push_back(tool("sed_mat_fullbright", "List which indexed8 MATs draw palette entries a colormap shows at full brightness (agent mat-fullbright).",

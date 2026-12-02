@@ -1332,7 +1332,16 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "mat-batch-cmp", "red-agent mat-batch-cmp <request.json|->", "Move indexed8 MAT files from a captured source CMP to a target CMP, writing fresh output MATs. By default each palette index maps to one index (lit stays lit, fullbright stays fullbright, the file's own mips are kept); \"method\":\"requantize\" rebuilds from colour and can dither." },
         { "mat-fullbright", "red-agent mat-fullbright <colormap.cmp> <material.mat> [...]", "Read-only: list which indexed8 MATs draw palette entries the colormap shows at full brightness, with texel counts per entry." },
         { "terrain-3do-tiles", "red-agent terrain-3do-tiles <request.json|-> <output-dir>", "Apply optional radial sculpt strokes and export per-sector 3DO heightmap terrain tiles sharing seamless boundary vertices." },
-        { "cutscene-dialogue-script", "red-agent cutscene-dialogue-script <request.json|-> <new-output.cog>", "Generate and retail-compile a skip-safe cutscene dialogue COG script with timed jkPrintUNIString cues." }
+        { "cutscene-dialogue-script", "red-agent cutscene-dialogue-script <request.json|-> <new-output.cog>", "Generate and retail-compile a skip-safe cutscene dialogue COG script with timed jkPrintUNIString cues." },
+        { "uv-align-edge", "red-agent uv-align-edge <level> <request.json|-> <new-output>", "Align surface UVs at true 1:1 3D face-plane scale pinned to the lowest world-Z edge (mode=bottom) or a shared edge vertex pair (mode=edge)." },
+        { "carve-polygon", "red-agent carve-polygon <level> <request.json|-> <new-output>", "Atomically carve a 3..24-sided convex prism/block across overlapping rooms, texturing newly exposed walls/caps and nudging interior Things outside." },
+        { "hollow-block", "red-agent hollow-block <level> <request.json|-> <new-output>", "Hollow a closed convex void bounded by selected surrounding walls via 3D half-space intersection, closing floor/ceiling caps and adjoining all walls." },
+        { "split-oversized-faces", "red-agent split-oversized-faces <level> [request.json|-] <new-output>", "Split any surface exceeding maxCorners (default 24) along balanced convex diagonals while preserving UVs, corner lights, flags, logicalId, and reciprocal adjoins." },
+        { "light-loss-cuts", "red-agent light-loss-cuts <level> [request.json|-] [new-output]", "Analyze interior Gouraud lighting interpolation loss and optionally subdivide high-error walls (respecting the 24-corner limit) with optional FULLYLIT bounce." },
+        { "cog-wiring-graph", "red-agent cog-wiring-graph <level> [request.json|-]", "Build the spatial 3D/2D hub-and-spoke COG wiring graph across placed COGs and Things/Sectors/Surfaces, with optional reverse entity lookup." },
+        { "template-provenance", "red-agent template-provenance <level> <request.json|->", "Resolve root-to-leaf template inheritance chain, per-field defining source and override history, plus optional placed Thing instance overrides." },
+        { "mat-convert-16bit", "red-agent mat-convert-16bit <request.json|-> [new-output.mat]", "Check 8-bit indexed MAT palette mismatch against a level CMP and losslessly promote all cels and mips to 16-bit RGB565/ARGB1555." },
+        { "export-floorplan", "red-agent export-floorplan <level> [request.json|-] <new-output.png>", "Export a clean China-ink 2D top-down floorplan PNG (with coplanar adjoin suppression and Z slicing) or a 16-bit grayscale floor heightmap PNG." }
     };
     return commands;
 }

@@ -2245,6 +2245,8 @@ public:
     bool showAllSectorThrustGizmos() const noexcept { return showAllSectorThrustGizmos_; }
     void setShowSectorThrustVectors(bool enabled);
     bool showSectorThrustVectors() const noexcept { return showSectorThrustVectors_; }
+    void setShowCogWiringOverlay(bool enabled);
+    bool showCogWiringOverlay() const noexcept { return showCogWiringOverlay_; }
     const std::unordered_set<std::int32_t>& selectedSectorThrusts() const noexcept
     {
         return selectedSectorThrusts_;
@@ -3501,6 +3503,7 @@ protected:
         const LayerMeshProgressPulse& progressPulse = {});
     void drawTransformGizmo(const QMatrix4x4& proj, const QMatrix4x4& view, const QVector3D& eye, const QVector3D& target);
     void drawSectorThrustGizmos(const QMatrix4x4& mvp, const QVector3D& eye);
+    void drawCogWiringOverlay(const QMatrix4x4& mvp);
     std::optional<std::int32_t> hitTestSectorThrustArrow(
         const QPoint& mousePos,
         const QMatrix4x4& mvp,
@@ -4041,6 +4044,7 @@ protected:
     bool sectorThrustToolEnabled_{};
     bool showAllSectorThrustGizmos_{true};
     bool showSectorThrustVectors_{true};
+    bool showCogWiringOverlay_{false};
     // Sector geometry centers are invariant under thrust edits. Reuse the
     // level-mesh rebuild result instead of rescanning every sector's vertices
     // for every painted frame and pointer hover.

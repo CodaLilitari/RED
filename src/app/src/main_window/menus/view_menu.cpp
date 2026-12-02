@@ -1334,6 +1334,22 @@ void MainWindow::setupViewportKeyBindings(QMenu* viewMenu)
     connect(viewMenu, &QMenu::aboutToShow, gridMenu, syncGridMenuAvailability);
     syncGridMenuAvailability();
 
+    viewportShowCogWiringAction_ = new QAction("Show &COG Wiring Links", this);
+    viewportShowCogWiringAction_->setObjectName("viewport.show_cog_wiring");
+    viewportShowCogWiringAction_->setCheckable(true);
+    viewportShowCogWiringAction_->setChecked(glView_ && glView_->showCogWiringOverlay());
+    viewportShowCogWiringAction_->setProperty("sed_keymap_expose", true);
+    viewportShowCogWiringAction_->setToolTip(
+        "Draw 3D hub-and-spoke tethers between placed COGs and their bound Things, Sectors, and Surfaces.");
+    connect(viewportShowCogWiringAction_, &QAction::toggled, this, [this](const bool checked)
+        {
+            if (glView_)
+            {
+                glView_->setShowCogWiringOverlay(checked);
+            }
+        });
+    viewMenu->addAction(viewportShowCogWiringAction_);
+
     auto addFlyBinding = [&](QAction*& action, const QString& id, const QString& text, const QKeySequence& shortcut)
     {
         action = new QAction(text, this);

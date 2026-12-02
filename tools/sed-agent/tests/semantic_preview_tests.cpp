@@ -399,7 +399,9 @@ void testDiscovery()
             "level-metrics", "lower-split-cogs", "play-from-here", "cog-trace-parse",
             "model-dissolve", "model-transplant-hierarchy", "mat-recipe-compile",
             "mat-batch-cmp", "mat-fullbright", "terrain-3do-tiles", "cutscene-dialogue-script",
-            "export-sectors-model", "model-clip-sectors", "craft-audit" } )
+            "export-sectors-model", "model-clip-sectors", "craft-audit",
+            "uv-align-edge", "carve-polygon", "hollow-block", "split-oversized-faces",
+            "light-loss-cuts", "cog-wiring-graph", "template-provenance", "mat-convert-16bit", "export-floorplan" } )
     {
         check(inventory.contains(name), std::string("command inventory includes ") + name);
     }

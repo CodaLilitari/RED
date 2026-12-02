@@ -22,9 +22,14 @@ with the agent's equivalent where there is one.
 | Save / Save As (.sed, .jkl, .ndy, .jed) | `apply` (format kept, or `outputFormat: "jed"`), `convert`, `new` | covered |
 | Export Level as DXF / Import DXF | `export-dxf`, `dxf-inspect`, `dxf-import` | covered |
 | Export Sectors as 3DO / OBJ | `export-sectors-model` (`.3do` and `.obj`, Qt-free in `sed_core`) | covered |
+| Export Clean Floorplan / 16-bit Heightmap PNG | `export-floorplan` (`sed_export_floorplan`: China-ink floorplan + 16-bit heightmap PNG) | covered |
 | Export Heightmap Terrain Model (3DO) | `terrain-3do`, `terrain-3do-tiles` | covered |
 | Mount Archive / Add Resource Root | per request: `resourceArchives`, `resourceRoots`, `gobs` | covered |
 | Level Statistics / Health / Craft Critic | `statistics`, `level-metrics`, `craft-audit` (`sed_craft_audit`) | covered (agent has full Anti-1997 Craft Critic; see `docs/lumen_grade_workflow.md`) |
+| Adaptive Lighting-Loss Cuts & `FULLYLIT` Bounce | `light-loss-cuts` (`sed_light_loss_cuts`) | covered |
+| Spatial COG Wiring Overlay / Reverse Lookup | `cog-wiring-graph` (`sed_cog_wiring_graph`) | covered |
+| Template Provenance & Inheritance Inspector | `template-provenance` (`sed_template_provenance`) | covered |
+| Indexed MAT Palette Check & 16-bit RGB565 Promotion | `mat-convert-16bit` (`sed_mat_convert_16bit`) | covered |
 | Save JKL Test / Game Preview | `launch-plan` plans the launch; `snapshot`/`overview` preview the level | partial: the agent does not start the game |
 | Episode / Campaign Editor | Standalone `package-plan` / `package-apply` build a one-level episode GOB | partial agent campaign-authoring coverage; GUI Project Cockpit separately packages multi-level portable projects |
 
@@ -46,7 +51,8 @@ with the agent's equivalent where there is one.
 | Add Sector (cube) | `addBox` | covered |
 | Add Sector (cone, cylinder, sphere) | `addPrism` for an upright room on a regular polygon, 3 to 24 sides | partial: cone and sphere rooms are a gap |
 | Extrude / Build Surface or Sector | `extrudeSurface` | partial: building a surface or sector from picked vertices is a gap |
-| Cleave | `cleaveSurface`, `cleaveSector`, `cleaveSectorByThreeVertices`, `carveSurfaceRect`, `carveWallFixture` (horizontal-first safe wall carving on axis-aligned and angled walls) | covered |
+| Cleave / Carve / Hollow / Split >24-Corner Faces | `cleaveSurface`, `cleaveSector`, `cleaveSectorByThreeVertices`, `carveSurfaceRect`, `carveWallFixture`, `carve-polygon` (`sed_carve_polygon`), `hollow-block` (`sed_hollow_block`), `split-oversized-faces` (`sed_split_oversized_faces`) | covered |
+| Edge-Pinned Slope & Pipe UV Alignment | `uv-align-edge` (`sed_uv_align_edge`: `mode=bottom` or `mode=edge`) | covered |
 | Adjoin / Connect Surfaces | `adjoinSurfaces`, `connectSurfaces` | covered |
 | Unadjoin | `unadjoinSurfaces` | covered |
 | Fit and Adjoin | `fitAndAdjoin` | covered |

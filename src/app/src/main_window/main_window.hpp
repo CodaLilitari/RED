@@ -3875,6 +3875,7 @@ private:
     QAction* viewportGridAlongEdgeAction_{};
     QAction* viewportGridOriginAtSelectionAction_{};
     QAction* viewportGridResetWorldAxesAction_{};
+    QAction* viewportShowCogWiringAction_{};
 
     QAction* flyFastAction_{};
     QAction* flySlowAction_{};

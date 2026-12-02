@@ -8,23 +8,29 @@
 #include "sed/assets/3do.hpp"
 #include "sed/assets/cmp.hpp"
 #include "sed/assets/gob.hpp"
+#include "sed/assets/mat.hpp"
+#include "sed/assets/mat_palette_check.hpp"
 #include "sed/assets/mat_recipe.hpp"
 #include "sed/assets/model_parsec_lint.hpp"
 #include "sed/assets/model_topology_tools.hpp"
 #include "sed/assets/png.hpp"
 #include "sed/assets/runtime_cog_trace.hpp"
+#include "sed/assets/template_provenance.hpp"
 #include "sed/level/cog_logical_bindings.hpp"
 #include "sed/level/cog_lowering.hpp"
 #include "sed/level/gameplay_assistants.hpp"
 #include "sed/level/level_health_metrics.hpp"
+#include "sed/level/lighting_loss_cuts.hpp"
 #include "sed/level/seam_conform.hpp"
 #include "sed/level/statistics.hpp"
+#include "sed/render/floorplan_export.hpp"
 #include "ui/assistants/cog_trace_review.hpp"
 #include "ui/audio/app_sound_player.hpp"
 
 #include <QApplication>
 #include <QFileDialog>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
@@ -1013,6 +1019,160 @@ void MainWindow::setupMapMenu(QMenu *mapMenu, QMenu *editMenu) {
     }
   });
   mapMenu->addAction(modelTransplantAction);
+
+  auto *lightLossCutsAction = new QAction("Adaptive &Lighting-Loss Cuts...", this);
+  lightLossCutsAction->setObjectName("map.light_loss_cuts");
+  connect(lightLossCutsAction, &QAction::triggered, this, [this]() {
+    const auto lossBefore = level::analyzeSurfaceLightingLoss(document_.level());
+    if ( lossBefore.empty() )
+    {
+      QMessageBox::information(this, QStringLiteral("Adaptive Lighting-Loss Cuts"),
+          QStringLiteral("No Gouraud lighting-loss surfaces found."));
+      return;
+    }
+    bool ok = false;
+    const double threshold = QInputDialog::getDouble(this, QStringLiteral("Adaptive Lighting-Loss Cuts"),
+        QStringLiteral("Worst surface maxError: %1 (across %2 faces).\nSubdivide surfaces above error threshold:")
+            .arg(lossBefore.front().maxError, 0, 'f', 3).arg(lossBefore.size()),
+        0.08, 0.005, 1.0, 3, &ok);
+    if ( !ok ) return;
+    level::LightingDetailCutResult cutResult{};
+    const bool applied = document_.applyUndoable(
+        "Map: Adaptive lighting-loss cuts",
+        editor::DocumentDirty::LevelGeometry,
+        [threshold, &cutResult](editor::DocumentState &state) -> bool {
+          level::LightingDetailCutOptions opts{};
+          opts.errorThreshold = threshold;
+          cutResult = level::levelCutSurfacesForLightingDetail(state.level, opts);
+          return cutResult.ok && cutResult.newSurfacesCreated > 0;
+        });
+    if ( applied )
+    {
+      glView_->notifyLevelGeometryChanged();
+      rebuildOutliner();
+      rebuildProperties();
+      updateEditActions();
+    }
+    QMessageBox::information(this, QStringLiteral("Adaptive Lighting-Loss Cuts"),
+        QStringLiteral("Subdivided %1 surface(s), created %2 new face(s).\nMax error: %3 -> %4")
+            .arg(cutResult.surfacesSubdivided).arg(cutResult.newSurfacesCreated)
+            .arg(cutResult.maxErrorBefore, 0, 'f', 4).arg(cutResult.maxErrorAfter, 0, 'f', 4));
+  });
+  mapMenu->addAction(lightLossCutsAction);
+
+  auto *templateProvenanceAction = new QAction("Template &Provenance Inspector...", this);
+  templateProvenanceAction->setObjectName("map.template_provenance");
+  connect(templateProvenanceAction, &QAction::triggered, this, [this]() {
+    const Thing *selectedThing = nullptr;
+    QString initialName;
+    if ( !document_.selection().things.empty() )
+    {
+      const std::int32_t ti = *document_.selection().things.begin();
+      if ( ti >= 0 && static_cast<std::size_t>(ti) < document_.level().things.size() )
+      {
+        selectedThing = &document_.level().things[static_cast<std::size_t>(ti)];
+        initialName = QString::fromStdString(
+            !selectedThing->templateName.empty() ? selectedThing->templateName : selectedThing->name);
+      }
+    }
+    bool ok = false;
+    const QString tplName = QInputDialog::getText(this, QStringLiteral("Template Provenance Inspector"),
+        QStringLiteral("Template name:"), QLineEdit::Normal, initialName, &ok).trimmed();
+    if ( !ok || tplName.isEmpty() ) return;
+    const auto report = assets::resolveTemplateProvenance(
+        templates_, document_.level().templates, tplName.toStdString(), selectedThing);
+    QStringList chainParts;
+    for ( const std::string &step : report.chain ) chainParts.push_back(QString::fromStdString(step));
+    QString text = QStringLiteral("Chain: %1\n").arg(chainParts.isEmpty() ? QStringLiteral("(unresolved)") : chainParts.join(" -> "));
+    if ( report.missingParent ) text += QStringLiteral("Missing parent: %1\n").arg(QString::fromStdString(*report.missingParent));
+    if ( report.hasCycle ) text += QStringLiteral("Warning: inheritance cycle detected and broken.\n");
+    text += QStringLiteral("\nEffective Fields (%1):").arg(report.fields.size());
+    for ( std::size_t i = 0; i < std::min<std::size_t>(report.fields.size(), 30u); ++i )
+    {
+      const auto &f = report.fields[i];
+      QString line = QStringLiteral("\n  %1 = %2  [%3]")
+          .arg(QString::fromStdString(f.name), QString::fromStdString(f.effectiveValue), QString::fromStdString(f.definingSource));
+      if ( f.overriddenFrom ) line += QStringLiteral(" (was %1)").arg(QString::fromStdString(*f.overriddenFrom));
+      text += line;
+    }
+    QMessageBox::information(this, QStringLiteral("Template Provenance Inspector"), text);
+  });
+  mapMenu->addAction(templateProvenanceAction);
+
+  auto *exportFloorplanAction = new QAction("Export Clean &Floorplan / Heightmap PNG...", this);
+  exportFloorplanAction->setObjectName("map.export_floorplan");
+  connect(exportFloorplanAction, &QAction::triggered, this, [this]() {
+    const QStringList modes = { QStringLiteral("China-Ink Floorplan PNG"), QStringLiteral("16-Bit Floor Heightmap PNG") };
+    bool ok = false;
+    const QString mode = QInputDialog::getItem(this, QStringLiteral("Export Floorplan / Heightmap"),
+        QStringLiteral("Export mode:"), modes, 0, false, &ok);
+    if ( !ok ) return;
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Save Floorplan PNG"), {},
+        QStringLiteral("PNG Image (*.png);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    render::FloorplanExportOptions opts{};
+    opts.width = 1024;
+    opts.height = 1024;
+    const auto res = (mode == modes[1])
+        ? render::renderFloorHeightmap16Png(document_.level(), opts)
+        : render::renderCleanFloorplanPng(document_.level(), opts);
+    if ( res.png.empty() )
+    {
+      QMessageBox::warning(this, QStringLiteral("Export Floorplan"), QStringLiteral("No sectors rendered into floorplan PNG."));
+      return;
+    }
+    std::ofstream out(outPath.toStdString(), std::ios::binary);
+    out.write(reinterpret_cast<const char *>(res.png.data()), static_cast<std::streamsize>(res.png.size()));
+    QMessageBox::information(this, QStringLiteral("Export Floorplan"),
+        QStringLiteral("Exported %1x%2 PNG (%3 sectors, %4 coplanar adjoins suppressed).")
+            .arg(res.width).arg(res.height).arg(res.renderedSectorCount).arg(res.suppressedCoplanarAdjoinCount));
+  });
+  mapMenu->addAction(exportFloorplanAction);
+
+  auto *convertMat16Action = new QAction("Convert Indexed MAT to &16-bit RGB565...", this);
+  convertMat16Action->setObjectName("map.convert_mat_16bit");
+  connect(convertMat16Action, &QAction::triggered, this, [this]() {
+    const QString matPath = QFileDialog::getOpenFileName(this, QStringLiteral("Select Indexed 8-bit MAT"), {},
+        QStringLiteral("MAT Textures (*.mat);;All Files (*)"));
+    if ( matPath.isEmpty() ) return;
+    const QString cmpPath = QFileDialog::getOpenFileName(this, QStringLiteral("Select Source CMP Colormap"), {},
+        QStringLiteral("CMP Colormaps (*.cmp);;All Files (*)"));
+    if ( cmpPath.isEmpty() ) return;
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Save 16-bit RGB565 MAT"), {},
+        QStringLiteral("MAT Textures (*.mat);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    try
+    {
+      std::ifstream minf(matPath.toStdString(), std::ios::binary);
+      const std::string mbytes((std::istreambuf_iterator<char>(minf)), std::istreambuf_iterator<char>());
+      std::ifstream cinf(cmpPath.toStdString(), std::ios::binary);
+      const std::string cbytes((std::istreambuf_iterator<char>(cinf)), std::istreambuf_iterator<char>());
+      const auto cmpOpt = assets::parseCmp(std::as_bytes(std::span(cbytes.data(), cbytes.size())));
+      if ( !cmpOpt )
+      {
+        QMessageBox::warning(this, QStringLiteral("Convert MAT to 16-bit"), QStringLiteral("Invalid CMP colormap file."));
+        return;
+      }
+      std::vector<std::byte> mvec(mbytes.size());
+      if ( !mbytes.empty() ) std::memcpy(mvec.data(), mbytes.data(), mbytes.size());
+      const auto mat = assets::MatFile::parse(std::move(mvec), &cmpOpt->palette);
+      const auto conv = assets::convertIndexedMatToRgb565Bytes(mat, *cmpOpt, true);
+      if ( !conv )
+      {
+        QMessageBox::warning(this, QStringLiteral("Convert MAT to 16-bit"), QString::fromStdString(conv.error()));
+        return;
+      }
+      std::ofstream out(outPath.toStdString(), std::ios::binary);
+      out.write(reinterpret_cast<const char *>(conv->data()), static_cast<std::streamsize>(conv->size()));
+      QMessageBox::information(this, QStringLiteral("Convert MAT to 16-bit"),
+          QStringLiteral("Promoted '%1' (%2 bytes) to 16-bit true-color MAT.").arg(matPath).arg(conv->size()));
+    }
+    catch ( const std::exception &e )
+    {
+      QMessageBox::warning(this, QStringLiteral("Convert MAT to 16-bit"), QString::fromUtf8(e.what()));
+    }
+  });
+  mapMenu->addAction(convertMat16Action);
 
   auto *compileMatRecipeAction = new QAction("Compile MAT &Recipe (.redmat.json)...", this);
   compileMatRecipeAction->setObjectName("map.compile_mat_recipe");
