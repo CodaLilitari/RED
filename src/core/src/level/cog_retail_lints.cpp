@@ -175,6 +175,15 @@ std::vector<assets::CogDiagnostic> lintCogSourceHazards(
     const std::string_view rawBytes,
     const assets::CogPreflightTarget target)
 {
+    return lintCogSourceHazards(fileName, rawBytes, target, assets::CogCompileOptions{});
+}
+
+std::vector<assets::CogDiagnostic> lintCogSourceHazards(
+    const std::string_view fileName,
+    const std::string_view rawBytes,
+    const assets::CogPreflightTarget target,
+    const assets::CogCompileOptions& compileOptions)
+{
     std::vector<assets::CogDiagnostic> diagnostics{};
 
     // 1. Scan raw bytes for embedded NULs and non-ASCII bytes
@@ -223,10 +232,11 @@ std::vector<assets::CogDiagnostic> lintCogSourceHazards(
     // 2. Compile through retail compiler to catch undeclared implicit symbols
     if ( target != assets::CogPreflightTarget::ijim )
     {
-        const assets::CogCompileResult compiled = assets::compileCog(fileName, sanitized, target);
+        const assets::CogCompileResult compiled =
+            assets::compileCog(fileName, sanitized, target, compileOptions);
         for ( const assets::CogCompiledSymbol& sym : compiled.symbols )
         {
-            if ( sym.kind == "implicit" )
+            if ( sym.kind == "implicit" && !(sym.definedAsLabel && !sym.usedAsValue && !sym.assigned) )
             {
                 diagnostics.push_back(assets::CogDiagnostic{
                     assets::CogDiagnosticSeverity::warning,

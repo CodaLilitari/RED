@@ -3771,8 +3771,15 @@ int main(int argc, char** argv)
         writeFile(badCog,
             "symbols\nmessage startup\nend\ncode\nstartup:\n  TeleportPlayerHome(0);\n  return;\nend\n");
         check(runAgent({ "cog-check", badCog.string(), "jk", "--strict" }, "", out, root) == 5
-              && contains(out, "cogPreflightFindings"),
-              "cog-check strict invented verb -> 5 cogPreflightFindings");
+              && contains(out, "\"ok\":false") && contains(out, "\"exitCode\":5")
+              && contains(out, "\"errorCode\":\"cogPreflightFindings\"")
+              && contains(out, "\"command\":\"cog-check\"")
+              && contains(out, "\"strictFailure\":true")
+              && contains(out, "\"absentCalls\":[")
+              && contains(out, "teleportplayerhome")
+              && contains(out, "\"hazards\":[")
+              && extractSha(out, "sourceSha256").size() == 64,
+              "cog-check strict invented verb -> 5 cogPreflightFindings with structured report payload");
         check(runAgent({ "cog-check", badCog.string(), "jk" }, "", out, root) == 0
               && contains(out, "teleportplayerhome"),
               "cog-check non-strict reports the invented verb without failing");
@@ -3805,6 +3812,64 @@ int main(int argc, char** argv)
               "strict compile retains its detailed report and refusal envelope");
         check(runAgent({ "cog-compile", cogFile.string(), "ijim" }, "", out, root) == 2,
               "cog-compile has no Infernal Machine target");
+
+        // Hex literals, cog.l keywords, vector defaults, and --extra-verbs / --extra-verb.
+        const fs::path rpCog = root / "rp_ext.cog";
+        writeFile(rpCog,
+            "symbols\n"
+            "message startup\n"
+            "thing player=-1 local\n"
+            "int flags=0 local\n"
+            "int pose=0 local\n"
+            "end\n"
+            "code\n"
+            "startup:\n"
+            "  flags = 0x0 + 0x80 + 0x81;\n"
+            "  if (flags > 0) pose = rpGetPose(player);\n"
+            "  else rpSetHolster(player, 1);\n"
+            "  do { flags = flags - 1; } while (flags > 256);\n"
+            "  goto finish;\n"
+            "finish:\n"
+            "  stop;\n"
+            "end\n");
+        check(runAgent({ "cog-check", rpCog.string(), "jk", "--strict" }, "", out, root) == 5
+              && contains(out, "rpgetpose") && contains(out, "rpsetholster")
+              && !contains(out, "\"x0\"") && !contains(out, "\"x80\"") && !contains(out, "\"x81\"")
+              && !contains(out, "\"else\"") && !contains(out, "\"do\""),
+              "cog-check strict without --extra-verbs reports only custom verbs, not hex suffixes or keywords");
+        check(runAgent({ "cog-check", rpCog.string(), "jk", "--strict",
+                  "--extra-verbs", "rpGetPose,rpSetHolster" }, "", out, root) == 0
+              && contains(out, "\"availabilityFindings\":0")
+              && contains(out, "\"undeclaredIdentifiers\":[]")
+              && contains(out, "\"hazards\":[]"),
+              "cog-check --strict accepts CSV --extra-verbs");
+        check(runAgent({ "cog-compile", rpCog.string(), "jk", "--strict",
+                  "--extra-verb", "rpGetPose", "--extra-verb", "rpSetHolster" }, "", out, root) == 0
+              && contains(out, "\"loads\":true") && contains(out, "\"errors\":0") && contains(out, "\"warnings\":0"),
+              "cog-compile --strict accepts repeatable --extra-verb");
+        const fs::path verbListTxt = root / "extra_verbs.txt";
+        writeFile(verbListTxt, "# Custom OpenJKDF2 RP verbs\nrpGetPose\nrpSetHolster // inline comment\n");
+        check(runAgent({ "cog-compile", rpCog.string(), "jk", "--strict",
+                  "--extra-verbs", "@" + verbListTxt.string() }, "", out, root) == 0
+              && contains(out, "\"errors\":0"),
+              "cog-compile --strict accepts @file extra-verbs list");
+        const fs::path verbListJson = root / "extra_verbs.json";
+        writeFile(verbListJson,
+            R"({"verbs":[{"name":"rpGetPose","args":["thing"],"result":"int"},{"name":"rpSetHolster","args":["thing","int"],"result":"void"}]})");
+        check(runAgent({ "cog-compile", rpCog.string(), "jk", "--strict",
+                  "--extra-verbs=" + std::string("@") + verbListJson.string() }, "", out, root) == 0
+              && contains(out, "\"errors\":0") && contains(out, "\"warnings\":0"),
+              "cog-compile --strict accepts typed JSON @file extra-verbs");
+        const fs::path vecCog = root / "vec_default.cog";
+        writeFile(vecCog,
+            "symbols\nvector offset='0.0 0.0 0.06' local\nend\ncode\nreturn;\nend\n");
+        check(runAgent({ "cog-compile", vecCog.string(), "jk" }, "", out, root) == 0
+              && contains(out, "\"warnings\":1") && contains(out, "vectorDefaultIgnored"),
+              "cog-compile warns on space-separated vector default with X==0");
+        check(runAgent({ "cog-check", rpCog.string(), "jk", "--extra-verbs", "" }, "", out, root) == 2
+              && runAgent({ "cog-compile", rpCog.string(), "jk", "--extra-verb", "123bad" }, "", out, root) == 2
+              && runAgent({ "cog-check", rpCog.string(), "jk", "--extra-verbs", "@" + (root / "nope.txt").string() }, "", out, root) == 3,
+              "extra-verbs validates CLI arguments and @file input errors");
 
         // cog-run: a door placed in a level opens, waits and closes.
         std::string doorLevel = kJkl;

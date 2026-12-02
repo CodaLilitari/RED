@@ -86,6 +86,8 @@ struct CogPreflightOptions
 {
     /** Strict mode turns any availability finding into a failure result. */
     bool strict{ false };
+    /** Explicit extension/custom verb spellings accepted in addition to the target's retail table. */
+    std::vector<std::string> extraVerbs{};
 };
 
 /**

@@ -62,6 +62,9 @@ struct CogCompiledSymbol
     std::int32_t linkId{};
     bool noLink{ false };
     std::uint32_t mask{ 0x401 };
+    bool definedAsLabel{ false };
+    bool usedAsValue{ false };
+    bool assigned{ false };
 };
 
 struct CogCompiledHandler
@@ -112,10 +115,40 @@ struct CogCompileResult
 };
 
 /**
+ * A verb's arguments in call order and its result kind, from the generated
+ * table; nullopt for a name that isn't a retail verb.
+ */
+struct CogVerbInfo
+{
+    std::vector<std::string> args{};
+    std::string result{};
+    /** Set when the retail games run another verb's code under this name. */
+    std::string runs{};
+};
+
+/** Explicit custom/extension verb accepted when compiling for an extended engine target. */
+struct CogExtraVerb
+{
+    std::string name{};
+    /** Optional argument/return signature; when unset, any argument list and return use is accepted. */
+    std::optional<CogVerbInfo> signature{};
+};
+
+struct CogCompileOptions
+{
+    std::vector<CogExtraVerb> extraVerbs{};
+};
+
+/**
  * Compiles one script for a retail target. `ijim` is refused: there is no
  * measured registry for it. The text is only read.
  */
 CogCompileResult compileCog(std::string_view fileName, std::string_view text, CogPreflightTarget target);
+CogCompileResult compileCog(
+    std::string_view fileName,
+    std::string_view text,
+    CogPreflightTarget target,
+    const CogCompileOptions& options);
 
 inline constexpr std::size_t kMaxCogValidationSourceBytes = 256u * 1024u;
 
@@ -130,17 +163,6 @@ std::string_view cogDiagnosticSeverityName(CogDiagnosticSeverity severity) noexc
 /** The generated verb signature table is intact (its recorded digest matches). */
 bool cogVerbSignaturesIntact();
 
-/**
- * A verb's arguments in call order and its result kind, from the generated
- * table; nullopt for a name that isn't a retail verb.
- */
-struct CogVerbInfo
-{
-    std::vector<std::string> args{};
-    std::string result{};
-    /** Set when the retail games run another verb's code under this name. */
-    std::string runs{};
-};
 std::optional<CogVerbInfo> cogVerbSignature(std::string_view name);
 
 /**

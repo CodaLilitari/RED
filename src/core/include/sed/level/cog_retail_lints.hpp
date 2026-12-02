@@ -51,4 +51,10 @@ struct CogDifficultyRecyclingIssue
     std::string_view rawBytes,
     assets::CogPreflightTarget target = assets::CogPreflightTarget::jk);
 
+[[nodiscard]] std::vector<assets::CogDiagnostic> lintCogSourceHazards(
+    std::string_view fileName,
+    std::string_view rawBytes,
+    assets::CogPreflightTarget target,
+    const assets::CogCompileOptions& compileOptions);
+
 } // namespace sed::level

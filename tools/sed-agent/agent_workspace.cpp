@@ -8864,26 +8864,390 @@ Json cmdArchiveCreate(const std::vector<std::string>& args)
     return out;
 }
 
+bool isValidCogVerbIdentifier(const std::string_view text) noexcept
+{
+    if (text.empty()) return false;
+    const auto isStart = [](const char ch) noexcept {
+        return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_';
+    };
+    const auto isCont = [&isStart](const char ch) noexcept {
+        return isStart(ch) || (ch >= '0' && ch <= '9');
+    };
+    if (!isStart(text.front())) return false;
+    for (std::size_t i = 1; i < text.size(); ++i)
+    {
+        if (!isCont(text[i])) return false;
+    }
+    return true;
+}
+
+std::string normalizeCogExtraVerbType(
+    const std::string_view raw,
+    const bool allowVoid,
+    const int errCode,
+    const std::string& cmdName)
+{
+    const std::string kind = sed::text::lowerAscii(sed::text::trimView(raw));
+    if (allowVoid && (kind.empty() || kind == "void" || kind == "none"))
+    {
+        return {};
+    }
+    if (kind == "float") return "flex";
+    static constexpr std::array<std::string_view, 16> kTypes = {
+        "int", "flex", "vector", "thing", "sector", "surface", "sound",
+        "template", "model", "keyframe", "material", "ai", "cog", "string",
+        "symbol", "any",
+    };
+    if (std::find(kTypes.begin(), kTypes.end(), kind) == kTypes.end())
+    {
+        fail(errCode, cmdName + ": unknown extra-verb type '" + std::string(sed::text::trimView(raw)) + "'");
+    }
+    return kind;
+}
+
+sed::assets::CogExtraVerb parseExtraVerbToken(
+    const std::string_view rawToken,
+    const int errCode,
+    const std::string& cmdName)
+{
+    const std::string_view trimmed = sed::text::trimView(rawToken);
+    if (trimmed.empty())
+    {
+        fail(errCode, cmdName + ": empty verb name in extra-verbs specification");
+    }
+    const std::size_t firstColon = trimmed.find(':');
+    if (firstColon == std::string_view::npos)
+    {
+        if (!isValidCogVerbIdentifier(trimmed))
+        {
+            fail(errCode, cmdName + ": invalid verb identifier '" + std::string(trimmed) + "'");
+        }
+        return sed::assets::CogExtraVerb{ sed::text::lowerAscii(trimmed), std::nullopt };
+    }
+    const std::string_view namePart = sed::text::trimView(trimmed.substr(0, firstColon));
+    if (!isValidCogVerbIdentifier(namePart))
+    {
+        fail(errCode, cmdName + ": invalid verb identifier '" + std::string(namePart) + "'");
+    }
+    const std::string_view rest = trimmed.substr(firstColon + 1);
+    const std::size_t secondColon = rest.find(':');
+    const std::string_view arityPart = sed::text::trimView(
+        secondColon == std::string_view::npos ? rest : rest.substr(0, secondColon));
+    if (arityPart.empty())
+    {
+        fail(errCode, cmdName + ": missing argument count in '" + std::string(trimmed) + "'");
+    }
+    std::size_t arity = 0;
+    for (const char ch : arityPart)
+    {
+        if (ch < '0' || ch > '9')
+        {
+            fail(errCode, cmdName + ": invalid argument count in '" + std::string(trimmed) + "'");
+        }
+        arity = arity * 10u + static_cast<std::size_t>(ch - '0');
+        if (arity > 32u)
+        {
+            fail(errCode, cmdName + ": extra-verb argument count exceeds 32 in '" + std::string(trimmed) + "'");
+        }
+    }
+    sed::assets::CogVerbInfo sig{};
+    sig.args.assign(arity, "any");
+    if (secondColon == std::string_view::npos)
+    {
+        sig.result = "any";
+    }
+    else
+    {
+        const std::string_view resultPart = rest.substr(secondColon + 1);
+        if (resultPart.find(':') != std::string_view::npos)
+        {
+            fail(errCode, cmdName + ": invalid extra-verb specification '" + std::string(trimmed) + "'");
+        }
+        sig.result = normalizeCogExtraVerbType(resultPart, true, errCode, cmdName);
+    }
+    return sed::assets::CogExtraVerb{ sed::text::lowerAscii(namePart), std::move(sig) };
+}
+
+void upsertExtraVerb(
+    std::vector<sed::assets::CogExtraVerb>& out,
+    sed::assets::CogExtraVerb entry)
+{
+    for (sed::assets::CogExtraVerb& existing : out)
+    {
+        if (existing.name == entry.name)
+        {
+            existing = std::move(entry);
+            return;
+        }
+    }
+    out.push_back(std::move(entry));
+}
+
+void parseExtraVerbsJson(
+    const std::string_view rawJson,
+    const std::string& cmdName,
+    std::vector<sed::assets::CogExtraVerb>& out)
+{
+    Json doc;
+    try
+    {
+        doc = parseJson(std::string(rawJson));
+    }
+    catch (const AgentError&)
+    {
+        throw;
+    }
+    catch (const std::exception& ex)
+    {
+        fail(kExitInput, cmdName + ": invalid extra-verbs JSON: " + ex.what());
+    }
+    const Json* items = nullptr;
+    if (doc.type == Json::Type::Array)
+    {
+        items = &doc;
+    }
+    else if (doc.type == Json::Type::Object)
+    {
+        if (const Json* verbs = doc.find("verbs"); verbs && verbs->type == Json::Type::Array)
+            items = verbs;
+        else if (const Json* extra = doc.find("extraVerbs"); extra && extra->type == Json::Type::Array)
+            items = extra;
+    }
+    if (!items)
+    {
+        fail(kExitInput, cmdName + ": extra-verbs JSON must be an array or an object with a 'verbs' array");
+    }
+    for (const Json& row : items->array)
+    {
+        if (row.type == Json::Type::String)
+        {
+            upsertExtraVerb(out, parseExtraVerbToken(row.str, kExitInput, cmdName));
+            continue;
+        }
+        if (row.type != Json::Type::Object)
+        {
+            fail(kExitInput, cmdName + ": extra-verbs JSON entries must be strings or objects");
+        }
+        const Json* nameField = row.find("name");
+        if (!nameField || nameField->type != Json::Type::String
+            || !isValidCogVerbIdentifier(sed::text::trimView(nameField->str)))
+        {
+            fail(kExitInput, cmdName + ": extra-verbs JSON object requires a valid 'name' identifier");
+        }
+        const std::string lowerName = sed::text::lowerAscii(sed::text::trimView(nameField->str));
+        const Json* argsField = row.find("args");
+        const Json* argCountField = row.find("argCount");
+        const Json* resultField = row.find("result");
+        if (!resultField) resultField = row.find("returns");
+        if (!argsField && !argCountField && !resultField)
+        {
+            upsertExtraVerb(out, sed::assets::CogExtraVerb{ lowerName, std::nullopt });
+            continue;
+        }
+        sed::assets::CogVerbInfo sig{};
+        if (argsField)
+        {
+            if (argsField->type != Json::Type::Array || argsField->array.size() > 32u)
+            {
+                fail(kExitInput, cmdName + ": extra-verb '" + lowerName + "' 'args' must be an array of at most 32 types");
+            }
+            for (const Json& argItem : argsField->array)
+            {
+                if (argItem.type != Json::Type::String)
+                {
+                    fail(kExitInput, cmdName + ": extra-verb '" + lowerName + "' 'args' entries must be strings");
+                }
+                sig.args.push_back(normalizeCogExtraVerbType(argItem.str, false, kExitInput, cmdName));
+            }
+        }
+        else if (argCountField)
+        {
+            if (argCountField->type != Json::Type::Number || !std::isfinite(argCountField->number)
+                || std::floor(argCountField->number) != argCountField->number
+                || argCountField->number < 0.0 || argCountField->number > 32.0)
+            {
+                fail(kExitInput, cmdName + ": extra-verb '" + lowerName + "' 'argCount' must be an integer 0..32");
+            }
+            sig.args.assign(static_cast<std::size_t>(argCountField->number), "any");
+        }
+        else
+        {
+            sig.args = { "?" };
+        }
+        if (resultField)
+        {
+            if (resultField->type != Json::Type::String)
+            {
+                fail(kExitInput, cmdName + ": extra-verb '" + lowerName + "' 'result' must be a string");
+            }
+            sig.result = normalizeCogExtraVerbType(resultField->str, true, kExitInput, cmdName);
+        }
+        else
+        {
+            sig.result = "any";
+        }
+        upsertExtraVerb(out, sed::assets::CogExtraVerb{ lowerName, std::move(sig) });
+    }
+}
+
+void appendExtraVerbsSpec(
+    const std::string_view spec,
+    const bool singleVerbFlag,
+    const std::string& cmdName,
+    std::vector<sed::assets::CogExtraVerb>& out)
+{
+    if (spec.empty())
+    {
+        fail(kExitUsage, cmdName + (singleVerbFlag
+            ? " --extra-verb requires a verb name"
+            : " --extra-verbs requires a comma-separated list or @file"));
+    }
+    if (!singleVerbFlag && spec.front() == '@')
+    {
+        const std::string_view filePath = spec.substr(1);
+        if (filePath.empty())
+        {
+            fail(kExitUsage, cmdName + " --extra-verbs @file requires a path");
+        }
+        const std::string bytes = readFileBytes(fs::path(std::string(filePath)));
+        std::string_view body(bytes);
+        if (body.size() >= 3
+            && static_cast<unsigned char>(body[0]) == 0xEFu
+            && static_cast<unsigned char>(body[1]) == 0xBBu
+            && static_cast<unsigned char>(body[2]) == 0xBFu)
+        {
+            body.remove_prefix(3);
+        }
+        const std::string_view trimmedBody = sed::text::trimView(body);
+        if (!trimmedBody.empty() && (trimmedBody.front() == '[' || trimmedBody.front() == '{'))
+        {
+            parseExtraVerbsJson(trimmedBody, cmdName, out);
+            return;
+        }
+        std::size_t linePos = 0;
+        while (linePos < body.size())
+        {
+            const std::size_t nl = body.find('\n', linePos);
+            std::string_view line = nl == std::string_view::npos
+                ? body.substr(linePos)
+                : body.substr(linePos, nl - linePos);
+            if (const std::size_t hash = line.find('#'); hash != std::string_view::npos)
+            {
+                line = line.substr(0, hash);
+            }
+            if (const std::size_t slash = line.find("//"); slash != std::string_view::npos)
+            {
+                line = line.substr(0, slash);
+            }
+            std::size_t cursor = 0;
+            const auto isSep = [](const char ch) noexcept {
+                return ch == ',' || ch == ' ' || ch == '\t' || ch == '\r';
+            };
+            while (cursor < line.size())
+            {
+                while (cursor < line.size() && isSep(line[cursor])) ++cursor;
+                if (cursor >= line.size()) break;
+                std::size_t tokenEnd = cursor;
+                while (tokenEnd < line.size() && !isSep(line[tokenEnd])) ++tokenEnd;
+                upsertExtraVerb(out,
+                    parseExtraVerbToken(line.substr(cursor, tokenEnd - cursor), kExitInput, cmdName));
+                cursor = tokenEnd;
+            }
+            if (nl == std::string_view::npos) break;
+            linePos = nl + 1;
+        }
+        return;
+    }
+    if (singleVerbFlag)
+    {
+        if (spec.find(',') != std::string_view::npos)
+        {
+            fail(kExitUsage, cmdName + " --extra-verb takes a single verb (use --extra-verbs for a comma-separated list)");
+        }
+        upsertExtraVerb(out, parseExtraVerbToken(spec, kExitUsage, cmdName));
+        return;
+    }
+    std::size_t cursor = 0;
+    std::size_t added = 0;
+    while (cursor <= spec.size())
+    {
+        const std::size_t comma = spec.find(',', cursor);
+        const std::string_view item = comma == std::string_view::npos
+            ? spec.substr(cursor)
+            : spec.substr(cursor, comma - cursor);
+        upsertExtraVerb(out, parseExtraVerbToken(item, kExitUsage, cmdName));
+        ++added;
+        if (comma == std::string_view::npos) break;
+        cursor = comma + 1;
+    }
+    if (added == 0)
+    {
+        fail(kExitUsage, cmdName + " --extra-verbs requires at least one verb name");
+    }
+}
+
+bool consumeExtraVerbsOption(
+    const std::vector<std::string>& args,
+    std::size_t& index,
+    const std::string& cmdName,
+    std::vector<sed::assets::CogExtraVerb>& extraVerbs)
+{
+    const std::string& opt = args[index];
+    if (opt == "--extra-verbs")
+    {
+        if (index + 1 >= args.size())
+            fail(kExitUsage, cmdName + " --extra-verbs requires <csv|@file>");
+        appendExtraVerbsSpec(args[++index], false, cmdName, extraVerbs);
+        return true;
+    }
+    if (opt.rfind("--extra-verbs=", 0) == 0)
+    {
+        appendExtraVerbsSpec(std::string_view(opt).substr(std::strlen("--extra-verbs=")), false, cmdName, extraVerbs);
+        return true;
+    }
+    if (opt == "--extra-verb")
+    {
+        if (index + 1 >= args.size())
+            fail(kExitUsage, cmdName + " --extra-verb requires <name>");
+        appendExtraVerbsSpec(args[++index], true, cmdName, extraVerbs);
+        return true;
+    }
+    if (opt.rfind("--extra-verb=", 0) == 0)
+    {
+        appendExtraVerbsSpec(std::string_view(opt).substr(std::strlen("--extra-verb=")), true, cmdName, extraVerbs);
+        return true;
+    }
+    return false;
+}
+
 Json cmdCogCheck(const std::vector<std::string>& args)
 {
     if (args.size() < 2)
-        fail(kExitUsage, "cog-check requires <file.cog> <jk|mots|ijim> [--strict]");
+        fail(kExitUsage, "cog-check requires <file.cog> <jk|mots|ijim> [--strict] [--extra-verbs <csv|@file>] [--extra-verb <name>]");
     bool strict = false;
+    std::vector<sed::assets::CogExtraVerb> extraVerbs{};
     for (std::size_t i = 2; i < args.size(); ++i)
     {
         if (args[i] == "--strict") strict = true;
+        else if (consumeExtraVerbsOption(args, i, "cog-check", extraVerbs)) {}
         else fail(kExitUsage, "cog-check unknown option: " + args[i]);
     }
     const auto target = sed::assets::parseCogPreflightTarget(args[1]);
     if (!target)
         fail(kExitUsage, "cog-check target must be jk, mots or ijim");
     const std::string text = readFileBytes(fs::path(args[0]));
+    std::vector<std::string> extraVerbNames{};
+    extraVerbNames.reserve(extraVerbs.size());
+    for (const sed::assets::CogExtraVerb& extra : extraVerbs)
+    {
+        extraVerbNames.push_back(extra.name);
+    }
     // E-11: lexical COG preflight against the measured verb/message
     // registries. This is not a compiler: it reports availability and
     // inventory findings, never rewrites or executes the script.
     const sed::assets::CogPreflightResult result = sed::assets::runCogPreflight(
         fs::path(args[0]).filename().string(), text, *target,
-        sed::assets::CogPreflightOptions{ strict });
+        sed::assets::CogPreflightOptions{ strict, extraVerbNames });
     const auto stringArray = [](const std::vector<std::string>& values) {
         Json array = Json::makeArray();
         for (const std::string& value : values) array.array.push_back(Json::makeString(value));
@@ -8919,8 +9283,14 @@ Json cmdCogCheck(const std::vector<std::string>& args)
     out.set("warnings", stringArray(result.warnings));
     out.set("availabilityFindings",
         Json::makeNumber(static_cast<double>(result.availabilityFindings)));
+    if (!extraVerbNames.empty())
+    {
+        out.set("extraVerbs", stringArray(extraVerbNames));
+    }
+    const sed::assets::CogCompileOptions compileOptions{ std::move(extraVerbs) };
     Json hazards = Json::makeArray();
-    for (const auto& h : sed::level::lintCogSourceHazards(fs::path(args[0]).filename().string(), text, *target))
+    for (const auto& h : sed::level::lintCogSourceHazards(
+             fs::path(args[0]).filename().string(), text, *target, compileOptions))
     {
         Json row = Json::makeObject();
         row.set("severity", Json::makeString(
@@ -8934,30 +9304,47 @@ Json cmdCogCheck(const std::vector<std::string>& args)
     out.set("hazards", std::move(hazards));
     out.set("strictFailure", Json::makeBool(result.strictFailure));
     if (result.strictFailure)
-        failCoded(kExitRefusal, "cogPreflightFindings",
-            "cogPreflightFindings: strict preflight found absent verbs/messages (see report)");
+    {
+        const std::string message =
+            "cogPreflightFindings: strict preflight found absent verbs/messages (see report)";
+        out.set("ok", Json::makeBool(false));
+        out.set("exitCode", Json::makeNumber(kExitRefusal));
+        out.set("code", Json::makeString("cogPreflightFindings"));
+        out.set("errorCode", Json::makeString("cogPreflightFindings"));
+        out.set("error", Json::makeString(message));
+        throw AgentError{ kExitRefusal, message, "cogPreflightFindings", std::move(out), true };
+    }
     return out;
 }
 
 Json cmdCogCompile(const std::vector<std::string>& args)
 {
     if (args.size() < 2)
-        fail(kExitUsage, "cog-compile requires <file.cog> <jk|mots> [--strict] [--listing]");
+        fail(kExitUsage, "cog-compile requires <file.cog> <jk|mots> [--strict] [--listing] [--extra-verbs <csv|@file>] [--extra-verb <name>]");
     bool strict = false;
     bool listing = false;
+    std::vector<sed::assets::CogExtraVerb> extraVerbs{};
     for (std::size_t i = 2; i < args.size(); ++i)
     {
         if (args[i] == "--strict") strict = true;
         else if (args[i] == "--listing") listing = true;
+        else if (consumeExtraVerbsOption(args, i, "cog-compile", extraVerbs)) {}
         else fail(kExitUsage, "cog-compile unknown option: " + args[i]);
     }
     const auto target = sed::assets::parseCogPreflightTarget(args[1]);
     if (!target || *target == sed::assets::CogPreflightTarget::ijim)
         fail(kExitUsage, "cog-compile target must be jk or mots");
     const std::string text = readFileBytes(fs::path(args[0]));
+    std::vector<std::string> extraVerbNames{};
+    extraVerbNames.reserve(extraVerbs.size());
+    for (const sed::assets::CogExtraVerb& extra : extraVerbs)
+    {
+        extraVerbNames.push_back(extra.name);
+    }
+    const sed::assets::CogCompileOptions compileOptions{ std::move(extraVerbs) };
     // Compiles the script the way the retail engine loads it; nothing is run.
     const sed::assets::CogCompileResult result =
-        sed::assets::compileCog(fs::path(args[0]).filename().string(), text, *target);
+        sed::assets::compileCog(fs::path(args[0]).filename().string(), text, *target, compileOptions);
     Json diagnostics = Json::makeArray();
     for (const auto& d : result.diagnostics)
     {
@@ -8996,6 +9383,12 @@ Json cmdCogCompile(const std::vector<std::string>& args)
     out.set("handlers", std::move(handlers));
     out.set("limits", std::move(limits));
     out.set("codeWords", Json::makeNumber(static_cast<double>(result.code.size())));
+    if (!extraVerbNames.empty())
+    {
+        Json array = Json::makeArray();
+        for (const std::string& name : extraVerbNames) array.array.push_back(Json::makeString(name));
+        out.set("extraVerbs", std::move(array));
+    }
     if (listing) out.set("listing", cogReportText(result.disassembly));
     if ( strict && (!result.loads || result.count(sed::assets::CogDiagnosticSeverity::error) > 0) )
     {

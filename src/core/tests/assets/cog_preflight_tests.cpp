@@ -322,6 +322,61 @@ void runCogPreflightTests()
                 == CogPreflightTarget::ijim,
             "CogPreflight.A37.targetParse");
     }
+
+    // Numeric literals (hex, binary, scientific floats) and all cog.l keywords
+    // (`else`, `do`, `break`, `continue`, `goto`, `stop`) never pollute
+    // undeclaredIdentifiers or calls.
+    {
+        const std::string text =
+            "symbols\nmessage startup\nint flags local\nflex val local\nend\ncode\n"
+            "startup:\n"
+            "  flags = 0x0 + 0x80 + 0x81 + 0XDead + 0b1011;\n"
+            "  val = 1e2 + 1.5e-3 + .25E+4;\n"
+            "  if (flags != 0) { flags = 1; }\n"
+            "  else (flags = 2);\n"
+            "  do (flags = flags - 1); while (flags > 10);\n"
+            "  goto done;\n"
+            "  while (0) { break; continue; }\n"
+            "done:\n"
+            "  stop;\n"
+            "end\n";
+        const sed::assets::CogPreflightResult result =
+            sed::assets::runCogPreflight("lex_keywords.cog", text, jk, { true });
+        check(!result.strictFailure && result.availabilityFindings == 0,
+            "CogPreflight.literalsAndKeywords.strictClean");
+        check(result.calls.empty() && result.absentCalls.empty(),
+            "CogPreflight.literalsAndKeywords.noKeywordCalls");
+        check(result.undeclaredIdentifiers.empty(),
+            "CogPreflight.literalsAndKeywords.noFalseUndeclared");
+    }
+
+    // Explicit extraVerbs allow custom engine verbs without mutating stock retail tables.
+    {
+        const std::string text =
+            "symbols\nmessage startup\nthing player local\nint pose local\nend\ncode\n"
+            "startup:\n"
+            "  pose = rpGetPose(player);\n"
+            "  rpSetPose(player, 1);\n"
+            "  return;\n"
+            "end\n";
+        const sed::assets::CogPreflightResult stockStrict =
+            sed::assets::runCogPreflight("rp.cog", text, jk, { true });
+        check(stockStrict.strictFailure && stockStrict.availabilityFindings == 2
+                && hasAbsentCall(stockStrict, "rpgetpose")
+                && hasAbsentCall(stockStrict, "rpsetpose")
+                && contains(stockStrict.undeclaredIdentifiers, "rpgetpose")
+                && contains(stockStrict.undeclaredIdentifiers, "rpsetpose"),
+            "CogPreflight.extraVerbs.stockStrictFails");
+
+        const sed::assets::CogPreflightResult withExtras = sed::assets::runCogPreflight(
+            "rp.cog", text, jk, { true, { "rpGetPose", "rpSetPose" } });
+        check(!withExtras.strictFailure && withExtras.availabilityFindings == 0
+                && withExtras.absentCalls.empty()
+                && withExtras.undeclaredIdentifiers.empty(),
+            "CogPreflight.extraVerbs.allowedWhenDeclared");
+        check(!sed::assets::cogVerbAvailable(jk, "rpGetPose"),
+            "CogPreflight.extraVerbs.retailTableUnchanged");
+    }
 }
 
 } // namespace sed::tests

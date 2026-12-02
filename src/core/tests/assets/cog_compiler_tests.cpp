@@ -1,6 +1,7 @@
 #include "test_common.hpp"
 
 #include "sed/assets/cog_compiler.hpp"
+#include "sed/level/cog_retail_lints.hpp"
 
 #include <algorithm>
 #include <string>
@@ -121,9 +122,23 @@ void testHeader()
             && has(header, "vectorDefaultIgnored", CogDiagnosticSeverity::warning)
             && has(header, "unknownType", CogDiagnosticSeverity::warning) && !find(header, "maskUnreadable"),
         "cog compiler: a hex int default is 0, a vector default is ignored, an unknown type is skipped, mask=-1 reads");
-    const CogCompileResult zero = jk("symbols\nvector a='0 0 0' local\nvector b=(0/0/0)\nend\ncode\nreturn;\nend\n");
-    check(zero.loads && !find(zero, "vectorDefaultIgnored"),
+    const CogCompileResult zero = jk(
+        "symbols\nvector a='0 0 0' local\nvector b=(0/0/0)\nvector c='0.0 0.0 0.0' local\nvector d=(0, 0, 0) local\nend\ncode\nreturn;\nend\n");
+    check(zero.loads && !find(zero, "vectorDefaultIgnored") && zero.limits.links == 1,
         "cog compiler: a zero vector default isn't reported, since every vector starts at zero");
+    const CogCompileResult nonZeroVectors = jk(
+        "symbols\n"
+        "vector a='0.0 0.0 0.06' local\n"
+        "vector b='1 0 0' local\n"
+        "vector c='0 1 0' local\n"
+        "vector d='0 0 1' local\n"
+        "vector e=\"0 0 -0.5\" local\n"
+        "vector f=(0, 0, 1) local\n"
+        "vector g=' 0 0 1 ' local\n"
+        "end\ncode\nreturn;\nend\n");
+    check(nonZeroVectors.loads && countOf(nonZeroVectors, "vectorDefaultIgnored") == 7
+            && nonZeroVectors.limits.links == 0,
+        "cog compiler: multi-token quoted/parenthesized vector defaults with X==0 still warn and preserve trailing local");
     const CogCompileResult cont = jk("symbols\nthing \\\n door\nend\ncode\nreturn;\nend\n");
     check(cont.loads && cont.symbols.size() == 1 && cont.symbols[0].name == "door",
         "cog compiler: a backslash continues a header line");
@@ -171,6 +186,44 @@ void testVerbs()
         "cog compiler: a symbol named after a verb hides it");
     const CogCompileResult kinds = jk(script("message startup\nthing a\n", "startup:\n  SetThingPos(a, 1);\n  return;\n"));
     check(has(kinds, "argumentKind", CogDiagnosticSeverity::warning), "cog compiler: a number passed for a vector is reported");
+
+    const std::string rpSrc = script(
+        "message startup\nthing player local\nint pose local\n",
+        "startup:\n  pose = rpGetPose(player);\n  rpSetHolster(player, 1);\n  return;\n");
+    check(countOf(jk(rpSrc), "unknownVerb") == 2,
+        "cog compiler: custom engine verbs are rejected by default");
+
+    sed::assets::CogCompileOptions untypedOpts{};
+    untypedOpts.extraVerbs = { { "rpGetPose", std::nullopt }, { "rpSetHolster", std::nullopt } };
+    const CogCompileResult untypedOk = compileCog("rp.cog", rpSrc, CogPreflightTarget::jk, untypedOpts);
+    check(untypedOk.loads && untypedOk.diagnostics.empty() && untypedOk.symbols.size() == 3,
+        "cog compiler: explicit untyped extraVerbs compile cleanly as global verbs without implicit local symbols");
+    check(sed::level::lintCogSourceHazards("rp.cog", rpSrc, CogPreflightTarget::jk, untypedOpts).empty(),
+        "cog retail lints: explicit extraVerbs do not trigger undeclaredImplicitSymbol hazards");
+    check(sed::level::lintCogSourceHazards("sub.cog",
+              script("message startup\n", "startup:\n  call helper;\n  return;\nhelper:\n  return;\n"),
+              CogPreflightTarget::jk)
+              .empty(),
+        "cog retail lints: subroutine labels are not flagged as undeclaredImplicitSymbol hazards");
+
+    sed::assets::CogCompileOptions typedOpts{};
+    typedOpts.extraVerbs = {
+        { "rpGetPose", sed::assets::CogVerbInfo{ { "thing" }, "int", "" } },
+        { "rpSetHolster", sed::assets::CogVerbInfo{ { "thing", "int" }, "", "" } },
+    };
+    const CogCompileResult typedOk = compileCog("rp.cog", rpSrc, CogPreflightTarget::jk, typedOpts);
+    check(typedOk.loads && typedOk.diagnostics.empty(),
+        "cog compiler: typed extraVerbs accept matching calls");
+    const CogCompileResult typedBadArity = compileCog("rp.cog",
+        script("message startup\nthing player local\n", "startup:\n  rpSetHolster(player);\n  return;\n"),
+        CogPreflightTarget::jk, typedOpts);
+    check(has(typedBadArity, "argumentCount", CogDiagnosticSeverity::error),
+        "cog compiler: typed extraVerbs enforce argument counts");
+    const CogCompileResult typedVoidValue = compileCog("rp.cog",
+        script("message startup\nthing player local\nint x local\n", "startup:\n  x = rpSetHolster(player, 1);\n  return;\n"),
+        CogPreflightTarget::jk, typedOpts);
+    check(has(typedVoidValue, "noResult", CogDiagnosticSeverity::error),
+        "cog compiler: void extraVerbs reject value use");
 }
 
 void testLabelsAndMessages()

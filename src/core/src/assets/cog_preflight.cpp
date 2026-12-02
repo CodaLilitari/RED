@@ -173,6 +173,100 @@ bool isIdentifierChar(const char ch) noexcept
     return isIdentifierStart(ch) || (ch >= '0' && ch <= '9');
 }
 
+bool isDecimalDigit(const char ch) noexcept
+{
+    return ch >= '0' && ch <= '9';
+}
+
+bool isHexDigit(const char ch) noexcept
+{
+    return isDecimalDigit(ch) || (ch >= 'A' && ch <= 'F') || (ch >= 'a' && ch <= 'f');
+}
+
+std::size_t digitsAt(const std::string_view code, const std::size_t pos) noexcept
+{
+    std::size_t end = pos;
+    while (end < code.size() && isDecimalDigit(code[end]))
+    {
+        ++end;
+    }
+    return end - pos;
+}
+
+std::size_t exponentAt(const std::string_view code, const std::size_t pos) noexcept
+{
+    if (pos >= code.size() || (code[pos] != 'e' && code[pos] != 'E'))
+    {
+        return 0;
+    }
+    std::size_t cursor = pos + 1;
+    if (cursor < code.size() && (code[cursor] == '+' || code[cursor] == '-'))
+    {
+        ++cursor;
+    }
+    const std::size_t digits = digitsAt(code, cursor);
+    return digits > 0 ? (cursor + digits - pos) : 0;
+}
+
+// Skips numeric tokens matching cog.l (0[xX][0-9a-fA-F]+, octal/decimal ints,
+// and decimal/leading-dot floats with optional scientific exponents), plus
+// 0[bB][01]+ binary literals, so literal suffixes such as `x0` in `0x0` or
+// `e2` in `1e2` are never scanned as identifiers.
+std::size_t numericLiteralLength(const std::string_view code, const std::size_t pos) noexcept
+{
+    if (pos >= code.size())
+    {
+        return 0;
+    }
+    std::size_t best = 0;
+    const char ch = code[pos];
+    if (ch == '0' && pos + 2 < code.size())
+    {
+        if ((code[pos + 1] == 'x' || code[pos + 1] == 'X') && isHexDigit(code[pos + 2]))
+        {
+            std::size_t end = pos + 2;
+            while (end < code.size() && isHexDigit(code[end]))
+            {
+                ++end;
+            }
+            best = std::max(best, end - pos);
+        }
+        else if ((code[pos + 1] == 'b' || code[pos + 1] == 'B')
+            && (code[pos + 2] == '0' || code[pos + 2] == '1'))
+        {
+            std::size_t end = pos + 2;
+            while (end < code.size() && (code[end] == '0' || code[end] == '1'))
+            {
+                ++end;
+            }
+            best = std::max(best, end - pos);
+        }
+    }
+    if (const std::size_t whole = digitsAt(code, pos); whole > 0)
+    {
+        best = std::max(best, whole);
+        if (const std::size_t exp = exponentAt(code, pos + whole); exp > 0)
+        {
+            best = std::max(best, whole + exp);
+        }
+        if (pos + whole < code.size() && code[pos + whole] == '.')
+        {
+            const std::size_t frac = digitsAt(code, pos + whole + 1);
+            const std::size_t exp = exponentAt(code, pos + whole + 1 + frac);
+            best = std::max(best, whole + 1 + frac + exp);
+        }
+    }
+    else if (ch == '.')
+    {
+        if (const std::size_t frac = digitsAt(code, pos + 1); frac > 0)
+        {
+            const std::size_t exp = exponentAt(code, pos + 1 + frac);
+            best = std::max(best, 1 + frac + exp);
+        }
+    }
+    return best;
+}
+
 // Replaces string/vector literals and `#` / `//` line comments with spaces,
 // preserving every newline and the exact length, so source line numbers
 // stay true. The captured COG lexer has no C block-comment rule, so `/*`
@@ -332,19 +426,20 @@ bool isSymbolType(const std::string_view lowerKind)
 
 bool isCallKeyword(const std::string_view lowerName)
 {
-    static constexpr std::array<std::string_view, 6> kExcluded = {
-        "if", "while", "for", "switch", "return", "call",
+    static constexpr std::array<std::string_view, 12> kExcluded = {
+        "if", "else", "while", "do", "for", "switch", "goto", "break",
+        "continue", "return", "stop", "call",
     };
     return std::find(kExcluded.begin(), kExcluded.end(), lowerName) != kExcluded.end();
 }
 
 bool isLanguageWord(const std::string_view lowerName)
 {
-    static constexpr std::array<std::string_view, 23> kWords = {
-        "if", "while", "for", "switch", "return", "call", "end", "code",
-        "symbols", "local", "int", "flex", "float", "vector", "thing",
-        "sector", "surface", "sound", "material", "model", "template",
-        "keyframe", "ai",
+    static constexpr std::array<std::string_view, 29> kWords = {
+        "if", "else", "while", "do", "for", "switch", "goto", "break",
+        "continue", "return", "stop", "call", "end", "code", "symbols",
+        "local", "int", "flex", "float", "vector", "thing", "sector",
+        "surface", "sound", "material", "model", "template", "keyframe", "ai",
     };
     // `cog` and `message` are declaration types too; handled by callers via
     // the declared-name and registry sets, so they are not listed here.
@@ -539,6 +634,11 @@ CogPreflightResult runCogPreflight(
     std::size_t codeLength = code.size();
     for (std::size_t i = 0; i < code.size();)
     {
+        if (const std::size_t numLen = numericLiteralLength(code, i); numLen > 0)
+        {
+            i += numLen;
+            continue;
+        }
         if (!isIdentifierStart(code[i]))
         {
             ++i;
@@ -569,6 +669,11 @@ CogPreflightResult runCogPreflight(
     std::set<std::string> identifierSet{};
     for (std::size_t i = 0; i < code.size();)
     {
+        if (const std::size_t numLen = numericLiteralLength(code, i); numLen > 0)
+        {
+            i += numLen;
+            continue;
+        }
         if (!isIdentifierStart(code[i]))
         {
             ++i;
@@ -708,6 +813,20 @@ CogPreflightResult runCogPreflight(
         }
     }
 
+    std::set<std::string, std::less<>> extraVerbs{};
+    for (const std::string& rawVerb : options.extraVerbs)
+    {
+        const std::string trimmed = sed::text::lowerAscii(sed::text::trimView(rawVerb));
+        if (!trimmed.empty())
+        {
+            extraVerbs.insert(trimmed);
+        }
+    }
+    const auto inExtraVerbs = [&extraVerbs](const std::string_view lowerName)
+    {
+        return extraVerbs.find(lowerName) != extraVerbs.end();
+    };
+
     const bool jkTarget = target == CogPreflightTarget::jk;
     const auto inVerbs = [target, jkTarget](const std::string_view lowerName)
     {
@@ -741,7 +860,7 @@ CogPreflightResult runCogPreflight(
     {
         for (const CogPreflightCall& call : result.calls)
         {
-            if (!inVerbs(call.name))
+            if (!inVerbs(call.name) && !inExtraVerbs(call.name))
             {
                 result.absentCalls.push_back(CogPreflightAbsentCall{
                     call.name, call.lines, inOtherVerbs(call.name) });
@@ -840,6 +959,7 @@ CogPreflightResult runCogPreflight(
         {
             if (isLanguageWord(identifier) || declaredNames.count(identifier)
                 || labelNames.count(identifier) || inVerbs(identifier)
+                || inExtraVerbs(identifier)
                 || inMessages(identifier) || inFloatGlobals(identifier))
             {
                 continue;

@@ -440,7 +440,7 @@ struct Symbol
 class SymbolTable
 {
 public:
-    explicit SymbolTable(const CogPreflightTarget target)
+    explicit SymbolTable(const CogPreflightTarget target, const std::vector<CogExtraVerb>& extraVerbs = {})
     {
         for (const CogGlobalSymbol& g : cogGlobalSymbols(target))
         {
@@ -449,6 +449,18 @@ public:
             s.kind = g.kind;
             s.global = true;
             s.messageId = g.messageId;
+            globalIndex_.emplace(s.name, static_cast<std::int32_t>(globals_.size()));
+            globals_.push_back(std::move(s));
+        }
+        for (const CogExtraVerb& extra : extraVerbs)
+        {
+            const std::string name = lower(extra.name);
+            if (name.empty() || globalIndex_.find(name) != globalIndex_.end()) continue;
+            Symbol s;
+            s.name = name;
+            s.kind = "verb";
+            s.global = true;
+            s.messageId = 0;
             globalIndex_.emplace(s.name, static_cast<std::int32_t>(globals_.size()));
             globals_.push_back(std::move(s));
         }
@@ -575,13 +587,35 @@ private:
 class Compiler
 {
 public:
-    Compiler(std::string_view fileName, std::string_view text, CogPreflightTarget target, bool bounded = false)
-        : text_(text), target_(target), symbols_(target), bounded_(bounded),
+    Compiler(
+        std::string_view fileName,
+        std::string_view text,
+        CogPreflightTarget target,
+        bool bounded = false,
+        const CogCompileOptions& options = {})
+        : text_(text), target_(target), symbols_(target, options.extraVerbs), bounded_(bounded),
           remainingParseDepth_(bounded ? 64u : std::numeric_limits<std::size_t>::max())
     {
         result_.fileName = std::string(fileName);
         result_.target = target;
         result_.sourceSha256 = sed::update::sha256Hex(text);
+        for (const CogExtraVerb& extra : options.extraVerbs)
+        {
+            const std::string name = lower(extra.name);
+            if (name.empty()) continue;
+            if (extra.signature)
+            {
+                CogVerbInfo normalized = *extra.signature;
+                for (std::string& argKind : normalized.args) argKind = lower(argKind);
+                normalized.result = lower(normalized.result);
+                normalized.runs = lower(normalized.runs);
+                extraVerbs_[name] = std::move(normalized);
+            }
+            else
+            {
+                extraVerbs_.emplace(name, std::nullopt);
+            }
+        }
     }
 
     CogCompileResult run()
@@ -631,7 +665,9 @@ private:
         result_.limits.labels = static_cast<std::size_t>(std::max(0, symbols_.labelsUsed()));
         for (const Symbol& s : symbols_.locals())
         {
-            result_.symbols.push_back(CogCompiledSymbol{ s.name, s.kind, s.line, s.local, s.value, s.linkId, s.noLink, s.mask });
+            result_.symbols.push_back(CogCompiledSymbol{
+                s.name, s.kind, s.line, s.local, s.value, s.linkId, s.noLink, s.mask,
+                s.definedAsLabel, s.usedAsValue, s.assigned });
         }
         std::stable_sort(result_.diagnostics.begin(), result_.diagnostics.end(),
             [](const CogDiagnostic& a, const CogDiagnostic& b) {
@@ -807,6 +843,7 @@ private:
             const std::int32_t id = addDeclared(arg.key, kind, line.line);
             if (id < 0) return;
             Symbol& s = *symbols_.byId(id);
+            std::size_t attrStart = 2;
             if (kind == "int")
             {
                 bool overflow = false;
@@ -830,14 +867,57 @@ private:
                 out << atofLike(arg.value);
                 s.value = out.str();
             }
-            else if (arg.hasValue && !vectorTextIsZero(arg.value))
+            else if (arg.hasValue)
             {
-                // A zero default is what the engine starts every vector at, so it changes nothing.
-                diag(CogDiagnosticSeverity::warning, "vectorDefaultIgnored", line.line,
-                    "The engine ignores a vector's default; '" + arg.key + "' starts as (0/0/0).");
+                std::string fullValue = arg.value;
+                if (!arg.value.empty()
+                    && (arg.value.front() == '\'' || arg.value.front() == '"' || arg.value.front() == '('))
+                {
+                    const char open = arg.value.front();
+                    const char close = open == '(' ? ')' : open;
+                    bool closed = arg.value.size() >= 2 && arg.value.back() == close;
+                    if (!closed)
+                    {
+                        std::string candidate = fullValue;
+                        for (std::size_t k = 2; k < line.args.size(); ++k)
+                        {
+                            if (line.args[k].key.rfind("//", 0) == 0) break;
+                            const std::string rawToken = line.args[k].hasValue
+                                ? (line.args[k].key + "=" + line.args[k].value)
+                                : line.args[k].value;
+                            candidate += ' ';
+                            candidate += rawToken;
+                            if (rawToken.find(close) != std::string::npos)
+                            {
+                                fullValue = std::move(candidate);
+                                attrStart = k + 1;
+                                closed = true;
+                                break;
+                            }
+                        }
+                        if (!closed)
+                        {
+                            for (std::size_t k = 2; k < line.args.size(); ++k)
+                            {
+                                if (line.args[k].key.rfind("//", 0) == 0 || known(line.args[k].key)) break;
+                                const std::string rawToken = line.args[k].hasValue
+                                    ? (line.args[k].key + "=" + line.args[k].value)
+                                    : line.args[k].value;
+                                fullValue += ' ';
+                                fullValue += rawToken;
+                            }
+                        }
+                    }
+                }
+                if (!vectorTextIsZero(fullValue))
+                {
+                    // A zero default is what the engine starts every vector at, so it changes nothing.
+                    diag(CogDiagnosticSeverity::warning, "vectorDefaultIgnored", line.line,
+                        "The engine ignores a vector's default; '" + arg.key + "' starts as (0/0/0).");
+                }
             }
             bool isLocal = false;
-            for (std::size_t i = 2; i < line.args.size(); ++i)
+            for (std::size_t i = attrStart; i < line.args.size(); ++i)
             {
                 if (line.args[i].key == "local")
                 {
@@ -1752,6 +1832,24 @@ private:
         }
     }
 
+    [[nodiscard]] bool isExtraVerb(const std::string& name) const
+    {
+        return extraVerbs_.find(name) != extraVerbs_.end();
+    }
+
+    [[nodiscard]] std::optional<CogVerbInfo> resolveVerbSignature(const std::string& name) const
+    {
+        if (const auto it = extraVerbs_.find(name); it != extraVerbs_.end() && it->second.has_value())
+        {
+            return it->second;
+        }
+        if (cogVerbAvailable(target_, name))
+        {
+            return cogVerbSignature(name);
+        }
+        return std::nullopt;
+    }
+
     void checkCall(const Expr& callee, const std::vector<Expr>& args, Expr& call)
     {
         if (callee.shape != Shape::Symbol)
@@ -1765,7 +1863,7 @@ private:
         call.callee = s->name;
         if (!s->global)
         {
-            const bool here = cogVerbAvailable(target_, s->name);
+            const bool here = cogVerbAvailable(target_, s->name) || isExtraVerb(s->name);
             const bool elsewhere = cogVerbAvailable(target_ == CogPreflightTarget::jk ? CogPreflightTarget::mots
                                                                                       : CogPreflightTarget::jk, s->name);
             if (here)
@@ -1790,7 +1888,7 @@ private:
                     + ", not a verb; the engine calls nothing.");
             return;
         }
-        const std::optional<CogVerbInfo> sig = cogVerbSignature(s->name);
+        const std::optional<CogVerbInfo> sig = resolveVerbSignature(s->name);
         if (!sig) return;
         call.returnsNothing = sig->result.empty();
         if (!sig->runs.empty())
@@ -2083,6 +2181,7 @@ private:
     std::map<std::int32_t, std::int32_t> globalLabels_;
     std::map<std::int32_t, std::int32_t> labelLines_;
     std::vector<Jump> jumps_;
+    std::unordered_map<std::string, std::optional<CogVerbInfo>> extraVerbs_;
     bool overflowReported_{ false };
 };
 
@@ -2096,7 +2195,16 @@ std::size_t CogCompileResult::count(const CogDiagnosticSeverity severity) const 
 
 CogCompileResult compileCog(const std::string_view fileName, const std::string_view text, const CogPreflightTarget target)
 {
-    Compiler compiler(fileName, text, target);
+    return compileCog(fileName, text, target, CogCompileOptions{});
+}
+
+CogCompileResult compileCog(
+    const std::string_view fileName,
+    const std::string_view text,
+    const CogPreflightTarget target,
+    const CogCompileOptions& options)
+{
+    Compiler compiler(fileName, text, target, false, options);
     return compiler.run();
 }
 
