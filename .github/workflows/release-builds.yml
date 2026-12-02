@@ -2,8 +2,8 @@ name: Release builds
 
 # Release package builds:
 # - Pushes to red/main qualify and package Linux x86_64.
-# - Version tags (v*) build and verify Linux x86_64, macOS arm64, and Windows x64 release archives.
-# - Manual workflow_dispatch can select all, linux, macos, or windows (including the 6-shard native Cocoa suite).
+# - Version tags (v*) build and verify Linux x86_64 and Windows x64 release archives.
+# - Manual workflow_dispatch can select all (Linux + Windows), linux, windows, or macos (explicit Apple silicon + 6-shard Cocoa suite).
 
 on:
   push:
@@ -243,7 +243,7 @@ jobs:
           retention-days: 30
 
   macos-build:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos'))
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'macos'
     name: Build macOS arm64
     runs-on: macos-26
     timeout-minutes: 120
@@ -301,7 +301,7 @@ jobs:
           retention-days: 2
 
   macos-tests:
-    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos')
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'macos'
     needs: macos-build
     name: Cocoa tests ${{ matrix.shard }} of 6
     runs-on: macos-26
@@ -365,6 +365,7 @@ jobs:
           retention-days: 14
 
   macos-package:
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'macos'
     needs: macos-build
     name: Verify macOS package
     runs-on: macos-26
@@ -533,7 +534,7 @@ jobs:
           retention-days: 30
 
   macos:
-    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos')
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'macos'
     needs: [macos-tests, macos-package]
     name: macOS arm64
     runs-on: ubuntu-24.04

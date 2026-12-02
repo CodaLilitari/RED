@@ -36,11 +36,10 @@ RED 0.10.0 includes the editor, `red-agent` and `red-mcp`. Extract the whole arc
 | --- | --- | --- |
 | Windows 10/11, x64 | [Windows ZIP](https://github.com/CodaLilitari/RED/releases/download/v0.10.0/RED-0.10.0-windows-x64.zip) | `red-editor.exe` |
 | Linux x86_64, glibc 2.39+ | [Linux archive](https://github.com/CodaLilitari/RED/releases/download/v0.10.0/RED-0.10.0-linux-x86_64.tar.gz) | `./red-editor` |
-| macOS 13.3+, Apple silicon preview | [Mac ZIP](https://github.com/CodaLilitari/RED/releases/download/v0.10.0/RED-0.10.0-macos-arm64.zip) | `RED.app` |
+| macOS 13.3+, Apple silicon | [Build from source](#build-and-contribute) (CMake + Qt 6) | `RED.app` / `./build/src/app/red-editor` |
 
 Use OpenGL 3.3 graphics and your own game assets. On first run, open a level or create a project, then select
-the game installation or resource archives. RED can import an existing `sed.ini`. The Mac preview uses an ad-hoc
-signature. See the included `README-macos.txt` for first-launch instructions.
+the game installation or resource archives. RED can import an existing `sed.ini`.
 
 [SHA-256 checksums](https://github.com/CodaLilitari/RED/releases/download/v0.10.0/SHA256SUMS.txt) · [First project](docs/user_guide.md#1-start-a-project) · [Release notes and platform checks](https://github.com/CodaLilitari/RED/releases/tag/v0.10.0)
 

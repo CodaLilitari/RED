@@ -4,7 +4,7 @@
 
 ## 0.10.0
 
-[Download RED 0.10.0 for Windows x64, Linux x86_64 and Apple silicon](https://github.com/CodaLilitari/RED/releases/tag/v0.10.0).
+[Download RED 0.10.0 for Windows x64 and Linux x86_64](https://github.com/CodaLilitari/RED/releases/tag/v0.10.0).
 
 - **132 patch operations, 128 `red-agent` CLI commands and 126 `red-mcp` tools (`100%` CLI↔MCP parity).** Every
   standalone authoring, asset, lighting, hygiene and inspection command in `red-agent` (including `mots-bake-delta`,
