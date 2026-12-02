@@ -169,6 +169,11 @@ add_library(sed_core
   src/assets/wav.cpp
   src/level/lighting_loss_cuts.cpp
   src/level/cog_wiring_overlay.cpp
+  src/level/surface_shell_tools.cpp
+  src/level/uv_chain_stitch.cpp
+  src/assets/model_uv_projection.cpp
+  src/level/scatter_and_arrays.cpp
+  src/level/parity_gap_builders.cpp
   src/render/floorplan_export.cpp
   src/assets/thing_resize_variant.cpp
   src/level.cpp
@@ -720,3 +725,23 @@ add_executable(sed_geosith_topology_tests tests/level/geosith_topology_tests.cpp
 target_link_libraries(sed_geosith_topology_tests PRIVATE sed_core)
 add_test(NAME sed_geosith_topology COMMAND sed_geosith_topology_tests)
 set_tests_properties(sed_geosith_topology PROPERTIES LABELS "unit;level;assets" TIMEOUT 60)
+
+add_executable(sed_surface_shell_tools_tests tests/level/surface_shell_tools_tests.cpp)
+target_link_libraries(sed_surface_shell_tools_tests PRIVATE sed_core)
+add_test(NAME sed_surface_shell_tools COMMAND sed_surface_shell_tools_tests)
+set_tests_properties(sed_surface_shell_tools PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_uv_chain_and_model_uv_tests tests/level/uv_chain_and_model_uv_tests.cpp)
+target_link_libraries(sed_uv_chain_and_model_uv_tests PRIVATE sed_core)
+add_test(NAME sed_uv_chain_and_model_uv COMMAND sed_uv_chain_and_model_uv_tests)
+set_tests_properties(sed_uv_chain_and_model_uv PROPERTIES LABELS "unit;level;assets" TIMEOUT 60)
+
+add_executable(sed_scatter_and_arrays_tests tests/level/scatter_and_arrays_tests.cpp)
+target_link_libraries(sed_scatter_and_arrays_tests PRIVATE sed_core)
+add_test(NAME sed_scatter_and_arrays COMMAND sed_scatter_and_arrays_tests)
+set_tests_properties(sed_scatter_and_arrays PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_parity_gap_builders_tests tests/level/parity_gap_builders_tests.cpp)
+target_link_libraries(sed_parity_gap_builders_tests PRIVATE sed_core)
+add_test(NAME sed_parity_gap_builders COMMAND sed_parity_gap_builders_tests)
+set_tests_properties(sed_parity_gap_builders PROPERTIES LABELS "unit;level" TIMEOUT 60)
