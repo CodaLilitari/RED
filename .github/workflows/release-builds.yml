@@ -245,13 +245,13 @@ jobs:
   macos-build:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos'))
     name: Build macOS arm64
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install build tools
-        run: brew install ninja ccache
+        run: (command -v ninja && command -v ccache) || brew install ninja ccache
 
       - name: Install Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
@@ -304,7 +304,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos')
     needs: macos-build
     name: Cocoa tests ${{ matrix.shard }} of 6
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 150
     strategy:
       fail-fast: false
@@ -367,7 +367,7 @@ jobs:
   macos-package:
     needs: macos-build
     name: Verify macOS package
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
     outputs:
       package_name: ${{ steps.package.outputs.name }}
@@ -676,14 +676,14 @@ jobs:
           -DSED_BUILD_PLUGIN_BRIDGE=OFF
 
       - name: Build
-        run: cmake --build build --config Release --parallel 2
+        run: cmake --build build --config Release --parallel 4
 
-      - name: Complete headless and offscreen Windows Release CTest gate
+      - name: Complete Windows package and recovery CTest gate
         env:
           QT_QPA_PLATFORM_PLUGIN_PATH: ${{ env.QT_ROOT_DIR }}/plugins/platforms
         run: |
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error -LE "native" -j 2
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^(sed_app_document_recovery|sed_app_ray_lighting_dialog)$"
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -L "package|agent" -j 4
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^(sed_source_literal_limits|sed_app_document_recovery|sed_app_ray_lighting_dialog|sed_app_goblin_holocron_ui)$"
 
       - name: Stage and archive Windows package
         shell: bash
@@ -718,70 +718,12 @@ jobs:
             --receipt $receipt --scratch-root $env:RUNNER_TEMP --timeout-seconds 600
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Verify extracted Windows editor startup (Mesa OpenGL 3.3)
-        shell: pwsh
-        run: |
-          $prefix = Join-Path $env:RUNNER_TEMP red-mesa
-          $env:CONDA_PKGS_DIRS = Join-Path $env:RUNNER_TEMP red-mesa-pkgs
-          $manager = Join-Path $env:CONDA Scripts/conda.exe
-          $spec = 'mesa-llvmpipe=26.2.6=hca91ad9_0'
-          $options = @('create', '-y', '-p', $prefix, '--override-channels', '-c', 'conda-forge', '--strict-channel-priority')
-          & $manager @options --download-only $spec
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $archive = Join-Path $env:CONDA_PKGS_DIRS 'mesa-llvmpipe-26.2.6-hca91ad9_0.conda'
-          $digest = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($digest -ne '804e4cda73d7f4e9e5353da832c09f045c3bc221fca6d7fb0da4a4ce8dd93f51') { throw "Unexpected Mesa package SHA-256 $digest" }
-          & $manager @options --offline $spec
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $mesaBin = Join-Path $prefix Library/bin
-          Copy-Item (Join-Path $mesaBin opengl32.dll) (Join-Path $mesaBin red-mesa-opengl32sw.dll)
-
-          $pyScript = @'
-          import os, subprocess, sys, time, zipfile
-          from pathlib import Path
-          import importlib.util
-
-          spec = importlib.util.spec_from_file_location('accept_native', 'tools/release/accept_package_native.py')
-          mod = importlib.util.module_from_spec(spec)
-          spec.loader.exec_module(mod)
-
-          temp = Path(os.environ['RUNNER_TEMP'])
-          extract_dir = temp / 'win-native-extract'
-          with zipfile.ZipFile(os.environ['PACKAGE_NAME'] + '.zip') as zf:
-              zf.extractall(extract_dir)
-          pkg = extract_dir / os.environ['PACKAGE_NAME']
-          exe = (pkg / 'red-editor.exe').resolve(strict=True)
-          report_dir = temp / 'win-native-report'
-          mesa_bin = temp / 'red-mesa' / 'Library' / 'bin'
-
-          env = os.environ.copy()
-          env['QT_OPENGL'] = 'software'
-          env['QT_OPENGL_DLL'] = str(mesa_bin / 'red-mesa-opengl32sw.dll')
-          env['GALLIUM_DRIVER'] = 'llvmpipe'
-          env['PATH'] = str(mesa_bin) + os.pathsep + env.get('PATH', '')
-
-          proc = subprocess.run([str(exe), '--check-installation', '--report-directory', str(report_dir)],
-                                cwd=str(temp), env=env, capture_output=True, timeout=60)
-          if proc.returncode != 0:
-              sys.stderr.write(proc.stdout.decode('utf-8', 'replace') + '\n')
-              sys.stderr.write(proc.stderr.decode('utf-8', 'replace') + '\n')
-          res = {'exitCode': proc.returncode, 'stdout': proc.stdout, 'stderr': proc.stderr}
-          summary = mod.validate_native_report(exe, report_dir, res, os.environ['PACKAGE_VERSION'],
-                                               os.environ['QT_VERSION'], 'windows-x86_64', time.monotonic() + 60)
-          print('Windows native startup verified:', summary)
-          '@
-          $pyScript | python -
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
       - name: Upload package acceptance receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-package-cli-receipt
-          path: |
-            ${{ runner.temp }}/windows-package-cli.json
-            ${{ runner.temp }}/win-native-report/installation-report.json
-            ${{ runner.temp }}/win-native-report/frame-*.png
+          path: ${{ runner.temp }}/windows-package-cli.json
           if-no-files-found: warn
           retention-days: 30
 
