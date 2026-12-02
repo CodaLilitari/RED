@@ -23,6 +23,11 @@ with the agent's equivalent where there is one.
 | Export Level as DXF / Import DXF | `export-dxf`, `dxf-inspect`, `dxf-import` | covered |
 | Export Sectors as 3DO / OBJ | `export-sectors-model` (`.3do` and `.obj`, Qt-free in `sed_core`) | covered |
 | Export Clean Floorplan / 16-bit Heightmap PNG | `export-floorplan` (`sed_export_floorplan`: China-ink floorplan + 16-bit heightmap PNG) | covered |
+| Deep Thing Resize Family (`thing_resize_variant`) | `thing-resize` (`sed_thing_resize`: template + 3DO + PUP/KEY + SND/WAV + AI + projectile/explosion scale) | covered |
+| Zero-Z-Fight Surface Decal & Brush Bake | `surface-stamp-decal` (`sed_surface_stamp_decal`: RGB565 MAT composite + UV backup) | covered |
+| Multi-Layer Terrain Splat Atlas Bake | `terrain-bake-atlas` (`sed_terrain_bake_atlas`: barycentric K-layer RGB565 MAT bake) | covered |
+| GeoSith Gameplay Assistants (Destructible Wall, Slash Grate, Conveyor, Wind, Hazard, Teleporter) | `destructible-wall` / `slash-grate` / `conveyor` / `wind-tunnel` / `hazard-sector` / `teleporter` (`sed_destructible_wall` .. `sed_teleporter`) | covered |
+| Wall-Mounted `.redpreset` Assemblies | `preset-capture`, `preset-mount` (`sed_preset_capture`, `sed_preset_mount`: SHA-256 verified capture & wall-aligned portal mount) | covered |
 | Export Heightmap Terrain Model (3DO) | `terrain-3do`, `terrain-3do-tiles` | covered |
 | Mount Archive / Add Resource Root | per request: `resourceArchives`, `resourceRoots`, `gobs` | covered |
 | Level Statistics / Health / Craft Critic | `statistics`, `level-metrics`, `craft-audit` (`sed_craft_audit`) | covered (agent has full Anti-1997 Craft Critic; see `docs/lumen_grade_workflow.md`) |

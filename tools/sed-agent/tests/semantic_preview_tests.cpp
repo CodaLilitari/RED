@@ -401,7 +401,10 @@ void testDiscovery()
             "mat-batch-cmp", "mat-fullbright", "terrain-3do-tiles", "cutscene-dialogue-script",
             "export-sectors-model", "model-clip-sectors", "craft-audit",
             "uv-align-edge", "carve-polygon", "hollow-block", "split-oversized-faces",
-            "light-loss-cuts", "cog-wiring-graph", "template-provenance", "mat-convert-16bit", "export-floorplan" } )
+            "light-loss-cuts", "cog-wiring-graph", "template-provenance", "mat-convert-16bit", "export-floorplan",
+            "thing-resize", "surface-stamp-decal", "terrain-bake-atlas",
+            "destructible-wall", "slash-grate", "conveyor", "wind-tunnel", "hazard-sector", "teleporter",
+            "preset-capture", "preset-mount" } )
     {
         check(inventory.contains(name), std::string("command inventory includes ") + name);
     }

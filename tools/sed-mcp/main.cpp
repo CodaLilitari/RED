@@ -310,6 +310,51 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
         if (request.find("cmpPath") && !path(request, "cmpPath")) return false;
         if (request.find("levelCmpPath") && !path(request, "levelCmpPath")) return false;
     }
+    if (tool == "sed_thing_resize")
+    {
+        if (const Json* ts = request.find("templateSource"))
+        {
+            if (ts->type == Json::Type::String) { if (!path(request, "templateSource")) return false; }
+            else if (!boundFile(request, "templateSource")) return false;
+        }
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+        if (request.find("projectDir") && !path(request, "projectDir", true)) return false;
+    }
+    if (tool == "sed_surface_stamp_decal")
+    {
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+        if (request.find("cmpPath") && !path(request, "cmpPath")) return false;
+        if (request.find("matOutputPath") && !path(request, "matOutputPath", true)) return false;
+        if (request.find("projectDir") && !path(request, "projectDir", true)) return false;
+        if (auto it = request.object.find("decals"); it != request.object.end() && it->second.type == Json::Type::Array)
+            for (auto& entry : it->second.array)
+                if (entry.isObject() && entry.find("imagePath") && !path(entry, "imagePath")) return false;
+    }
+    if (tool == "sed_terrain_bake_atlas")
+    {
+        if (auto it = request.object.find("layers"); it != request.object.end() && it->second.type == Json::Type::Array)
+            for (auto& entry : it->second.array)
+                if (entry.isObject() && entry.find("pngPath") && !path(entry, "pngPath")) return false;
+    }
+    if (tool == "sed_destructible_wall" || tool == "sed_slash_grate" || tool == "sed_conveyor"
+        || tool == "sed_wind_tunnel" || tool == "sed_hazard_sector" || tool == "sed_teleporter")
+    {
+        if (request.find("assetOutputDir") && !path(request, "assetOutputDir", true)) return false;
+    }
+    if (tool == "sed_preset_capture")
+    {
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+    }
+    if (tool == "sed_preset_mount")
+    {
+        if (request.find("presetPath") && !path(request, "presetPath")) return false;
+        if (request.find("projectDir") && !path(request, "projectDir", true)) return false;
+        if (const Json* ts = request.find("templateSource"))
+        {
+            if (ts->type == Json::Type::String) { if (!path(request, "templateSource")) return false; }
+            else if (!boundFile(request, "templateSource")) return false;
+        }
+    }
     if (tool == "sed_model_lighting_plan" || tool == "sed_model_lighting_apply")
     {
         auto wbIt = request.object.find("worldBake");
@@ -1907,6 +1952,60 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         }
         return runWrite(name, arguments, "export-floorplan", { workspaceRelativeArg(path), workspaceRelativeArg(outPath) }, isError);
     }
+    if (name == "sed_thing_resize")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_thing_resize requires a 'request' object"); }
+        if (const Json* outArg = findArg(arguments, "output"))
+        {
+            if (outArg->type != Json::Type::String || outArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_thing_resize 'output' must be a non-empty path string"); }
+            if (!writeOk(outArg->str)) { isError = true; return policyError; }
+            return runWrite(name, arguments, "thing-resize", { workspaceRelativeArg(path), "-", workspaceRelativeArg(outArg->str) }, isError, request);
+        }
+        return runAgent("thing-resize", { workspaceRelativeArg(path), "-" }, isError, request);
+    }
+    if (name == "sed_surface_stamp_decal")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_surface_stamp_decal requires a 'request' object"); }
+        std::string outPath;
+        if (!requiredPathArg(arguments, "output", outPath)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!writeOk(outPath)) { isError = true; return policyError; }
+        return runWrite(name, arguments, "surface-stamp-decal", { workspaceRelativeArg(path), "-", workspaceRelativeArg(outPath) }, isError, request);
+    }
+    if (name == "sed_terrain_bake_atlas")
+    {
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_terrain_bake_atlas requires a 'request' object"); }
+        std::string outPath;
+        if (!requiredPathArg(arguments, "output", outPath)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!writeOk(outPath)) { isError = true; return policyError; }
+        return runWrite(name, arguments, "terrain-bake-atlas", { "-", workspaceRelativeArg(outPath) }, isError, request);
+    }
+    if (name == "sed_destructible_wall" || name == "sed_slash_grate" || name == "sed_conveyor"
+        || name == "sed_wind_tunnel" || name == "sed_hazard_sector" || name == "sed_teleporter"
+        || name == "sed_preset_capture" || name == "sed_preset_mount")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", name + " requires a 'request' object"); }
+        std::string outPath;
+        if (!requiredPathArg(arguments, "output", outPath)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!writeOk(outPath)) { isError = true; return policyError; }
+        std::string cliCmd = name.substr(4);
+        for (char& ch : cliCmd) if (ch == '_') ch = '-';
+        return runWrite(name, arguments, cliCmd, { workspaceRelativeArg(path), "-", workspaceRelativeArg(outPath) }, isError, request);
+    }
     if (name == "sed_item_placement_check")
     {
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
@@ -2152,6 +2251,28 @@ Json toolCatalog()
         schema({ "request" }, { "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_export_floorplan", "Export a clean China-ink 2D top-down floorplan PNG or 16-bit grayscale floor heightmap PNG (agent export-floorplan).",
         schema({ "path", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_thing_resize", "Plan or apply a deep resource-family scaled variant for a placed Thing (agent thing-resize).",
+        schema({ "path", "request" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_surface_stamp_decal", "Composite projected decals and radial brush strokes onto a face MAT into a deduplicated 16-bit RGB565 MAT with remapped UVs (agent surface-stamp-decal).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_terrain_bake_atlas", "Barycentrically splat multi-layer terrain vertex weights into a <= 2048x2048 16-bit RGB565 MAT with mipmaps (agent terrain-bake-atlas).",
+        schema({ "request", "output" }, { "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_destructible_wall", "Convert selected sectors into a Voronoi-fractured destructible _walkstruct 3DO wall with debris shards and red_destructible.cog (agent destructible-wall).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_slash_grate", "Configure an impassable two-sided grate adjoin wired to 00_slashgrate.cog for saber-cuttable vents (agent slash-grate).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_conveyor", "Project a world belt vector onto selected surfaces and idempotently wire 00_conveyor.cog / SlideWall (agent conveyor).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_wind_tunnel", "Configure 3D SectorThrust across selected sectors and wire startup-persistent red_wind.cog (agent wind-tunnel).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_hazard_sector", "Configure lava, underwater acid, or electricity hazard sectors with tint, FX, and periodic DamageThing red_hazard.cog (agent hazard-sector).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_teleporter", "Configure a one-way or two-way ghost teleporter pair wired to red_teleport.cog with exit-radius hysteresis (agent teleporter).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_preset_capture", "Capture selected sectors, Things, PlacedCogs, templates, and custom assets into a SHA-256-verified .redpreset assembly (agent preset-capture).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_preset_mount", "Align and mount a .redpreset assembly onto a target wall surface, carving and adjoining the portal and remapping references (agent preset-mount).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_model_lint", "Audit selected native 3DO models (including optional deep Parsec checks) and loose MAT dependencies (agent model-lint).",
         schema({ "paths" }, { "paths", "checkMaterials", "parsec" })));
     tools.array.push_back(tool("sed_mat_fullbright", "List which indexed8 MATs draw palette entries a colormap shows at full brightness (agent mat-fullbright).",

@@ -1341,7 +1341,18 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "cog-wiring-graph", "red-agent cog-wiring-graph <level> [request.json|-]", "Build the spatial 3D/2D hub-and-spoke COG wiring graph across placed COGs and Things/Sectors/Surfaces, with optional reverse entity lookup." },
         { "template-provenance", "red-agent template-provenance <level> <request.json|->", "Resolve root-to-leaf template inheritance chain, per-field defining source and override history, plus optional placed Thing instance overrides." },
         { "mat-convert-16bit", "red-agent mat-convert-16bit <request.json|-> [new-output.mat]", "Check 8-bit indexed MAT palette mismatch against a level CMP and losslessly promote all cels and mips to 16-bit RGB565/ARGB1555." },
-        { "export-floorplan", "red-agent export-floorplan <level> [request.json|-] <new-output.png>", "Export a clean China-ink 2D top-down floorplan PNG (with coplanar adjoin suppression and Z slicing) or a 16-bit grayscale floor heightmap PNG." }
+        { "export-floorplan", "red-agent export-floorplan <level> [request.json|-] <new-output.png>", "Export a clean China-ink 2D top-down floorplan PNG (with coplanar adjoin suppression and Z slicing) or a 16-bit grayscale floor heightmap PNG." },
+        { "thing-resize", "red-agent thing-resize <level> <request.json|-> [new-output]", "Plan or apply a deep resource-family scaled variant for a placed Thing (template, 3DO, PUP/KEY, SND/WAV, AI, projectiles, capped explosions, grounded floor contact)." },
+        { "surface-stamp-decal", "red-agent surface-stamp-decal <level> <request.json|-> <new-output>", "Composite projected decals and radial brush strokes onto a face's base MAT into a deduplicated 16-bit RGB565 MAT with mipmaps and remapped texel UVs (zero z-fighting)." },
+        { "terrain-bake-atlas", "red-agent terrain-bake-atlas <request.json|-> <new-output.mat>", "Barycentrically splat multi-layer terrain vertex weights into a <= 2048x2048 16-bit RGB565 MAT with mipmaps." },
+        { "destructible-wall", "red-agent destructible-wall <level> <request.json|-> <new-output>", "Convert selected sectors into a Voronoi-fractured destructible _walkstruct 3DO wall with convex debris shards and saber/explosion-gated red_destructible.cog." },
+        { "slash-grate", "red-agent slash-grate <level> <request.json|-> <new-output>", "Configure an impassable two-sided grate adjoin and wire stock 00_slashgrate.cog for saber-cuttable vents." },
+        { "conveyor", "red-agent conveyor <level> <request.json|-> <new-output>", "Project a world belt vector onto selected surfaces and idempotently wire 00_conveyor.cog / SlideWall." },
+        { "wind-tunnel", "red-agent wind-tunnel <level> <request.json|-> <new-output>", "Configure 3D SectorThrust across selected sectors and wire startup-persistent red_wind.cog." },
+        { "hazard-sector", "red-agent hazard-sector <level> <request.json|-> <new-output>", "Configure lava, underwater acid, or electricity hazard sectors with tint, FX, and periodic DamageThing red_hazard.cog." },
+        { "teleporter", "red-agent teleporter <level> <request.json|-> <new-output>", "Configure a one-way or two-way ghost teleporter pair wired to red_teleport.cog with exit-radius hysteresis anti-ping-pong." },
+        { "preset-capture", "red-agent preset-capture <level> <request.json|-> <new-output.redpreset>", "Capture selected sectors, Things, PlacedCogs, templates, and custom assets into a SHA-256-verified mounting-face .redpreset assembly." },
+        { "preset-mount", "red-agent preset-mount <level> <request.json|-> <new-output>", "Align and mount a .redpreset assembly onto a target wall surface, carving and adjoining the portal, remapping COG/Thing indices, and provisioning custom assets." }
     };
     return commands;
 }

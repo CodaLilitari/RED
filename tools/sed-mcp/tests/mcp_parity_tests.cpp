@@ -310,6 +310,9 @@ void catalogAndDiscovery()
         "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_model_lint",
         "sed_uv_align_edge", "sed_carve_polygon", "sed_hollow_block", "sed_split_oversized_faces",
         "sed_light_loss_cuts", "sed_cog_wiring_graph", "sed_template_provenance", "sed_mat_convert_16bit", "sed_export_floorplan",
+        "sed_thing_resize", "sed_surface_stamp_decal", "sed_terrain_bake_atlas",
+        "sed_destructible_wall", "sed_slash_grate", "sed_conveyor", "sed_wind_tunnel", "sed_hazard_sector", "sed_teleporter",
+        "sed_preset_capture", "sed_preset_mount",
         "sed_lower_split_cogs", "sed_play_from_here", "sed_cog_trace_parse", "sed_model_dissolve",
         "sed_model_transplant_hierarchy", "sed_mat_recipe_compile", "sed_mat_batch_cmp", "sed_mat_fullbright", "sed_terrain_3do_tiles",
         "sed_cutscene_dialogue_script",
@@ -1585,6 +1588,97 @@ void communityParityRoutes()
                 && !mcpMat16.find("paletteMismatch")->find("mismatchWarning")->boolean
                 && fs::exists(g_workspace / "test_rgb565.mat"),
             "sed_mat_convert_16bit assesses palette mismatch and promotes indexed8 MAT to 16-bit RGB565");
+
+        // Batch C2 CLI <-> MCP parity routes
+        const auto mcpDecal = call("sed_surface_stamp_decal", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "sector": 0, "surface": 0,
+                "overrideWidth": 32, "overrideHeight": 32, "mipmaps": 2,
+                "matOutputPath": "baked_decal.mat",
+                "strokes": [ { "worldCenter": [0.0, 0.0, 0.0], "radiusJku": 0.4, "rgb": [220, 40, 30], "strength": 1.0 } ]
+            },
+            "output": "decal_stamped.jkl"
+        })"));
+        check(mcpDecal.find("ok") && mcpDecal.find("ok")->boolean
+                && fs::exists(g_workspace / "baked_decal.mat")
+                && fs::exists(g_workspace / "decal_stamped.jkl"),
+            "sed_surface_stamp_decal bakes deduplicated 16-bit MAT and updates surface UVs");
+
+        const auto mcpAtlas = call("sed_terrain_bake_atlas", object(R"({
+            "request": {
+                "origin": [0, 0, 0], "cellSize": 1.0, "headroom": 2.0,
+                "columns": 1, "rows": 1, "heights": [0],
+                "resolution": 64,
+                "layers": [
+                    { "name": "grass", "solidRgb": [40, 160, 40], "vertexWeights": [1, 1, 0, 0] },
+                    { "name": "rock", "solidRgb": [120, 110, 100], "vertexWeights": [0, 0, 1, 1] }
+                ]
+            },
+            "output": "terrain_atlas.mat"
+        })"));
+        check(mcpAtlas.find("ok") && mcpAtlas.find("ok")->boolean
+                && mcpAtlas.find("width")->number == 64
+                && fs::exists(g_workspace / "terrain_atlas.mat"),
+            "sed_terrain_bake_atlas bakes multi-layer RGB565 terrain MAT");
+
+        const auto mcpConveyor = call("sed_conveyor", object(R"({
+            "path": "level.jkl",
+            "request": { "surfaces": [ {"sector": 0, "surface": 0} ], "worldDirection": [1, 0, 0], "speed": 1.5 },
+            "output": "conveyor.jkl"
+        })"));
+        check(mcpConveyor.find("ok") && mcpConveyor.find("ok")->boolean
+                && fs::exists(g_workspace / "conveyor.jkl"),
+            "sed_conveyor wires 00_conveyor.cog on target surface");
+
+        const auto mcpWind = call("sed_wind_tunnel", object(R"({
+            "path": "level.jkl",
+            "request": { "sectors": [0], "direction": [0, 0, 1], "speed": 4.0 },
+            "output": "wind.jkl"
+        })"));
+        check(mcpWind.find("ok") && mcpWind.find("ok")->boolean
+                && fs::exists(g_workspace / "wind.jkl"),
+            "sed_wind_tunnel wires red_wind.cog and SectorThrust");
+
+        const auto mcpHazard = call("sed_hazard_sector", object(R"({
+            "path": "level.jkl",
+            "request": { "sectors": [0], "kind": "lava", "damagePerTick": 12.0, "tickIntervalSec": 0.5 },
+            "output": "hazard.jkl"
+        })"));
+        check(mcpHazard.find("ok") && mcpHazard.find("ok")->boolean
+                && fs::exists(g_workspace / "hazard.jkl"),
+            "sed_hazard_sector configures lava hazard sector and red_hazard.cog");
+
+        const auto mcpTeleport = call("sed_teleporter", object(R"({
+            "path": "level.jkl",
+            "request": { "sectorA": 0, "sectorB": 0, "positionA": [-0.3, 0, 0], "positionB": [0.3, 0, 0], "twoWay": true },
+            "output": "teleporter.jkl"
+        })"));
+        check(mcpTeleport.find("ok") && mcpTeleport.find("ok")->boolean
+                && mcpTeleport.find("padAThing")->number >= 0
+                && mcpTeleport.find("padBThing")->number >= 0
+                && fs::exists(g_workspace / "teleporter.jkl"),
+            "sed_teleporter spawns ghost pads and wires red_teleport.cog");
+
+        writeFile(g_workspace / "resize.tpl", "none none\nghost none size=0.1 movesize=0.1 height=0.2\n");
+        const auto mcpResize = call("sed_thing_resize", object(R"({
+            "path": "teleporter.jkl",
+            "request": { "thing": 0, "scale": 1.5, "templateSource": "resize.tpl" }
+        })"));
+        check(mcpResize.find("ok") && mcpResize.find("ok")->boolean
+                && stringField(mcpResize, "sourceTemplateName") == "ghost"
+                && !stringField(mcpResize, "derivedTemplateName").empty(),
+            "sed_thing_resize plans deep scaled variant for Thing 0");
+
+        const auto mcpPresetCap = call("sed_preset_capture", object(R"({
+            "path": "level.jkl",
+            "request": { "sectors": [0], "mountingFace": {"sector": 0, "surface": 2}, "name": "test_room", "format": "json" },
+            "output": "test_room.redpreset"
+        })"));
+        check(mcpPresetCap.find("ok") && mcpPresetCap.find("ok")->boolean
+                && !stringField(mcpPresetCap, "manifestSha256Hex").empty()
+                && fs::exists(g_workspace / "test_room.redpreset"),
+            "sed_preset_capture writes SHA-256-verified .redpreset JSON assembly");
     }
 }
 } // namespace

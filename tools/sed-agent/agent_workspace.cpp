@@ -46,6 +46,10 @@
 #include "sed/level/cog_wiring_overlay.hpp"
 #include "sed/assets/template_provenance.hpp"
 #include "sed/assets/mat_palette_check.hpp"
+#include "sed/assets/thing_resize_variant.hpp"
+#include "sed/level/surface_texture_bake.hpp"
+#include "sed/level/geosith_gameplay_assistants.hpp"
+#include "sed/level/assembly_preset.hpp"
 #include "sed/render/floorplan_export.hpp"
 #include "sed/assets/episode.hpp"
 #include "sed/assets/jpeg.hpp"
@@ -9088,6 +9092,1007 @@ Json cmdExportFloorplan(const std::vector<std::string>& args)
     return out;
 }
 
+namespace
+{
+
+std::vector<std::int32_t> parseInt32Array(const Json& arr, const char* context)
+{
+    if ( arr.type != Json::Type::Array )
+        fail(kExitUsage, std::string(context) + " must be an array of integers");
+    std::vector<std::int32_t> out;
+    out.reserve(arr.array.size());
+    for ( const Json& v : arr.array )
+    {
+        if ( v.type != Json::Type::Number || !std::isfinite(v.number) || std::floor(v.number) != v.number )
+            fail(kExitUsage, std::string(context) + " entries must be integers");
+        out.push_back(static_cast<std::int32_t>(v.number));
+    }
+    return out;
+}
+
+sed::SurfaceRef parseSurfaceRefObject(const Json& obj, const char* context)
+{
+    if ( !obj.isObject() )
+        fail(kExitUsage, std::string(context) + " must be a {sector, surface} object");
+    const Json* sec = obj.find("sector");
+    const Json* surf = obj.find("surface");
+    if ( !sec || sec->type != Json::Type::Number || !std::isfinite(sec->number) || std::floor(sec->number) != sec->number
+        || !surf || surf->type != Json::Type::Number || !std::isfinite(surf->number) || std::floor(surf->number) != surf->number )
+        fail(kExitUsage, std::string(context) + " requires integer 'sector' and 'surface'");
+    return sed::SurfaceRef{ static_cast<std::int32_t>(sec->number), static_cast<std::int32_t>(surf->number) };
+}
+
+sed::assets::ResourceLocator buildOptionalResourceLocator(const Json& request, bool& hasSources)
+{
+    sed::assets::ResourceLocator locator;
+    hasSources = false;
+    if ( const Json* roots = request.find("resourceRoots") )
+    {
+        if ( roots->type != Json::Type::Array )
+            fail(kExitUsage, "'resourceRoots' must be an array of paths");
+        for ( const Json& r : roots->array )
+        {
+            if ( r.type != Json::Type::String || r.str.empty() )
+                fail(kExitUsage, "'resourceRoots' entries must be non-empty strings");
+            locator.addRoot(fs::path(r.str));
+            hasSources = true;
+        }
+    }
+    if ( const Json* gobs = request.find("gobs") )
+    {
+        if ( gobs->type != Json::Type::Array )
+            fail(kExitUsage, "'gobs' must be an array of archive paths");
+        for ( const Json& g : gobs->array )
+        {
+            if ( g.type != Json::Type::String || g.str.empty() )
+                fail(kExitUsage, "'gobs' entries must be non-empty strings");
+            const fs::path archivePath(g.str);
+            const std::string bytes = readArchiveBytes(archivePath);
+            admitCapturedArchive(bytes, archivePath);
+            locator.mountGob(sed::assets::GobArchive::fromBytes(toBytes(bytes), archivePath));
+            hasSources = true;
+        }
+    }
+    return locator;
+}
+
+sed::assets::Templates loadOptionalTemplatesFromRequest(const Json& request)
+{
+    sed::assets::Templates templates;
+    if ( const Json* ts = request.find("templateSource") )
+    {
+        if ( ts->type == Json::Type::String && !ts->str.empty() )
+        {
+            const std::string tplText = readFileBytes(fs::path(ts->str), 16u << 20);
+            std::istringstream iss(tplText);
+            templates = sed::assets::loadTemplates(iss);
+        }
+        else if ( ts->isObject() )
+        {
+            templates = loadTemplateSource(*ts)->database;
+        }
+        else
+        {
+            fail(kExitUsage, "'templateSource' must be a path string or bound file object");
+        }
+    }
+    return templates;
+}
+
+sed::assets::RgbaImage makeSolidRgbaImage(std::int32_t width, std::int32_t height, std::array<std::uint8_t, 4> rgba)
+{
+    sed::assets::RgbaImage img{};
+    img.width = width;
+    img.height = height;
+    img.rgba.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u);
+    for ( std::size_t i = 0; i < static_cast<std::size_t>(width) * static_cast<std::size_t>(height); ++i )
+    {
+        img.rgba[i * 4 + 0] = rgba[0];
+        img.rgba[i * 4 + 1] = rgba[1];
+        img.rgba[i * 4 + 2] = rgba[2];
+        img.rgba[i * 4 + 3] = rgba[3];
+    }
+    return img;
+}
+
+std::array<std::uint8_t, 3> parseRgbArray(const Json& arr, const char* context)
+{
+    if ( arr.type != Json::Type::Array || arr.array.size() != 3 )
+        fail(kExitUsage, std::string(context) + " must be an [r, g, b] array of 3 integers in 0..255");
+    std::array<std::uint8_t, 3> out{};
+    for ( std::size_t i = 0; i < 3; ++i )
+    {
+        const Json& v = arr.array[i];
+        if ( v.type != Json::Type::Number || !std::isfinite(v.number) || v.number < 0.0 || v.number > 255.0 )
+            fail(kExitUsage, std::string(context) + " channel must be in 0..255");
+        out[i] = static_cast<std::uint8_t>(std::lround(v.number));
+    }
+    return out;
+}
+
+Json vec3ToJson(const sed::TVector& v)
+{
+    Json arr = Json::makeArray();
+    arr.array = { Json::makeNumber(v.x), Json::makeNumber(v.y), Json::makeNumber(v.z) };
+    return arr;
+}
+
+Json surfaceRefToJson(const sed::SurfaceRef& ref)
+{
+    Json o = Json::makeObject();
+    o.set("sector", Json::makeNumber(static_cast<double>(ref.sector)));
+    o.set("surface", Json::makeNumber(static_cast<double>(ref.surface)));
+    return o;
+}
+
+void maybeWriteAssistantCog(
+    const Json& request,
+    const std::string& scriptName,
+    const std::string& scriptText,
+    Json& writtenAssets)
+{
+    if ( scriptName.empty() || scriptText.empty() ) return;
+    if ( const Json* dir = request.find("assetOutputDir") )
+    {
+        if ( dir->type != Json::Type::String || dir->str.empty() )
+            fail(kExitUsage, "'assetOutputDir' must be a non-empty directory path string");
+        const fs::path cogDir = fs::path(dir->str) / "cog";
+        std::error_code ec;
+        fs::create_directories(cogDir, ec);
+        const fs::path dst = cogDir / scriptName;
+        checkNewOutputTarget(dst, dst, false);
+        writeNewFileAtomic(dst, scriptText);
+        writtenAssets.array.push_back(Json::makeString(pathForDiagnostic(dst)));
+    }
+}
+
+Json finishGeosithAssistant(
+    const char* commandName,
+    const OpenedDocument& doc,
+    const sed::Level& edited,
+    const fs::path& inputPath,
+    const fs::path& outputPath,
+    const Json& request,
+    const sed::level::GeosithAssistantResult& res)
+{
+    if ( !res.ok )
+        failCoded(kExitRefusal, "geosithAssistantRefused", res.error.empty() ? "GeoSith assistant refused" : res.error);
+    Json writtenAssets = Json::makeArray();
+    maybeWriteAssistantCog(request, res.generatedScriptName, res.generatedScriptText, writtenAssets);
+    const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString(commandName));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("placedCogIndex", Json::makeNumber(static_cast<double>(res.placedCogIndex)));
+    Json replaced = Json::makeArray();
+    for ( const std::int32_t idx : res.replacedCogIndices )
+        replaced.array.push_back(Json::makeNumber(static_cast<double>(idx)));
+    out.set("replacedCogIndices", std::move(replaced));
+    out.set("generatedScriptName", Json::makeString(res.generatedScriptName));
+    out.set("generatedScriptText", Json::makeString(res.generatedScriptText));
+    if ( !res.projectedDirections.empty() )
+    {
+        Json dirs = Json::makeArray();
+        for ( const auto& d : res.projectedDirections ) dirs.array.push_back(vec3ToJson(d));
+        out.set("projectedDirections", std::move(dirs));
+    }
+    if ( res.padAThing >= 0 ) out.set("padAThing", Json::makeNumber(static_cast<double>(res.padAThing)));
+    if ( res.padBThing >= 0 ) out.set("padBThing", Json::makeNumber(static_cast<double>(res.padBThing)));
+    out.set("writtenAssets", std::move(writtenAssets));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputSha256", Json::makeString(outSha));
+    return out;
+}
+
+} // namespace
+
+Json cmdThingResize(const std::vector<std::string>& args)
+{
+    if ( args.size() < 2 || args.size() > 3 )
+        fail(kExitUsage, "thing-resize requires <level> <request.json|-> [new-output]");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "thing-resize request must be a JSON object");
+    checkSchemaVersion(request);
+
+    const std::int32_t thingIndex = int32Field(request, "thing", 0);
+    sed::assets::ThingResizeOptions opts{};
+    if ( request.find("scale") ) opts.scale = numberField(request, "scale", 0);
+    auto optBool = [&](const char* key, bool& dst) {
+        if ( const Json* v = request.find(key) )
+        {
+            if ( v->type != Json::Type::Bool ) fail(kExitUsage, std::string("thing-resize '") + key + "' must be boolean");
+            dst = v->boolean;
+        }
+    };
+    optBool("scaleHealth", opts.scaleHealth);
+    optBool("collapseToLod0", opts.collapseToLod0);
+    optBool("collapseToLod0WhenEnlarged", opts.collapseToLod0WhenEnlarged);
+    optBool("scaleAnimations", opts.scaleAnimations);
+    optBool("scaleSoundAndAudio", opts.scaleSoundAndAudio);
+    optBool("scaleAi", opts.scaleAi);
+    optBool("scaleProjectilesAndExplosions", opts.scaleProjectilesAndExplosions);
+    optBool("scaleActorDropCogs", opts.scaleActorDropCogs);
+    if ( const Json* s = request.find("customSuffix") )
+    {
+        if ( s->type != Json::Type::String ) fail(kExitUsage, "thing-resize 'customSuffix' must be a string");
+        opts.customSuffix = s->str;
+    }
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
+    bool hasLocator = false;
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+    (void)hasLocator;
+
+    const auto plan = sed::assets::planScaledThingFamily(edited, templates, locator, thingIndex, opts);
+    if ( !plan.ok )
+        failCoded(kExitRefusal, plan.errorCode.empty() ? "thingResizePlanFailed" : plan.errorCode,
+            plan.error.empty() ? "Thing resize plan refused" : plan.error);
+
+    bool doApply = (args.size() == 3);
+    if ( const Json* a = request.find("apply") )
+    {
+        if ( a->type != Json::Type::Bool ) fail(kExitUsage, "thing-resize 'apply' must be boolean");
+        doApply = a->boolean;
+    }
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("thing-resize"));
+    out.set("applied", Json::makeBool(doApply));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("thingIndex", Json::makeNumber(static_cast<double>(plan.thingIndex)));
+    out.set("scale", Json::makeNumber(plan.scale));
+    out.set("clampedPlaybackScale", Json::makeNumber(plan.clampedPlaybackScale));
+    out.set("explosionCapScale", Json::makeNumber(plan.explosionCapScale));
+    out.set("sourceTemplateName", Json::makeString(plan.sourceTemplateName));
+    out.set("derivedTemplateName", Json::makeString(plan.derivedTemplateName));
+    out.set("supportHeight", Json::makeNumber(plan.supportHeight));
+    out.set("originalPosition", vec3ToJson(plan.originalPosition));
+    out.set("groundedPosition", vec3ToJson(plan.groundedPosition));
+    out.set("deltaZ", Json::makeNumber(plan.deltaZ));
+    out.set("derivedTemplateCount", Json::makeNumber(static_cast<double>(plan.derivedTemplates.size())));
+    out.set("stagedFileCount", Json::makeNumber(static_cast<double>(plan.stagedFiles.size())));
+
+    Json stagedJson = Json::makeArray();
+    for ( const auto& f : plan.stagedFiles )
+    {
+        Json row = Json::makeObject();
+        row.set("relativePath", Json::makeString(pathForDiagnostic(f.relativePath)));
+        row.set("assetName", Json::makeString(f.assetName));
+        row.set("bytes", Json::makeNumber(static_cast<double>(f.bytes.size())));
+        stagedJson.array.push_back(std::move(row));
+    }
+    out.set("stagedFiles", std::move(stagedJson));
+
+    Json warningsJson = Json::makeArray();
+    for ( const auto& w : plan.warnings ) warningsJson.array.push_back(Json::makeString(w));
+    out.set("warnings", std::move(warningsJson));
+
+    if ( doApply )
+    {
+        if ( args.size() != 3 )
+            fail(kExitUsage, "thing-resize with apply=true requires <new-output>");
+        const fs::path outputPath = levelPath(args[2]);
+        fs::path projectDir = outputPath.parent_path();
+        if ( const Json* pd = request.find("projectDir") )
+        {
+            if ( pd->type != Json::Type::String || pd->str.empty() )
+                fail(kExitUsage, "thing-resize 'projectDir' must be a non-empty directory path");
+            projectDir = fs::path(pd->str);
+        }
+        const auto receipt = sed::assets::applyScaledThingFamily(edited, templates, plan, projectDir);
+        if ( !receipt.ok )
+            failCoded(kExitRefusal, receipt.errorCode.empty() ? "thingResizeApplyFailed" : receipt.errorCode,
+                receipt.error.empty() ? "Thing resize apply refused" : receipt.error);
+        const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+        out.set("appliedTemplateName", Json::makeString(receipt.appliedTemplateName));
+        out.set("appliedPosition", vec3ToJson(receipt.appliedPosition));
+        out.set("templatesAdded", Json::makeNumber(static_cast<double>(receipt.templatesAdded)));
+        Json written = Json::makeArray();
+        for ( const auto& p : receipt.writtenFiles ) written.array.push_back(Json::makeString(pathForDiagnostic(p)));
+        out.set("writtenFiles", std::move(written));
+        out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+        out.set("outputSha256", Json::makeString(outSha));
+    }
+    return out;
+}
+
+Json cmdSurfaceStampDecal(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "surface-stamp-decal requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "surface-stamp-decal request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    const sed::SurfaceRef target{
+        int32Field(request, "sector", 0),
+        int32Field(request, "surface", 0)
+    };
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+
+    sed::level::DecalStampOptions opts{};
+    if ( request.find("maxResolution") ) opts.maxResolution = int32Field(request, "maxResolution", 0);
+    if ( request.find("overrideWidth") ) opts.overrideWidth = int32Field(request, "overrideWidth", 0);
+    if ( request.find("overrideHeight") ) opts.overrideHeight = int32Field(request, "overrideHeight", 0);
+    if ( request.find("mipmaps") ) opts.mipmaps = int32Field(request, "mipmaps", 0);
+    if ( const Json* v = request.find("neutralGreys") )
+    {
+        if ( v->type != Json::Type::Bool ) fail(kExitUsage, "'neutralGreys' must be boolean");
+        opts.neutralGreys = v->boolean;
+    }
+    if ( const Json* v = request.find("outputMaterialPrefix") )
+    {
+        if ( v->type != Json::Type::String || v->str.empty() )
+            fail(kExitUsage, "'outputMaterialPrefix' must be a non-empty string");
+        opts.outputMaterialPrefix = v->str;
+    }
+
+    if ( const Json* decalsJson = request.find("decals") )
+    {
+        if ( decalsJson->type != Json::Type::Array ) fail(kExitUsage, "'decals' must be an array");
+        for ( const Json& d : decalsJson->array )
+        {
+            if ( !d.isObject() ) fail(kExitUsage, "decal entries must be objects");
+            sed::level::ProjectedSurfaceDecal decal{};
+            if ( const Json* imgPath = d.find("imagePath") )
+            {
+                if ( imgPath->type != Json::Type::String || imgPath->str.empty() )
+                    fail(kExitUsage, "decal 'imagePath' must be a non-empty string");
+                const std::string bytes = readFileBytes(fs::path(imgPath->str), 32u << 20);
+                const auto span = std::as_bytes(std::span(bytes.data(), bytes.size()));
+                const bool isJpeg = bytes.size() >= 2
+                    && static_cast<unsigned char>(bytes[0]) == 0xFFu
+                    && static_cast<unsigned char>(bytes[1]) == 0xD8u;
+                decal.image = isJpeg ? sed::assets::decodeJpeg(span) : sed::assets::decodePng(span);
+            }
+            else if ( const Json* rgbJson = d.find("solidRgb") )
+            {
+                const auto rgb = parseRgbArray(*rgbJson, "decal 'solidRgb'");
+                const std::int32_t w = d.find("width") ? int32Field(d, "width", 0) : 16;
+                const std::int32_t h = d.find("height") ? int32Field(d, "height", 0) : 16;
+                if ( w <= 0 || h <= 0 || w > 1024 || h > 1024 )
+                    fail(kExitUsage, "decal solid width/height must be in 1..1024");
+                decal.image = makeSolidRgbaImage(w, h, { rgb[0], rgb[1], rgb[2], 255 });
+            }
+            else
+            {
+                fail(kExitUsage, "decal entry requires 'imagePath' or 'solidRgb'");
+            }
+            decal.worldCenter = pointField(d, "worldCenter");
+            if ( d.find("widthJku") ) decal.widthJku = numberField(d, "widthJku", 0);
+            if ( d.find("heightJku") ) decal.heightJku = numberField(d, "heightJku", 0);
+            if ( d.find("rotationDeg") ) decal.rotationDeg = numberField(d, "rotationDeg", 0);
+            if ( d.find("opacity") ) decal.opacity = numberField(d, "opacity", 0);
+            if ( const Json* ck = d.find("colorKeyBlack") )
+            {
+                if ( ck->type != Json::Type::Bool ) fail(kExitUsage, "decal 'colorKeyBlack' must be boolean");
+                decal.colorKeyBlack = ck->boolean;
+            }
+            opts.decals.push_back(std::move(decal));
+        }
+    }
+
+    if ( const Json* strokesJson = request.find("strokes") )
+    {
+        if ( strokesJson->type != Json::Type::Array ) fail(kExitUsage, "'strokes' must be an array");
+        for ( const Json& s : strokesJson->array )
+        {
+            if ( !s.isObject() ) fail(kExitUsage, "stroke entries must be objects");
+            sed::level::RadialBrushStroke stroke{};
+            stroke.worldCenter = pointField(s, "worldCenter");
+            if ( s.find("radiusJku") ) stroke.radiusJku = numberField(s, "radiusJku", 0);
+            if ( const Json* rgb = s.find("rgb") ) stroke.rgb = parseRgbArray(*rgb, "stroke 'rgb'");
+            if ( const Json* bm = s.find("brushMaterial") )
+            {
+                if ( bm->type != Json::Type::String ) fail(kExitUsage, "stroke 'brushMaterial' must be a string");
+                stroke.brushMaterial = bm->str;
+            }
+            if ( s.find("brushPixelsPerJku") ) stroke.brushPixelsPerJku = numberField(s, "brushPixelsPerJku", 0);
+            if ( s.find("strength") ) stroke.strength = numberField(s, "strength", 0);
+            opts.strokes.push_back(std::move(stroke));
+        }
+    }
+
+    bool hasLocator = false;
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+    std::optional<sed::assets::CmpPalette> palette;
+    if ( const Json* cp = request.find("cmpPath") )
+    {
+        if ( cp->type != Json::Type::String || cp->str.empty() )
+            fail(kExitUsage, "'cmpPath' must be a non-empty string");
+        const std::string cbytes = readFileBytes(fs::path(cp->str), 1u << 20);
+        palette = sed::assets::parseCmpPalette(std::as_bytes(std::span(cbytes.data(), cbytes.size())));
+    }
+
+    const sed::level::MaterialImageResolver resolver = [&](std::string_view matName) -> std::optional<sed::assets::RgbaImage>
+    {
+        if ( hasLocator )
+        {
+            if ( const auto bytes = locator.tryReadBinary(matName, 16u << 20) )
+            {
+                try
+                {
+                    const auto mat = sed::assets::MatFile::parse(*bytes, palette ? &*palette : nullptr);
+                    const auto decoded = mat.decodeCelRgba8(0);
+                    if ( !decoded.empty() )
+                        return sed::assets::RgbaImage{ decoded.width, decoded.height, decoded.rgba };
+                }
+                catch ( ... )
+                {
+                }
+            }
+        }
+        return makeSolidRgbaImage(64, 64, { 128, 128, 128, 255 });
+    };
+
+    const auto baked = sed::level::levelStampSurfaceDecal(edited, target, opts, resolver);
+    if ( !baked.ok )
+        failCoded(kExitRefusal, "surfaceStampDecalFailed", baked.error.empty() ? "Surface decal bake refused" : baked.error);
+
+    const std::string_view matView(reinterpret_cast<const char*>(baked.matBytes.data()), baked.matBytes.size());
+    std::string writtenMatPath;
+    if ( const Json* mp = request.find("matOutputPath") )
+    {
+        if ( mp->type != Json::Type::String || mp->str.empty() )
+            fail(kExitUsage, "'matOutputPath' must be a non-empty path string");
+        const fs::path dst(mp->str);
+        checkNewOutputTarget(dst, dst, false);
+        writeNewFileAtomic(dst, matView);
+        writtenMatPath = pathForDiagnostic(dst);
+    }
+    else if ( const Json* pd = request.find("projectDir") )
+    {
+        if ( pd->type != Json::Type::String || pd->str.empty() )
+            fail(kExitUsage, "'projectDir' must be a non-empty path string");
+        const fs::path matDir = fs::path(pd->str) / "mat";
+        std::error_code ec;
+        fs::create_directories(matDir, ec);
+        const fs::path dst = matDir / baked.bakedMaterialName;
+        checkNewOutputTarget(dst, dst, false);
+        writeNewFileAtomic(dst, matView);
+        writtenMatPath = pathForDiagnostic(dst);
+    }
+
+    const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("surface-stamp-decal"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("target", surfaceRefToJson(target));
+    out.set("bakedMaterialName", Json::makeString(baked.bakedMaterialName));
+    out.set("width", Json::makeNumber(static_cast<double>(baked.width)));
+    out.set("height", Json::makeNumber(static_cast<double>(baked.height)));
+    out.set("mipmaps", Json::makeNumber(static_cast<double>(baked.mipmaps)));
+    out.set("matBytes", Json::makeNumber(static_cast<double>(baked.matBytes.size())));
+    out.set("matSha256", Json::makeString(sha256Hex(matView)));
+    if ( !writtenMatPath.empty() ) out.set("matOutput", Json::makeString(writtenMatPath));
+    out.set("originalMaterial", Json::makeString(baked.uvBackup.originalMaterial));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputSha256", Json::makeString(outSha));
+    return out;
+}
+
+Json cmdTerrainBakeAtlas(const std::vector<std::string>& args)
+{
+    if ( args.size() != 2 )
+        fail(kExitUsage, "terrain-bake-atlas requires <request.json|-> <new-output.mat>");
+    const Json request = readRequest(args[0]);
+    if ( !request.isObject() ) fail(kExitUsage, "terrain-bake-atlas request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = args[1];
+
+    sed::level::TerrainParameters params{};
+    params.origin = pointField(request, "origin");
+    params.cellSize = numberField(request, "cellSize", 0);
+    params.headroom = numberField(request, "headroom", 0);
+    params.columns = int32Field(request, "columns", 0);
+    params.rows = int32Field(request, "rows", 0);
+    const Json* heights = request.find("heights");
+    if ( !heights || heights->type != Json::Type::Array )
+        fail(kExitUsage, "terrain-bake-atlas requires 'heights' array");
+    for ( const Json& h : heights->array )
+    {
+        if ( h.type != Json::Type::Number || !std::isfinite(h.number) )
+            fail(kExitUsage, "terrain-bake-atlas 'heights' entries must be finite numbers");
+        params.heights.push_back(h.number);
+    }
+
+    std::int32_t resolution = 1024;
+    if ( request.find("resolution") ) resolution = int32Field(request, "resolution", 0);
+
+    const Json* layersJson = request.find("layers");
+    if ( !layersJson || layersJson->type != Json::Type::Array || layersJson->array.empty() )
+        fail(kExitUsage, "terrain-bake-atlas requires non-empty 'layers' array");
+
+    std::vector<sed::level::TerrainPaintLayer> layers;
+    layers.reserve(layersJson->array.size());
+    for ( const Json& l : layersJson->array )
+    {
+        if ( !l.isObject() ) fail(kExitUsage, "terrain-bake-atlas layer entries must be objects");
+        sed::level::TerrainPaintLayer layer{};
+        if ( const Json* n = l.find("name") )
+        {
+            if ( n->type != Json::Type::String ) fail(kExitUsage, "layer 'name' must be a string");
+            layer.name = n->str;
+        }
+        if ( l.find("tilesPerCell") ) layer.tilesPerCell = numberField(l, "tilesPerCell", 0);
+        if ( const Json* p = l.find("pngPath") )
+        {
+            if ( p->type != Json::Type::String || p->str.empty() )
+                fail(kExitUsage, "layer 'pngPath' must be a non-empty string");
+            const std::string bytes = readFileBytes(fs::path(p->str), 32u << 20);
+            const auto span = std::as_bytes(std::span(bytes.data(), bytes.size()));
+            const bool isJpeg = bytes.size() >= 2
+                && static_cast<unsigned char>(bytes[0]) == 0xFFu
+                && static_cast<unsigned char>(bytes[1]) == 0xD8u;
+            layer.texture = isJpeg ? sed::assets::decodeJpeg(span) : sed::assets::decodePng(span);
+        }
+        else if ( const Json* rgb = l.find("solidRgb") )
+        {
+            const auto c = parseRgbArray(*rgb, "layer 'solidRgb'");
+            const std::int32_t sz = l.find("textureSize") ? int32Field(l, "textureSize", 0) : 16;
+            if ( sz <= 0 || sz > 1024 ) fail(kExitUsage, "layer 'textureSize' must be in 1..1024");
+            layer.texture = makeSolidRgbaImage(sz, sz, { c[0], c[1], c[2], 255 });
+        }
+        else
+        {
+            fail(kExitUsage, "layer requires 'pngPath' or 'solidRgb'");
+        }
+        const Json* wJson = l.find("vertexWeights");
+        if ( !wJson || wJson->type != Json::Type::Array )
+            fail(kExitUsage, "layer requires 'vertexWeights' array");
+        layer.vertexWeights.reserve(wJson->array.size());
+        for ( const Json& w : wJson->array )
+        {
+            if ( w.type != Json::Type::Number || !std::isfinite(w.number) )
+                fail(kExitUsage, "layer 'vertexWeights' entries must be finite numbers");
+            layer.vertexWeights.push_back(w.number);
+        }
+        layers.push_back(std::move(layer));
+    }
+
+    const auto baked = sed::level::bakeMultiLayerTerrainAtlas(params, layers, resolution);
+    if ( !baked.ok )
+        failCoded(kExitRefusal, "terrainBakeAtlasFailed", baked.error.empty() ? "Terrain atlas bake refused" : baked.error);
+
+    checkNewOutputTarget(outputPath, outputPath, false);
+    const std::string_view matView(reinterpret_cast<const char*>(baked.matBytes.data()), baked.matBytes.size());
+    writeNewFileAtomic(outputPath, matView);
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("terrain-bake-atlas"));
+    out.set("width", Json::makeNumber(static_cast<double>(baked.width)));
+    out.set("height", Json::makeNumber(static_cast<double>(baked.height)));
+    out.set("mipmaps", Json::makeNumber(static_cast<double>(baked.mipmaps)));
+    out.set("layerCount", Json::makeNumber(static_cast<double>(layers.size())));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputBytes", Json::makeNumber(static_cast<double>(baked.matBytes.size())));
+    out.set("outputSha256", Json::makeString(sha256Hex(matView)));
+    return out;
+}
+
+Json cmdDestructibleWall(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "destructible-wall requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "destructible-wall request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    const Json* secJson = request.find("sectors");
+    if ( !secJson ) fail(kExitUsage, "destructible-wall requires 'sectors' array");
+    const std::vector<std::int32_t> sectors = parseInt32Array(*secJson, "destructible-wall 'sectors'");
+
+    sed::level::DestructibleWallOptions opts{};
+    if ( request.find("shardCount") ) opts.shardCount = int32Field(request, "shardCount", 0);
+    if ( const Json* seed = request.find("randomSeed") )
+    {
+        if ( seed->type != Json::Type::Number || !std::isfinite(seed->number) || seed->number < 0.0 )
+            fail(kExitUsage, "'randomSeed' must be a non-negative integer");
+        opts.randomSeed = static_cast<std::uint32_t>(seed->number);
+    }
+    if ( request.find("hitPoints") ) opts.hitPoints = numberField(request, "hitPoints", 0);
+    if ( request.find("shardLifetimeSec") ) opts.shardLifetimeSec = numberField(request, "shardLifetimeSec", 0);
+    if ( request.find("shardOutwardSpeed") ) opts.shardOutwardSpeed = numberField(request, "shardOutwardSpeed", 0);
+    if ( request.find("damageClassMask") ) opts.damageClassMask = int32Field(request, "damageClassMask", 0);
+    if ( const Json* s = request.find("namePrefix"); s && s->type == Json::Type::String && !s->str.empty() ) opts.namePrefix = s->str;
+    if ( const Json* s = request.find("interiorShardMaterial"); s && s->type == Json::Type::String && !s->str.empty() ) opts.interiorShardMaterial = s->str;
+    if ( const Json* s = request.find("breakSound"); s && s->type == Json::Type::String && !s->str.empty() ) opts.breakSound = s->str;
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    const auto res = sed::level::levelMakeDestructibleWall(edited, sectors, opts);
+    if ( !res.ok )
+        failCoded(kExitRefusal, "destructibleWallFailed", res.error.empty() ? "Destructible wall refused" : res.error);
+
+    Json writtenAssets = Json::makeArray();
+    if ( const Json* dir = request.find("assetOutputDir") )
+    {
+        if ( dir->type != Json::Type::String || dir->str.empty() )
+            fail(kExitUsage, "'assetOutputDir' must be a non-empty directory path");
+        const fs::path base(dir->str);
+        const fs::path modelDir = base / "3do";
+        std::error_code ec;
+        fs::create_directories(modelDir, ec);
+        if ( !res.intactModelFileName.empty() && !res.intactModel3doText.empty() )
+        {
+            const fs::path dst = modelDir / res.intactModelFileName;
+            checkNewOutputTarget(dst, dst, false);
+            writeNewFileAtomic(dst, res.intactModel3doText);
+            writtenAssets.array.push_back(Json::makeString(pathForDiagnostic(dst)));
+        }
+        for ( const auto& shard : res.shards )
+        {
+            const fs::path dst = modelDir / shard.modelFileName;
+            checkNewOutputTarget(dst, dst, false);
+            writeNewFileAtomic(dst, shard.model3doText);
+            writtenAssets.array.push_back(Json::makeString(pathForDiagnostic(dst)));
+        }
+        maybeWriteAssistantCog(request, res.generatedScriptName, res.generatedScriptText, writtenAssets);
+    }
+
+    const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("destructible-wall"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("wallThingIndex", Json::makeNumber(static_cast<double>(res.wallThingIndex)));
+    out.set("placedCogIndex", Json::makeNumber(static_cast<double>(res.placedCogIndex)));
+    out.set("intactModelFileName", Json::makeString(res.intactModelFileName));
+    out.set("intactTemplateName", Json::makeString(res.intactTemplateName));
+    out.set("shardCount", Json::makeNumber(static_cast<double>(res.shards.size())));
+    out.set("openedPortalCount", Json::makeNumber(static_cast<double>(res.openedPortals.size())));
+    out.set("generatedScriptName", Json::makeString(res.generatedScriptName));
+    out.set("generatedScriptText", Json::makeString(res.generatedScriptText));
+    out.set("writtenAssets", std::move(writtenAssets));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputSha256", Json::makeString(outSha));
+    return out;
+}
+
+Json cmdSlashGrate(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "slash-grate requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "slash-grate request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    const sed::SurfaceRef target{ int32Field(request, "sector", 0), int32Field(request, "surface", 0) };
+    sed::level::SlashGrateOptions opts{};
+    if ( const Json* m = request.find("grateMaterial"); m && m->type == Json::Type::String && !m->str.empty() )
+        opts.grateMaterial = m->str;
+    if ( const Json* s = request.find("slashSound"); s && s->type == Json::Type::String && !s->str.empty() )
+        opts.slashSound = s->str;
+    if ( const Json* e = request.find("allowExplosion") )
+    {
+        if ( e->type != Json::Type::Bool ) fail(kExitUsage, "'allowExplosion' must be boolean");
+        opts.allowExplosion = e->boolean;
+    }
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    const auto res = sed::level::levelSlashGrateAssistant(edited, target, opts);
+    return finishGeosithAssistant("slash-grate", doc, edited, inputPath, outputPath, request, res);
+}
+
+Json cmdConveyor(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "conveyor requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "conveyor request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    const Json* surfsJson = request.find("surfaces");
+    if ( !surfsJson ) fail(kExitUsage, "conveyor requires 'surfaces' array");
+    const std::vector<sed::SurfaceRef> surfaces = parseSurfaceRefArray(*surfsJson, "conveyor 'surfaces'");
+
+    sed::level::ConveyorAssistantOptions opts{};
+    if ( request.find("worldDirection") ) opts.worldDirection = pointField(request, "worldDirection");
+    if ( request.find("speed") ) opts.speed = numberField(request, "speed", 0);
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    const auto res = sed::level::levelConveyorAssistant(edited, surfaces, opts);
+    return finishGeosithAssistant("conveyor", doc, edited, inputPath, outputPath, request, res);
+}
+
+Json cmdWindTunnel(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "wind-tunnel requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "wind-tunnel request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    const Json* secJson = request.find("sectors");
+    if ( !secJson ) fail(kExitUsage, "wind-tunnel requires 'sectors' array");
+    const std::vector<std::int32_t> sectors = parseInt32Array(*secJson, "wind-tunnel 'sectors'");
+
+    sed::level::WindTunnelOptions opts{};
+    if ( request.find("direction") ) opts.direction = pointField(request, "direction");
+    if ( request.find("speed") ) opts.speed = numberField(request, "speed", 0);
+    if ( const Json* s = request.find("ambientSound"); s && s->type == Json::Type::String )
+        opts.ambientSound = s->str;
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    const auto res = sed::level::levelWindTunnelAssistant(edited, sectors, opts);
+    return finishGeosithAssistant("wind-tunnel", doc, edited, inputPath, outputPath, request, res);
+}
+
+Json cmdHazardSector(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "hazard-sector requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "hazard-sector request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    const Json* secJson = request.find("sectors");
+    if ( !secJson ) fail(kExitUsage, "hazard-sector requires 'sectors' array");
+    const std::vector<std::int32_t> sectors = parseInt32Array(*secJson, "hazard-sector 'sectors'");
+
+    sed::level::HazardSectorOptions opts{};
+    if ( const Json* k = request.find("kind") )
+    {
+        if ( k->type != Json::Type::String ) fail(kExitUsage, "hazard-sector 'kind' must be a string");
+        const std::string ks = lower(k->str);
+        if ( ks == "lava" ) opts.kind = sed::level::HazardKind::Lava;
+        else if ( ks == "acid" ) opts.kind = sed::level::HazardKind::Acid;
+        else if ( ks == "electricity" ) opts.kind = sed::level::HazardKind::Electricity;
+        else fail(kExitUsage, "hazard-sector 'kind' must be 'lava', 'acid', or 'electricity'");
+    }
+    if ( request.find("damagePerTick") ) opts.damagePerTick = numberField(request, "damagePerTick", 0);
+    if ( request.find("tickIntervalSec") ) opts.tickIntervalSec = numberField(request, "tickIntervalSec", 0);
+    if ( const Json* m = request.find("overrideFloorMaterial"); m && m->type == Json::Type::String )
+        opts.overrideFloorMaterial = m->str;
+    if ( const Json* sp = request.find("sparkTemplate"); sp && sp->type == Json::Type::String && !sp->str.empty() )
+        opts.sparkTemplate = sp->str;
+    if ( const Json* z = request.find("zapSound"); z && z->type == Json::Type::String && !z->str.empty() )
+        opts.zapSound = z->str;
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    const auto res = sed::level::levelHazardSectorAssistant(edited, sectors, opts);
+    return finishGeosithAssistant("hazard-sector", doc, edited, inputPath, outputPath, request, res);
+}
+
+Json cmdTeleporter(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "teleporter requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "teleporter request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    sed::level::TeleporterAssistantOptions opts{};
+    if ( request.find("padAThing") ) opts.padAThing = int32Field(request, "padAThing", 0);
+    if ( request.find("padBThing") ) opts.padBThing = int32Field(request, "padBThing", 0);
+    if ( request.find("sectorA") ) opts.sectorA = int32Field(request, "sectorA", 0);
+    if ( request.find("sectorB") ) opts.sectorB = int32Field(request, "sectorB", 0);
+    if ( request.find("positionA") ) opts.positionA = pointField(request, "positionA");
+    if ( request.find("positionB") ) opts.positionB = pointField(request, "positionB");
+    if ( request.find("yawA") ) opts.yawA = numberField(request, "yawA", 0);
+    if ( request.find("yawB") ) opts.yawB = numberField(request, "yawB", 0);
+    if ( const Json* tw = request.find("twoWay") )
+    {
+        if ( tw->type != Json::Type::Bool ) fail(kExitUsage, "teleporter 'twoWay' must be boolean");
+        opts.twoWay = tw->boolean;
+    }
+    if ( request.find("triggerRadius") ) opts.triggerRadius = numberField(request, "triggerRadius", 0);
+    if ( request.find("exitHysteresisRadius") ) opts.exitHysteresisRadius = numberField(request, "exitHysteresisRadius", 0);
+    if ( const Json* sp = request.find("sparkTemplate"); sp && sp->type == Json::Type::String && !sp->str.empty() )
+        opts.sparkTemplate = sp->str;
+    if ( const Json* snd = request.find("teleportSound"); snd && snd->type == Json::Type::String && !snd->str.empty() )
+        opts.teleportSound = snd->str;
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    const auto res = sed::level::levelTeleporterAssistant(edited, opts);
+    return finishGeosithAssistant("teleporter", doc, edited, inputPath, outputPath, request, res);
+}
+
+Json cmdPresetCapture(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "preset-capture requires <level> <request.json|-> <new-output.redpreset>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "preset-capture request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = args[2];
+
+    const Json* secJson = request.find("sectors");
+    if ( !secJson ) fail(kExitUsage, "preset-capture requires 'sectors' array");
+    const std::vector<std::int32_t> sectors = parseInt32Array(*secJson, "preset-capture 'sectors'");
+    const Json* mfJson = request.find("mountingFace");
+    if ( !mfJson ) fail(kExitUsage, "preset-capture requires 'mountingFace' {sector, surface}");
+    const sed::SurfaceRef mountingFace = parseSurfaceRefObject(*mfJson, "preset-capture 'mountingFace'");
+
+    std::vector<std::int32_t> things;
+    if ( const Json* th = request.find("things") )
+        things = parseInt32Array(*th, "preset-capture 'things'");
+
+    sed::level::AssemblyCaptureOptions opts{};
+    if ( const Json* n = request.find("name"); n && n->type == Json::Type::String && !n->str.empty() )
+        opts.name = n->str;
+    if ( const Json* b = request.find("autoIncludeSectorThings") )
+    {
+        if ( b->type != Json::Type::Bool ) fail(kExitUsage, "'autoIncludeSectorThings' must be boolean");
+        opts.autoIncludeSectorThings = b->boolean;
+    }
+    if ( const Json* b = request.find("refuseExternalCogLinks") )
+    {
+        if ( b->type != Json::Type::Bool ) fail(kExitUsage, "'refuseExternalCogLinks' must be boolean");
+        opts.refuseExternalCogLinks = b->boolean;
+    }
+    if ( const Json* b = request.find("bundleLooseLocatorAssets") )
+    {
+        if ( b->type != Json::Type::Bool ) fail(kExitUsage, "'bundleLooseLocatorAssets' must be boolean");
+        opts.bundleLooseLocatorAssets = b->boolean;
+    }
+
+    std::string format = "json";
+    if ( const Json* f = request.find("format") )
+    {
+        if ( f->type != Json::Type::String ) fail(kExitUsage, "preset-capture 'format' must be a string");
+        format = lower(f->str);
+        if ( format != "json" && format != "binary" )
+            fail(kExitUsage, "preset-capture 'format' must be 'json' or 'binary'");
+    }
+
+    const auto doc = openDocument(inputPath);
+    bool hasLocator = false;
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+
+    const auto cap = sed::level::captureAssemblyPreset(
+        doc.level, hasLocator ? &locator : nullptr, sectors, mountingFace, things, opts);
+    if ( !cap.ok )
+        failCoded(kExitRefusal, cap.errorCode.empty() ? "presetCaptureFailed" : cap.errorCode,
+            cap.error.empty() ? "Assembly preset capture refused" : cap.error);
+
+    std::string payload;
+    if ( format == "binary" )
+    {
+        const auto bin = sed::level::serializeAssemblyPresetBinary(cap.preset);
+        payload.assign(reinterpret_cast<const char*>(bin.data()), bin.size());
+    }
+    else
+    {
+        payload = sed::level::serializeAssemblyPresetJson(cap.preset);
+    }
+
+    checkNewOutputTarget(inputPath, outputPath, false);
+    writeNewFileAtomic(outputPath, payload);
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("preset-capture"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("format", Json::makeString(format));
+    out.set("name", Json::makeString(cap.preset.name));
+    out.set("manifestSha256Hex", Json::makeString(cap.preset.manifestSha256Hex));
+    out.set("sectorCount", Json::makeNumber(static_cast<double>(cap.preset.sectors.size())));
+    out.set("thingCount", Json::makeNumber(static_cast<double>(cap.preset.things.size())));
+    out.set("cogCount", Json::makeNumber(static_cast<double>(cap.preset.cogs.size())));
+    out.set("templateCount", Json::makeNumber(static_cast<double>(cap.preset.templates.size())));
+    out.set("bundledAssetCount", Json::makeNumber(static_cast<double>(cap.preset.bundledAssets.size())));
+    Json warningsJson = Json::makeArray();
+    for ( const auto& w : cap.warnings ) warningsJson.array.push_back(Json::makeString(w));
+    out.set("warnings", std::move(warningsJson));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputBytes", Json::makeNumber(static_cast<double>(payload.size())));
+    out.set("outputSha256", Json::makeString(sha256Hex(payload)));
+    return out;
+}
+
+Json cmdPresetMount(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "preset-mount requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "preset-mount request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    const std::string presetPathStr = requiredString(request, "presetPath", "preset-mount");
+    const Json* wallJson = request.find("targetWall");
+    if ( !wallJson ) fail(kExitUsage, "preset-mount requires 'targetWall' {sector, surface}");
+    const sed::SurfaceRef targetWall = parseSurfaceRefObject(*wallJson, "preset-mount 'targetWall'");
+
+    sed::TVector2 tangentOffset{};
+    if ( const Json* off = request.find("tangentOffset") )
+    {
+        if ( off->type != Json::Type::Array || off->array.size() != 2
+            || off->array[0].type != Json::Type::Number || off->array[1].type != Json::Type::Number
+            || !std::isfinite(off->array[0].number) || !std::isfinite(off->array[1].number) )
+            fail(kExitUsage, "preset-mount 'tangentOffset' must be a [u, v] pair of finite numbers");
+        tangentOffset.x = off->array[0].number;
+        tangentOffset.y = off->array[1].number;
+    }
+
+    const std::string presetBytes = readFileBytes(fs::path(presetPathStr), 64u << 20);
+    std::size_t firstNonWs = 0;
+    while ( firstNonWs < presetBytes.size() && std::isspace(static_cast<unsigned char>(presetBytes[firstNonWs])) )
+        ++firstNonWs;
+    const bool looksJson = (firstNonWs < presetBytes.size() && presetBytes[firstNonWs] == '{');
+    const auto parsed = looksJson
+        ? sed::level::deserializeAssemblyPresetJson(presetBytes)
+        : sed::level::deserializeAssemblyPresetBinary(std::as_bytes(std::span(presetBytes.data(), presetBytes.size())));
+    if ( !parsed.ok )
+        fail(kExitInput, parsed.error.empty() ? "Invalid .redpreset archive" : parsed.error);
+
+    sed::level::AssemblyMountOptions opts{};
+    if ( const Json* pd = request.find("projectDir") )
+    {
+        if ( pd->type != Json::Type::String || pd->str.empty() )
+            fail(kExitUsage, "preset-mount 'projectDir' must be a non-empty directory path");
+        opts.projectDir = fs::path(pd->str);
+    }
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
+
+    const auto receipt = sed::level::mountAssemblyPresetOnSurface(
+        edited, templates, parsed.preset, targetWall, tangentOffset, opts);
+    if ( !receipt.ok )
+        failCoded(kExitRefusal, receipt.errorCode.empty() ? "presetMountFailed" : receipt.errorCode,
+            receipt.error.empty() ? "Assembly preset mount refused" : receipt.error);
+
+    const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("preset-mount"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("presetName", Json::makeString(parsed.preset.name));
+    out.set("manifestSha256Hex", Json::makeString(parsed.preset.manifestSha256Hex));
+    out.set("targetPortal", surfaceRefToJson(receipt.targetPortal));
+    out.set("mountedPortal", surfaceRefToJson(receipt.mountedPortal));
+    auto intVec = [](const std::vector<std::int32_t>& vec) {
+        Json a = Json::makeArray();
+        for ( std::int32_t v : vec ) a.array.push_back(Json::makeNumber(static_cast<double>(v)));
+        return a;
+    };
+    out.set("mountedSectors", intVec(receipt.mountedSectors));
+    out.set("mountedThings", intVec(receipt.mountedThings));
+    out.set("mountedCogs", intVec(receipt.mountedCogs));
+    Json prov = Json::makeArray();
+    for ( const auto& p : receipt.provisionedFiles ) prov.array.push_back(Json::makeString(pathForDiagnostic(p)));
+    out.set("provisionedFiles", std::move(prov));
+    Json warningsJson = Json::makeArray();
+    for ( const auto& w : receipt.warnings ) warningsJson.array.push_back(Json::makeString(w));
+    out.set("warnings", std::move(warningsJson));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputSha256", Json::makeString(outSha));
+    return out;
+}
+
 Json cmdTerrain3do(const std::vector<std::string>& args)
 {
     if (args.size() < 2)
@@ -12851,6 +13856,17 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "template-provenance") return cmdTemplateProvenance(args);
     if (command == "mat-convert-16bit") return cmdMatConvert16Bit(args);
     if (command == "export-floorplan") return cmdExportFloorplan(args);
+    if (command == "thing-resize") return cmdThingResize(args);
+    if (command == "surface-stamp-decal") return cmdSurfaceStampDecal(args);
+    if (command == "terrain-bake-atlas") return cmdTerrainBakeAtlas(args);
+    if (command == "destructible-wall") return cmdDestructibleWall(args);
+    if (command == "slash-grate") return cmdSlashGrate(args);
+    if (command == "conveyor") return cmdConveyor(args);
+    if (command == "wind-tunnel") return cmdWindTunnel(args);
+    if (command == "hazard-sector") return cmdHazardSector(args);
+    if (command == "teleporter") return cmdTeleporter(args);
+    if (command == "preset-capture") return cmdPresetCapture(args);
+    if (command == "preset-mount") return cmdPresetMount(args);
     if (command == "lower-split-cogs") return cmdLowerSplitCogs(args);
     if (command == "play-from-here") return cmdPlayFromHere(args);
     if (command == "cog-trace-parse") return cmdCogTraceParse(args);
