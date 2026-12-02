@@ -469,13 +469,15 @@ std::optional<SedOptionalSection> makeSedLightingMetaSection(const Level& level)
         }
     }
     if ( !anySpot && level.lightingAdjustments.empty()
-        && level.emissiveMaterialOverrides.empty() && !level.extendedRgbLightingForJk )
+        && level.emissiveMaterialOverrides.empty() && !level.extendedRgbLightingForJk
+        && !level.lastLightingBake.has_value() )
     {
         return std::nullopt;
     }
     SedOptionalSection section{};
     section.type = SedLightingMetaSectionType;
-    appendU8(section.payload, kPayloadVersion);
+    const std::uint8_t payloadVersion = level.lastLightingBake.has_value() ? 2u : kPayloadVersion;
+    appendU8(section.payload, payloadVersion);
     appendU8(section.payload, level.extendedRgbLightingForJk ? 1u : 0u);
     appendU32(section.payload, static_cast<std::uint32_t>(level.lights.size()));
     for ( const SedLight& light : level.lights )
@@ -514,6 +516,30 @@ std::optional<SedOptionalSection> makeSedLightingMetaSection(const Level& level)
         appendF64(section.payload, ov.intensity);
         appendF64(section.payload, ov.range);
     }
+    if ( level.lastLightingBake.has_value() )
+    {
+        const LastLightingBakeParameters& b = *level.lastLightingBake;
+        appendU8(section.payload, b.rayTransport ? 1u : 0u);
+        appendU8(section.payload, b.angleShading ? 1u : 0u);
+        appendU8(section.payload, b.waterAbsorption ? 1u : 0u);
+        appendF64(section.payload, b.emissiveIntensity);
+        appendF64(section.payload, b.emissiveRange);
+        appendF64(section.payload, b.bounceStrength);
+        appendF64(section.payload, b.bounceRange);
+        appendF64(section.payload, b.skyIntensity);
+        appendF64(section.payload, b.skyRange);
+        appendF32(section.payload, b.skyColor.r);
+        appendF32(section.payload, b.skyColor.g);
+        appendF32(section.payload, b.skyColor.b);
+        appendF32(section.payload, b.skyColor.a);
+        appendF64(section.payload, b.mirrorReflectivity);
+        appendU8(section.payload, b.hasLightLimits ? 1u : 0u);
+        appendF64(section.payload, b.lightFloor);
+        appendF64(section.payload, b.lightCap);
+        appendU32(section.payload, b.raySamples);
+        appendU32(section.payload, b.rayBounces);
+        appendF64(section.payload, b.rayReflectivity);
+    }
     return section;
 }
 
@@ -527,7 +553,8 @@ bool applySedLightingMetaSection(
         return false;
     }
     Reader reader{ section->payload };
-    if ( reader.u8("version") != kPayloadVersion )
+    const std::uint8_t version = reader.u8("version");
+    if ( version != kPayloadVersion && version != 2u )
     {
         throw std::invalid_argument("Unsupported lighting-metadata SED extension version.");
     }
@@ -584,12 +611,39 @@ bool applySedLightingMetaSection(
         ov.range = reader.f64("ovRange");
         overrides.push_back(std::move(ov));
     }
+    std::optional<LastLightingBakeParameters> lastBake{};
+    if ( version == 2u )
+    {
+        LastLightingBakeParameters b{};
+        b.rayTransport = reader.u8("lastBakeRayTransport") != 0u;
+        b.angleShading = reader.u8("lastBakeAngleShading") != 0u;
+        b.waterAbsorption = reader.u8("lastBakeWaterAbsorption") != 0u;
+        b.emissiveIntensity = reader.f64("lastBakeEmissiveIntensity");
+        b.emissiveRange = reader.f64("lastBakeEmissiveRange");
+        b.bounceStrength = reader.f64("lastBakeBounceStrength");
+        b.bounceRange = reader.f64("lastBakeBounceRange");
+        b.skyIntensity = reader.f64("lastBakeSkyIntensity");
+        b.skyRange = reader.f64("lastBakeSkyRange");
+        b.skyColor.r = reader.f32("lastBakeSkyR");
+        b.skyColor.g = reader.f32("lastBakeSkyG");
+        b.skyColor.b = reader.f32("lastBakeSkyB");
+        b.skyColor.a = reader.f32("lastBakeSkyA");
+        b.mirrorReflectivity = reader.f64("lastBakeMirrorReflectivity");
+        b.hasLightLimits = reader.u8("lastBakeHasLimits") != 0u;
+        b.lightFloor = reader.f64("lastBakeLightFloor");
+        b.lightCap = reader.f64("lastBakeLightCap");
+        b.raySamples = reader.u32("lastBakeRaySamples");
+        b.rayBounces = reader.u32("lastBakeRayBounces");
+        b.rayReflectivity = reader.f64("lastBakeRayReflectivity");
+        lastBake = b;
+    }
     reader.expectEnd("lighting metadata");
 
     level.extendedRgbLightingForJk = extendedRgb;
     level.lights = std::move(lightsCopy);
     level.lightingAdjustments = std::move(adjustments);
     level.emissiveMaterialOverrides = std::move(overrides);
+    level.lastLightingBake = lastBake;
     return true;
 }
 

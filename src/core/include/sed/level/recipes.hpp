@@ -5,6 +5,7 @@
 #include "sed/level/workbench.hpp"
 #include "sed/parse_frame.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -116,6 +117,21 @@ struct RampParameters
  * past what the games' players climb). The Level is unchanged on refusal.
  * Returns the new sector index.
  */
+/**
+ * Retail JK/MotS standing players slide on any floor whose normal.z <= 0.80
+ * (rise/run >= 0.75). RED warns once rise/run > 0.72 (normal.z <= 0.81).
+ */
+inline constexpr double kRampWalkableSlopeWarn = 0.72;
+inline constexpr double kRampWalkableNormalZWarn = 0.81;
+inline constexpr double kRampRetailSlideSlope = 0.75;
+inline constexpr double kRampRetailSlideNormalZ = 0.80;
+
+[[nodiscard]] inline double rampSlopeNormalZ(const double run, const double rise) noexcept
+{
+    const double h = std::hypot(run, rise);
+    return h > 0.0 ? std::abs(run) / h : 0.0;
+}
+
 std::optional<std::int32_t> levelBuildRamp(Level& level, const RampParameters& parameters);
 
 /** Moves `fit`'s corners onto `anchor`'s and adjoins the pair (the JED Adjoin Jiffy plug-in).

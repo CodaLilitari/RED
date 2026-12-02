@@ -18,12 +18,13 @@ struct ArchiveIndexAdmission
     std::uint32_t entries{};
 };
 
-// JK/MotS version 20 declares the directory offset. Other GOB-space dialects
-// retain RED's historical fixed-directory interpretation.
+// JK/MotS version 20 declares the directory offset. Any non-zero offset >= 12
+// is honored directly; legacy synthetic test headers with version != 20 and
+// offset 0 retain the fixed offset at byte 12.
 inline constexpr std::uint32_t gobV2DirectoryOffset(const std::uint32_t version,
     const std::uint32_t declaredOffset) noexcept
 {
-    return version == 20 ? declaredOffset : 12u;
+    return (version == 20 || declaredOffset >= 12u) ? declaredOffset : 12u;
 }
 
 /** Allocation-free captured index admission, before GobArchive::fromBytes.

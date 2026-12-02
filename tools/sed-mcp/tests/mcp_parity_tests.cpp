@@ -4,6 +4,7 @@
 #undef main
 
 #include "../../../src/core/tests/assets/raven_bsp_fixture.hpp"
+#include "sed/assets/cog_template_library.hpp"
 #include "sed/assets/jkl.hpp"
 #include "sed/assets/gob.hpp"
 #include "sed/assets/sed.hpp"
@@ -303,14 +304,16 @@ void campaignRoutes(const fs::path& outside)
 void catalogAndDiscovery()
 {
     const std::set<std::string> expected{
-        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_model_lint",
+        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_model_lint",
         "sed_lower_split_cogs", "sed_play_from_here", "sed_cog_trace_parse", "sed_model_dissolve",
         "sed_model_transplant_hierarchy", "sed_mat_recipe_compile", "sed_mat_batch_cmp", "sed_mat_fullbright", "sed_terrain_3do_tiles",
         "sed_cutscene_dialogue_script",
         "sed_query", "sed_select", "sed_diagnose",
         "sed_workbench_query", "sed_map_requirements", "sed_arch_validate", "sed_plan", "sed_apply", "sed_new", "sed_convert", "sed_archive",
         "sed_campaign_check", "sed_archive_create", "sed_dependencies", "sed_package_plan", "sed_package_apply", "sed_snapshot", "sed_overview", "sed_bindings",
-        "sed_cog_links", "sed_cog_check", "sed_cog_compile", "sed_cog_run", "sed_assistant_check", "sed_assistant_script", "sed_model_hierarchy", "sed_model_hierarchy_edit", "sed_key_from_model", "sed_prefab_capture", "sed_export_dxf", "sed_dxf_inspect", "sed_dxf_import", "sed_mat_inspect",
+        "sed_cog_links", "sed_cog_check", "sed_cog_compile", "sed_cog_run", "sed_cog_templates", "sed_cog_template_write",
+        "sed_mots_bake_delta", "sed_item_placement_check", "sed_projectile_audit",
+        "sed_assistant_check", "sed_assistant_script", "sed_model_hierarchy", "sed_model_hierarchy_edit", "sed_key_from_model", "sed_prefab_capture", "sed_export_dxf", "sed_export_sectors_model", "sed_model_clip_sectors", "sed_dxf_inspect", "sed_dxf_import", "sed_mat_inspect",
         "sed_mat_export_png", "sed_mat_create", "sed_cmp_create", "sed_cmp_master_create", "sed_model_import", "sed_terrain_3do", "sed_model_lighting_inspect",
         "sed_model_lighting_plan", "sed_model_lighting_apply", "sed_model_native_inspect", "sed_model_native_plan", "sed_model_native_apply", "sed_model_collision_compare", "sed_key_inspect", "sed_key_plan", "sed_key_apply",
         "sed_jo_ja_inspect", "sed_jo_ja_plan", "sed_jo_ja_apply",
@@ -1308,6 +1311,164 @@ void communityParityRoutes()
                 sawRgbWarning = true;
     }
     check(sawRgbWarning, "sed_diagnose emits jk-extended-rgb-non-retail warning on JK level with extendedRgbLightingForJk");
+
+    // 9. Verify the 5 newly exposed MCP parity tools match CLI byte-for-byte.
+    {
+        // sed_projectile_audit
+        Json paArgs = args("level.jkl");
+        paArgs.set("game", Json::makeString("jk"));
+        const auto mcpPa = call("sed_projectile_audit", paArgs);
+        const auto cliPa = sed_agent::runCommand("projectile-audit", { (g_workspace / "level.jkl").string(), "jk" });
+        check(sed_agent::toJsonString(mcpPa) == sed_agent::toJsonString(cliPa),
+            "sed_projectile_audit matches CLI output byte-for-byte");
+
+        // sed_mots_bake_delta
+        const auto motsDay = g_workspace / "mots_day.jkl";
+        const auto motsNight = g_workspace / "mots_night.jkl";
+        (void)sed_agent::runCommand("new", { motsDay.string(), "mots" });
+        writeFile(motsNight, sed_agent::readFileBytes(motsDay));
+        Json mbdArgs = Json::makeObject();
+        mbdArgs.set("dayPath", Json::makeString("mots_day.jkl"));
+        mbdArgs.set("nightPath", Json::makeString("mots_night.jkl"));
+        const auto mcpMbd = call("sed_mots_bake_delta", mbdArgs);
+        const auto cliMbd = sed_agent::runCommand("mots-bake-delta", { motsDay.string(), motsNight.string() });
+        check(sed_agent::toJsonString(mcpMbd) == sed_agent::toJsonString(cliMbd),
+            "sed_mots_bake_delta matches CLI output byte-for-byte");
+
+        // sed_item_placement_check
+        const auto ipcJkl = g_workspace / "ipc_level.jkl";
+        (void)sed_agent::runCommand("new", { ipcJkl.string(), "jk" });
+        const std::string ipcSha = sed_agent::sha256Hex(sed_agent::readFileBytes(ipcJkl));
+        const auto ipcWithThing = g_workspace / "ipc_with_thing.jkl";
+        Json addThingPatch = object(R"({"schemaVersion":1,"operations":[{"op":"defineTemplate","name":"crate_test","parent":"none","values":{"collide":"1"}},{"op":"addThing","name":"crate_test","template":"crate_test","sector":0,"position":[0,0,0.2]}]})");
+        addThingPatch.set("inputSha256", Json::makeString(ipcSha));
+        Json addThingArgs = requestArgs("ipc_level.jkl", addThingPatch);
+        addThingArgs.set("output", Json::makeString("ipc_with_thing.jkl"));
+        (void)call("sed_apply", addThingArgs);
+        const auto ipcGob = g_workspace / "ipc_assets.gob";
+        writeFile(ipcGob, sed::assets::buildGobBytes({ { "misc\\readme.txt", "ok" } }));
+        Json ipcReq = object(R"({"schemaVersion":1,"things":[0]})");
+        Json archives = Json::makeArray();
+        archives.array.push_back(bound("ipc_assets.gob"));
+        ipcReq.set("resourceArchives", archives);
+        const auto mcpIpc = call("sed_item_placement_check", requestArgs("ipc_with_thing.jkl", ipcReq));
+        Json cliIpcReq = ipcReq;
+        cliIpcReq.object.at("resourceArchives").array[0].set("path", Json::makeString(ipcGob.string()));
+        const auto ipcReqFile = g_workspace / "ipc_req.json";
+        writeFile(ipcReqFile, sed_agent::toJsonString(cliIpcReq));
+        const auto cliIpc = sed_agent::runCommand("item-placement-check", { ipcWithThing.string(), ipcReqFile.string() });
+        check(sed_agent::toJsonString(mcpIpc) == sed_agent::toJsonString(cliIpc),
+            "sed_item_placement_check matches CLI output byte-for-byte");
+
+        // sed_cog_templates & sed_cog_template_write
+        const auto libDir = g_workspace / "cog_tpl_lib";
+        fs::create_directories(libDir);
+        const auto catalogSets = sed::assets::cogTemplateCatalog();
+        if ( !catalogSets.empty() )
+        {
+            const auto& firstSet = catalogSets.front();
+            for ( const auto& sc : firstSet.scripts )
+            {
+                writeFile(libDir / sc.file, "# dummy cog\nsymbols\nend\ncode\nend\n");
+            }
+            writeFile(libDir / std::string(sed::assets::kCogTemplateRows), "dummy_tpl none\n");
+            Json listArgs = Json::makeObject();
+            listArgs.set("library", Json::makeString("cog_tpl_lib"));
+            const auto mcpList = call("sed_cog_templates", listArgs);
+            const auto cliList = sed_agent::runCommand("cog-templates", { "-", libDir.string() });
+            check(sed_agent::toJsonString(mcpList) == sed_agent::toJsonString(cliList),
+                "sed_cog_templates matches CLI output byte-for-byte");
+
+            Json writeArgs = Json::makeObject();
+            writeArgs.set("set", Json::makeString(firstSet.id));
+            writeArgs.set("projectDir", Json::makeString("cog_tpl_proj"));
+            writeArgs.set("library", Json::makeString("cog_tpl_lib"));
+            const auto mcpWrite = call("sed_cog_template_write", writeArgs);
+            check(mcpWrite.find("ok") && mcpWrite.find("ok")->boolean
+                    && fs::exists(g_workspace / "cog_tpl_proj" / "cog" / firstSet.scripts.front().file),
+                "sed_cog_template_write copies template set into workspace project folder");
+        }
+
+        // sed_export_sectors_model (both 3DO and OBJ)
+        Json exp3doArgs = requestArgs("level.jkl", object(R"({"sectors":[0]})"));
+        exp3doArgs.set("output", Json::makeString("exported_sec0.3do"));
+        const auto mcp3do = call("sed_export_sectors_model", exp3doArgs);
+        const auto expReqFile = g_workspace / "exp_sec0.json";
+        writeFile(expReqFile, R"({"sectors":[0]})");
+        const auto cli3do = sed_agent::runCommand("export-sectors-model",
+            { (g_workspace / "level.jkl").string(), expReqFile.string(), (g_workspace / "exported_sec0_cli.3do").string() });
+        check(stringField(mcp3do, "outputSha256") == stringField(cli3do, "outputSha256")
+                && fs::exists(g_workspace / "exported_sec0.3do"),
+            "sed_export_sectors_model 3DO matches CLI outputSha256 byte-for-byte");
+
+        Json expObjArgs = requestArgs("level.jkl", object(R"({"sectors":[0],"format":"obj"})"));
+        expObjArgs.set("output", Json::makeString("exported_sec0.obj"));
+        const auto mcpObj = call("sed_export_sectors_model", expObjArgs);
+        check(mcpObj.find("ok") && mcpObj.find("ok")->boolean
+                && sed_agent::readFileBytes(g_workspace / "exported_sec0.obj").find("usemtl ") != std::string::npos,
+            "sed_export_sectors_model OBJ exports valid Wavefront OBJ text");
+
+        // sed_model_clip_sectors (clip exported_sec0.3do against level.jkl + place Things into new level)
+        Json clipArgs = requestArgs("level.jkl", object(R"({"namePrefix":"secclip","sortWalkableFacesFirst":true,"placeThings":true})"));
+        clipArgs.set("modelPath", Json::makeString("exported_sec0.3do"));
+        clipArgs.set("output", Json::makeString("clipped_parts"));
+        clipArgs.set("levelOutput", Json::makeString("level_clipped.jkl"));
+        const auto mcpClip = call("sed_model_clip_sectors", clipArgs);
+        check(mcpClip.find("ok") && mcpClip.find("ok")->boolean
+                && mcpClip.find("partCount") && mcpClip.find("partCount")->number >= 1.0
+                && fs::exists(g_workspace / "level_clipped.jkl"),
+            "sed_model_clip_sectors clips 3DO to sectors and publishes updated level");
+
+        // buildArchitecturalRelief + carveWallFixture via sed_plan (surface 2 is a wall in the starter cube)
+        const auto lumenPlan = call("sed_plan", requestArgs("level.jkl", object(R"({
+            "operations": [
+                {"op": "buildArchitecturalRelief", "sector": 0, "surface": 2, "pilasters": true, "plinth": true, "cornice": true},
+                {"op": "carveWallFixture", "sector": 0, "surface": 2, "width": 0.3, "height": 0.3, "lightMode": 0, "addPointLight": true}
+            ]
+        })")));
+        check(lumenPlan.find("ok") && lumenPlan.find("ok")->boolean,
+            "buildArchitecturalRelief and carveWallFixture plan cleanly via sed_plan");
+
+        // uvDiagnostic: "asymmetric-f" via sed_snapshot
+        Json asymArgs = requestArgs("level.jkl", object(R"({"width":64,"height":64,"uvDiagnostic":"asymmetric-f"})"));
+        asymArgs.set("output", Json::makeString("asym_f.png"));
+        const auto mcpAsym = call("sed_snapshot", asymArgs);
+        check(mcpAsym.find("ok") && mcpAsym.find("ok")->boolean
+                && stringField(mcpAsym, "uvDiagnostic") == "asymmetric-f"
+                && fs::exists(g_workspace / "asym_f.png"),
+            "sed_snapshot accepts uvDiagnostic='asymmetric-f' non-destructively");
+
+        // World-space raytraced 3DO vertex-AO & bounce baking via sed_model_lighting_plan
+        const auto inspExported = call("sed_model_lighting_inspect", object(R"({"path":"exported_sec0.3do"})"));
+        const std::string expSha = stringField(inspExported, "inputSha256");
+        Json wbReq = object(R"({
+            "schemaVersion": 1,
+            "profile": "jk",
+            "worldBake": {
+                "level": "level.jkl",
+                "sector": 0,
+                "position": [0, 0, 0],
+                "aoSamples": 16,
+                "aoStrength": 0.5,
+                "skyBounceIntensity": 0.2,
+                "wallBounceStrength": 0.3,
+                "relativeToSectorAmbient": true
+            }
+        })");
+        wbReq.set("inputSha256", Json::makeString(expSha));
+        const auto wbPlan = call("sed_model_lighting_plan", requestArgs("exported_sec0.3do", wbReq));
+        check(wbPlan.find("ok") && wbPlan.find("ok")->boolean
+                && stringField(wbPlan, "coordinateSpace") == "world-space-raytraced"
+                && wbPlan.find("worldBake") != nullptr,
+            "sed_model_lighting_plan runs world-space raytraced AO & bounce baking against a level");
+
+        // sed_craft_audit CLI <-> MCP byte-for-byte parity
+        const auto mcpCraft = call("sed_craft_audit", object(R"({"path":"level.jkl"})"));
+        const auto cliCraft = sed_agent::runCommand("craft-audit", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpCraft) == sed_agent::toJsonString(cliCraft)
+                && mcpCraft.find("craftScore") != nullptr && mcpCraft.find("grade") != nullptr,
+            "sed_craft_audit matches CLI craft-audit output byte-for-byte");
+    }
 }
 } // namespace
 

@@ -178,13 +178,57 @@ void runTests(const fs::path& root)
         check(number(after.find("materials")->array[0], "fullbrightTexels") == 48, "mat-fullbright agrees on the moved texture");
     }
 
-    // requantize rebuilds from colour: white lands on the target's lit white, entry 7, the lowest index of that colour.
+    // requantize rebuilds from colour while keeping lit and fullbright separated via CMP light tables:
+    // glowing white lands on the target's fullbright white (20), lit green lands on lit green (30).
     const fs::path rebuilt = root / "wall-requantized.mat";
     const Json requantized = sed_agent::runCommand("mat-batch-cmp", { writeRequest(root, "requantize.json",
         "{" + palettes + ",\"method\":\"requantize\",\"dither\":false,\"inputs\":[" + boundWithOutput(wall, rebuilt) + "]}").string() });
+    const Json* reqResults = requantized.find("results");
     check(requantized.find("method")->str == "requantize" && fs::exists(rebuilt)
-            && requantized.find("results")->array[0].find("ok")->boolean,
-        "mat-batch-cmp requantize still builds the MAT again from colour");
+            && reqResults && reqResults->array.size() == 1 && reqResults->array[0].find("ok")->boolean
+            && number(reqResults->array[0], "fullbrightTexelsBefore") == 48
+            && number(reqResults->array[0], "fullbrightTexelsAfter") == 48,
+        "mat-batch-cmp requantize preserves lit vs fullbright separation using CMP light tables");
+    if ( fs::exists(rebuilt) )
+    {
+        const std::string reqBytes = sed_agent::readFileBytes(rebuilt);
+        const auto counts = sed::assets::matPaletteHistogram(std::as_bytes(std::span(reqBytes.data(), reqBytes.size())));
+        check(counts[20] == 48 && counts[30] == 16,
+            "mat-batch-cmp requantize puts fullbright white on target fullbright 20 and lit green on lit 30");
+    }
+    // Also verify a purely lit texture with white never leaks onto target's fullbright white (20) when requantized.
+    const fs::path litOnly = root / "lit-only.mat";
+    {
+        std::vector<std::uint8_t> idx(64, 30); // lit green in source
+        // Add a lit white in source? Use target CMP as source (where index 7 is lit white, 20 is fullbright white)
+        // and remap to target CMP with requantize+dither: lit white (7) must stay on lit white (7), never 20!
+        std::fill(idx.begin(), idx.begin() + 32, 7);
+        const std::string targetBytes = sed_agent::readFileBytes(target);
+        const auto tCmp = sed::assets::parseCmp(std::as_bytes(std::span(targetBytes.data(), targetBytes.size())));
+        sed::assets::RgbaImage img{ 8, 8, std::vector<std::uint8_t>(64 * 4, 255) };
+        for ( std::size_t p = 0; p < 64; ++p )
+        {
+            const auto& c = tCmp->palette[idx[p]];
+            img.rgba[p * 4 + 0] = c.r;
+            img.rgba[p * 4 + 1] = c.g;
+            img.rgba[p * 4 + 2] = c.b;
+        }
+        sed::assets::IndexedMatOptions opts{};
+        opts.dither = false;
+        opts.mipmaps = 1;
+        opts.allowed[20] = false; // ensure source lit-only MAT uses lit white (7)
+        const auto builtLit = sed::assets::buildIndexedMat({ img }, tCmp->palette, opts);
+        std::ofstream out(litOnly, std::ios::binary);
+        out.write(builtLit.bytes.data(), static_cast<std::streamsize>(builtLit.bytes.size()));
+    }
+    const fs::path litRebuilt = root / "lit-only-requantized.mat";
+    const Json litReq = sed_agent::runCommand("mat-batch-cmp", { writeRequest(root, "lit-requantize.json",
+        "{\"sourcePalette\":" + bound(target) + ",\"targetPalette\":" + bound(target)
+        + ",\"method\":\"requantize\",\"dither\":true,\"inputs\":[" + boundWithOutput(litOnly, litRebuilt) + "]}").string() });
+    check(litReq.find("results") && litReq.find("results")->array[0].find("ok")->boolean
+            && number(litReq.find("results")->array[0], "fullbrightTexelsBefore") == 0
+            && number(litReq.find("results")->array[0], "fullbrightTexelsAfter") == 0,
+        "mat-batch-cmp requantize with dither never leaks lit texels onto glowing fullbright indices");
 
     // Requests that cannot mean anything are refused before any file is written.
     const fs::path never = root / "never.mat";

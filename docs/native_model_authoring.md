@@ -96,12 +96,10 @@ of the table stay byte for byte, and the candidate is read back to check the tab
 rename batch can't be mixed with UV or transform operations. Each receipt row gives `before`, `after` and
 `referencingFaces`; package the new MAT with the model.
 
-The table listing and renames read the model with the ordinary 3DO reader instead of the native profile, because
-they touch nothing else. So they also take a 2.1 model whose vertex rows carry light as RGBA (`x y z r g b a`, with
-equal red, green and blue), which is how RED's own 3DO writer and the Blender Sith add-on write 2.1 by default and
-which the UV and transform edits refuse. Lumen Cistern's models are of that kind. It needed renames twice, for Lily's
-bridge and platform models and again for stage W2's dark deck grating, and both times the entry was edited as raw
-bytes outside RED.
+The native model profile accepts both classic scalar 2.1 vertex rows (`x y z intensity`) and equal-RGB 2.1 RGBA
+vertex rows (`x y z r g b a`, with `r == g == b`), which is how RED's own 3DO writer and the Blender Sith add-on write
+2.1 by default. UV edits, mesh transforms, insert-offset edits, and material renames preserve the original vertex
+lighting tokens byte-for-byte; unequal RGB vertex rows in a 2.1 model are still refused.
 
 ## Publish the reviewed bytes
 

@@ -99,6 +99,43 @@ struct ModelLightingInspection
     std::vector<ModelLightingMeshInspection> meshes;
 };
 
+struct ModelLightingWorldTriangle
+{
+    TVector a{};
+    TVector b{};
+    TVector c{};
+    /** Baked world surface radiance for single-bounce indirect fill. */
+    ColorF radiance{ 0.0f, 0.0f, 0.0f, 1.0f };
+    /** True when the triangle belongs to a sky surface (contributes sky bounce instead of occlusion). */
+    bool isSky{ false };
+};
+
+struct ModelLightingWorldBakeOptions
+{
+    bool enabled{ false };
+    /** World placement of the 3DO (Thing position and yaw in degrees around +Z). */
+    TVector worldOrigin{};
+    double worldYawDeg{ 0.0 };
+    /** Owning sector's ambient light. Subtracted from total world-baked radiance when
+     * `relativeToSectorAmbient` is true so retail JK's `sectorAmbient + v_intensity`
+     * reproduces real contact shadows without over-brightening. */
+    ColorF sectorAmbient{ 0.0f, 0.0f, 0.0f, 1.0f };
+    bool relativeToSectorAmbient{ true };
+    /** Cosine-weighted deterministic Fibonacci hemisphere sample count per vertex (0..128). */
+    std::uint32_t aoSamples{ 32 };
+    /** Contact-shadow AO occlusion distance in JKU. */
+    double aoDistance{ 1.5 };
+    /** How strongly hemisphere occlusion darkens room ambient/indirect baseline [0..1]. */
+    double aoStrength{ 0.55 };
+    /** Sky radiance contributed when a hemisphere ray hits a sky surface or escapes open space. */
+    double skyBounceIntensity{ 0.0 };
+    ColorF skyColor{ ColorWhite };
+    /** Single-bounce diffuse wall/floor radiance transfer weight [0..1]. */
+    double wallBounceStrength{ 0.35 };
+    /** Opaque world triangles extracted from the level (walls, floors, ceilings, sky). */
+    std::vector<ModelLightingWorldTriangle> worldOccluders{};
+};
+
 struct ModelLightingOptions
 {
     ModelLightingProfile profile{ ModelLightingProfile::ClassicScalar };
@@ -108,6 +145,7 @@ struct ModelLightingOptions
     bool selfOcclusion{ false };
     double shadowBias{ 1e-6 };
     ModelLightingLimits limits{};
+    ModelLightingWorldBakeOptions worldBake{};
     // True cancels with an exception; no partial output is returned.
     std::function<bool()> cancelled;
 };
@@ -121,6 +159,8 @@ struct ModelLightingBakeResult
     std::size_t clampedVertices{};
     std::size_t occludedSamples{};
     std::size_t zeroNormalVertices{};
+    double meanHemisphereVisibility{ 1.0 };
+    std::size_t worldBounceHits{};
 };
 
 // Strict admission of 2.1 scalar/grey-RGBA and 2.3 RGBA files. Inspects every

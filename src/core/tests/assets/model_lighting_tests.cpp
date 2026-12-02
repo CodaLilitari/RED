@@ -503,6 +503,67 @@ void storedRangeContract()
         "stored scalar face-extra range does not inherit the preview loader's clamp");
 }
 
+void worldSpaceRaytracedAoAndBounce()
+{
+    // Two identical upward-facing vertices at local (0,0,0) and (2,0,0), placed at world (0,0,0).
+    // An overhead occluder slab sits directly over vertex 0 (x in [-0.5, 0.5], y in [-0.5, 0.5], z = 0.25)
+    // blocking both its hemisphere AO and the overhead light at (1, 0, 2), while vertex 1 at (2,0,0) is open!
+    std::string source = modelText();
+    replaceOnce(source, "1: 1 0 0 0.125", "1: 2 0 0 0.125");
+    replaceOnce(source, "1: 0 0 -1", "1: 0 0 1");
+
+    ModelLightingOptions opts{};
+    opts.profile = ModelLightingProfile::ClassicScalar;
+    opts.worldBake.enabled = true;
+    opts.worldBake.worldOrigin = { 0.0, 0.0, 0.0 };
+    opts.worldBake.worldYawDeg = 0.0;
+    opts.worldBake.sectorAmbient = { 0.3f, 0.3f, 0.3f, 1.0f };
+    opts.worldBake.relativeToSectorAmbient = true;
+    opts.worldBake.aoSamples = 32;
+    opts.worldBake.aoDistance = 1.5;
+    opts.worldBake.aoStrength = 0.7;
+    opts.worldBake.skyBounceIntensity = 0.25;
+    opts.worldBake.skyColor = { 1.0f, 1.0f, 1.0f, 1.0f };
+    opts.worldBake.wallBounceStrength = 0.2;
+    // Low solid ceiling shelf right over vertex 0
+    opts.worldBake.worldOccluders.push_back({
+        { -0.6, -0.6, 0.2 }, { 0.6, -0.6, 0.2 }, { 0.6, 0.6, 0.2 },
+        { 0.1f, 0.1f, 0.1f, 1.0f }, false
+    });
+    opts.worldBake.worldOccluders.push_back({
+        { -0.6, -0.6, 0.2 }, { 0.6, 0.6, 0.2 }, { -0.6, 0.6, 0.2 },
+        { 0.1f, 0.1f, 0.1f, 1.0f }, false
+    });
+    // Overhead scene light
+    ModelLightingLight lamp{};
+    lamp.kind = ModelLightKind::Point;
+    lamp.position = { 0.0, 0.0, 2.0 };
+    lamp.range = 6.0;
+    lamp.intensity = 0.8;
+    lamp.color = { 1.0f, 1.0f, 1.0f, 1.0f };
+    opts.lights.push_back(lamp);
+
+    const auto baked = bakeModelLighting(bytes(source), opts);
+    check(baked.meanHemisphereVisibility > 0.0 && baked.meanHemisphereVisibility < 0.99,
+        "world-space AO traces partial hemisphere occlusion");
+    check(baked.worldBounceHits > 0 && baked.occludedSamples > 0,
+        "world-space bake records shadow occlusion and wall bounce hits");
+
+    // Reload baked 3DO and verify crevice vertex 0 is strictly darker than exposed vertex 1.
+    const auto reloaded = loadFrom3DO(bytes(baked.text));
+    const float v0 = reloaded.meshes[0].vertices[0].color.r;
+    const float v1 = reloaded.meshes[0].vertices[1].color.r;
+    check(v0 < v1 && v0 < 0.1f && v1 > 0.25f,
+        "world-space raytraced 3DO bake darkens crevice vertex relative to sectorAmbient and lights exposed vertex");
+
+    // Verify relativeToSectorAmbient=false adds sectorAmbient back on top.
+    opts.worldBake.relativeToSectorAmbient = false;
+    const auto absoluteBaked = bakeModelLighting(bytes(source), opts);
+    const auto absReloaded = loadFrom3DO(bytes(absoluteBaked.text));
+    check(absReloaded.meshes[0].vertices[1].color.r > v1 + 0.2f,
+        "relativeToSectorAmbient=true cleanly subtracts owning sectorAmbient");
+}
+
 } // namespace
 
 int main()
@@ -518,6 +579,7 @@ int main()
         hierarchyWorkContract();
         parserAgreementContracts();
         storedRangeContract();
+        worldSpaceRaytracedAoAndBounce();
     }
     catch (const std::exception& error)
     {

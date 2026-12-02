@@ -565,6 +565,27 @@ struct JklSoundPreloadState
     bool operator==(const JklSoundPreloadState&) const = default;
 };
 
+struct LastLightingBakeParameters
+{
+    bool rayTransport{ false };
+    bool angleShading{ false };
+    bool waterAbsorption{ false };
+    double emissiveIntensity{ 0.5 };
+    double emissiveRange{ 2.0 };
+    double bounceStrength{ 0.0 };
+    double bounceRange{ 2.0 };
+    double skyIntensity{ 0.0 };
+    double skyRange{ 2.0 };
+    ColorF skyColor{ ColorWhite };
+    double mirrorReflectivity{ 0.65 };
+    bool hasLightLimits{ false };
+    double lightFloor{ 0.0 };
+    double lightCap{ 1.0 };
+    std::uint32_t raySamples{ 32u };
+    std::uint32_t rayBounces{ 2u };
+    double rayReflectivity{ 0.65 };
+};
+
 struct Level
 {
     LevelHeader header{};
@@ -660,6 +681,7 @@ struct Level
     std::vector<LinkedPrefabDefinition> linkedPrefabDefinitions{};
     std::vector<LinkedPrefabInstance> linkedPrefabInstances{};
     bool extendedRgbLightingForJk{ false };
+    std::optional<LastLightingBakeParameters> lastLightingBake{};
     std::vector<HolocronLightRecord> holocronLights{};
     std::string holocronAmbientRaw{};
     std::vector<std::string> holocronCogsRaw{};

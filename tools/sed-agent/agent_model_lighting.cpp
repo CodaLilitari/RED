@@ -1,13 +1,18 @@
 #include "agent_model_lighting.hpp"
 
 #include "agent_workspace.hpp"
+#include "sed/assets/jed.hpp"
+#include "sed/assets/jkl.hpp"
 #include "sed/assets/model_lighting.hpp"
+#include "sed/assets/sed.hpp"
+#include "sed/level.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cctype>
 #include <filesystem>
 #include <initializer_list>
+#include <sstream>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -139,10 +144,34 @@ constexpr LimitField kLimitFields[]{
     { "workUnits", &ModelLightingLimits::workUnits },
 };
 
+sed::Level loadWorldBakeLevel(const std::filesystem::path& path, const std::string& expectedSha)
+{
+    const std::string bytes = readFileBytes(path);
+    if ( !expectedSha.empty() && sha256Hex(bytes) != expectedSha )
+    {
+        throw AgentError{ kExitConflict, "worldBake level input changed; inspect it and plan again",
+            "modelLightingStaleWorldLevel" };
+    }
+    const std::string ext = lower(path.extension().string());
+    std::istringstream in(bytes, std::ios::binary);
+    try
+    {
+        if ( ext == ".sed" ) return sed::assets::loadFromSED(in);
+        if ( ext == ".jed" || ext == ".ned" ) return sed::assets::loadFromJED(in);
+        if ( ext == ".jkl" || ext == ".ndy" ) return sed::assets::loadFromJKL(in);
+    }
+    catch ( const std::exception& error )
+    {
+        throw AgentError{ kExitInput, std::string("worldBake failed to load level: ") + error.what(),
+            "modelLightingWorldLevelInvalid" };
+    }
+    invalid("worldBake.level must be a .jkl, .sed, .jed, .ned or .ndy file");
+}
+
 ModelLightingOptions parseOptions(const Json& request)
 {
     fields(request, { "schemaVersion", "inputSha256", "profile", "blend", "ambient", "lights",
-        "selfOcclusion", "shadowBias", "limits" }, "Model lighting request");
+        "selfOcclusion", "shadowBias", "limits", "worldBake" }, "Model lighting request");
     if ( numberValue(required(request, "schemaVersion"), "schemaVersion", 1, 1) != 1 )
     {
         invalid("schemaVersion must be 1");
@@ -203,46 +232,233 @@ ModelLightingOptions parseOptions(const Json& request)
             }
         }
     }
-    const Json& lights = required(request, "lights");
-    if ( lights.type != Json::Type::Array || lights.array.size() > ModelLightingLimits{}.lights )
+
+    const Json* worldBake = request.find("worldBake");
+    const Json* lightsPtr = request.find("lights");
+    if ( !lightsPtr && !worldBake )
     {
-        invalid("lights must be an array of at most 256 light objects");
+        invalid("Missing required field 'lights' (or 'worldBake')");
     }
-    for ( const Json& item : lights.array )
+    if ( lightsPtr )
     {
-        const std::string type = stringValue(required(item, "type"), "light.type");
-        sed::assets::ModelLightingLight light;
-        if ( type == "point" )
+        const Json& lights = *lightsPtr;
+        if ( lights.type != Json::Type::Array || lights.array.size() > ModelLightingLimits{}.lights )
         {
-            fields(item, { "type", "position", "range", "color", "intensity" }, "Point light");
-            light.kind = sed::assets::ModelLightKind::Point;
-            light.position = vectorValue(required(item, "position"), "position", -1e6, 1e6);
-            light.range = numberValue(required(item, "range"), "range", 1e-12, 1e6);
+            invalid("lights must be an array of at most 256 light objects");
         }
-        else if ( type == "directional" )
+        for ( const Json& item : lights.array )
         {
-            fields(item, { "type", "directionToLight", "color", "intensity" }, "Directional light");
-            light.kind = sed::assets::ModelLightKind::Directional;
-            light.directionToLight = vectorValue(required(item, "directionToLight"), "directionToLight", -1e6, 1e6);
-            if ( light.directionToLight.x == 0 && light.directionToLight.y == 0 && light.directionToLight.z == 0 )
+            const std::string type = stringValue(required(item, "type"), "light.type");
+            sed::assets::ModelLightingLight light;
+            if ( type == "point" )
             {
-                invalid("directionToLight must be nonzero");
+                fields(item, { "type", "position", "range", "color", "intensity" }, "Point light");
+                light.kind = sed::assets::ModelLightKind::Point;
+                light.position = vectorValue(required(item, "position"), "position", -1e6, 1e6);
+                light.range = numberValue(required(item, "range"), "range", 1e-12, 1e6);
+            }
+            else if ( type == "directional" )
+            {
+                fields(item, { "type", "directionToLight", "color", "intensity" }, "Directional light");
+                light.kind = sed::assets::ModelLightKind::Directional;
+                light.directionToLight = vectorValue(required(item, "directionToLight"), "directionToLight", -1e6, 1e6);
+                if ( light.directionToLight.x == 0 && light.directionToLight.y == 0 && light.directionToLight.z == 0 )
+                {
+                    invalid("directionToLight must be nonzero");
+                }
+            }
+            else
+            {
+                invalid("light.type must be 'point' or 'directional'");
+            }
+            if ( const Json* color = item.find("color") )
+            {
+                light.color = colorValue(*color, "color");
+            }
+            if ( const Json* intensity = item.find("intensity") )
+            {
+                light.intensity = numberValue(*intensity, "intensity", 0, 1e6);
+            }
+            options.lights.push_back(light);
+        }
+    }
+
+    if ( worldBake )
+    {
+        fields(*worldBake, { "level", "thing", "sector", "position", "yawDeg",
+            "aoSamples", "aoDistance", "aoStrength", "skyBounceIntensity", "skyColor",
+            "wallBounceStrength", "relativeToSectorAmbient", "includeLevelLights",
+            "lightIntensityScale" }, "worldBake");
+        const Json& levelField = required(*worldBake, "level");
+        std::filesystem::path levelPath;
+        std::string expectedLevelSha;
+        if ( levelField.type == Json::Type::String )
+        {
+            levelPath = levelField.str;
+        }
+        else if ( levelField.isObject() )
+        {
+            fields(levelField, { "path", "sha256" }, "worldBake.level");
+            levelPath = stringValue(required(levelField, "path"), "worldBake.level.path");
+            if ( const Json* sha = levelField.find("sha256") )
+            {
+                expectedLevelSha = hashValue(*sha, "worldBake.level.sha256");
             }
         }
         else
         {
-            invalid("light.type must be 'point' or 'directional'");
+            invalid("worldBake.level must be a path string or {path, sha256?} object");
         }
-        if ( const Json* color = item.find("color") )
+        const sed::Level level = loadWorldBakeLevel(levelPath, expectedLevelSha);
+
+        auto& wb = options.worldBake;
+        wb.enabled = true;
+        std::int32_t ownerSector = -1;
+        if ( const Json* thingIdx = worldBake->find("thing") )
         {
-            light.color = colorValue(*color, "color");
+            const double idx = numberValue(*thingIdx, "worldBake.thing", 0.0,
+                static_cast<double>(level.things.size()));
+            if ( std::floor(idx) != idx || static_cast<std::size_t>(idx) >= level.things.size() )
+            {
+                invalid("worldBake.thing index out of range");
+            }
+            const sed::Thing& t = level.things[static_cast<std::size_t>(idx)];
+            wb.worldOrigin = { t.x, t.y, t.z };
+            wb.worldYawDeg = t.yaw;
+            ownerSector = t.sector;
         }
-        if ( const Json* intensity = item.find("intensity") )
+        if ( const Json* pos = worldBake->find("position") )
         {
-            light.intensity = numberValue(*intensity, "intensity", 0, 1e6);
+            wb.worldOrigin = vectorValue(*pos, "worldBake.position", -1e6, 1e6);
         }
-        options.lights.push_back(light);
+        if ( const Json* yaw = worldBake->find("yawDeg") )
+        {
+            wb.worldYawDeg = numberValue(*yaw, "worldBake.yawDeg", -3600.0, 3600.0);
+        }
+        if ( const Json* secIdx = worldBake->find("sector") )
+        {
+            const double idx = numberValue(*secIdx, "worldBake.sector", 0.0,
+                static_cast<double>(level.sectors.size()));
+            if ( std::floor(idx) != idx || static_cast<std::size_t>(idx) >= level.sectors.size() )
+            {
+                invalid("worldBake.sector index out of range");
+            }
+            ownerSector = static_cast<std::int32_t>(idx);
+        }
+        if ( const Json* s = worldBake->find("aoSamples") )
+        {
+            const double v = numberValue(*s, "worldBake.aoSamples", 0.0, 128.0);
+            if ( std::floor(v) != v ) invalid("worldBake.aoSamples must be an integer");
+            wb.aoSamples = static_cast<std::uint32_t>(v);
+        }
+        if ( const Json* d = worldBake->find("aoDistance") )
+            wb.aoDistance = numberValue(*d, "worldBake.aoDistance", 0.01, 100.0);
+        if ( const Json* st = worldBake->find("aoStrength") )
+            wb.aoStrength = numberValue(*st, "worldBake.aoStrength", 0.0, 1.0);
+        if ( const Json* sb = worldBake->find("skyBounceIntensity") )
+            wb.skyBounceIntensity = numberValue(*sb, "worldBake.skyBounceIntensity", 0.0, 4.0);
+        if ( const Json* sc = worldBake->find("skyColor") )
+            wb.skyColor = colorValue(*sc, "worldBake.skyColor");
+        if ( const Json* bs = worldBake->find("wallBounceStrength") )
+            wb.wallBounceStrength = numberValue(*bs, "worldBake.wallBounceStrength", 0.0, 1.0);
+        if ( const Json* rel = worldBake->find("relativeToSectorAmbient") )
+            wb.relativeToSectorAmbient = boolValue(*rel, "worldBake.relativeToSectorAmbient");
+        const bool includeLevelLights = worldBake->find("includeLevelLights")
+            ? boolValue(*worldBake->find("includeLevelLights"), "worldBake.includeLevelLights") : true;
+        const double lightScale = worldBake->find("lightIntensityScale")
+            ? numberValue(*worldBake->find("lightIntensityScale"), "worldBake.lightIntensityScale", 0.0, 100.0) : 1.0;
+
+        const bool classic = options.profile == sed::assets::ModelLightingProfile::ClassicScalar;
+        auto toProfileColor = [classic](const sed::ColorF& c) -> sed::ColorF {
+            if ( !classic ) return { std::clamp(c.r, 0.0f, 1.0f), std::clamp(c.g, 0.0f, 1.0f), std::clamp(c.b, 0.0f, 1.0f), 1.0f };
+            const float g = std::clamp(0.299f * c.r + 0.587f * c.g + 0.114f * c.b, 0.0f, 1.0f);
+            return { g, g, g, 1.0f };
+        };
+        if ( classic )
+        {
+            wb.skyColor = toProfileColor(wb.skyColor);
+        }
+
+        if ( ownerSector >= 0 && static_cast<std::size_t>(ownerSector) < level.sectors.size() )
+        {
+            const sed::Sector& sec = level.sectors[static_cast<std::size_t>(ownerSector)];
+            wb.sectorAmbient = toProfileColor(sec.ambient);
+        }
+
+        // Extract opaque world surfaces (and sky surfaces) as fan triangles with baked radiance.
+        for ( const sed::Sector& sec : level.sectors )
+        {
+            for ( const sed::Surface& surf : sec.surfaces )
+            {
+                if ( surf.adjoin.has_value() || surf.geo < 3 || surf.vertices.size() < 3 )
+                {
+                    continue;
+                }
+                const bool isSky = (surf.surfaceFlags & (sed::SF_SkyHorizon | sed::SF_SkyCeiling)) != 0;
+                sed::ColorF surfRad{ sec.ambient.r, sec.ambient.g, sec.ambient.b, 1.0f };
+                if ( !surf.texVertices.empty() )
+                {
+                    double sr = 0.0, sg = 0.0, sb = 0.0;
+                    for ( const sed::TexVertex& tv : surf.texVertices )
+                    {
+                        if ( level.kind == sed::ProjectType::JKDF2 )
+                        {
+                            const double l = std::clamp(static_cast<double>(tv.color.intensity()) + surf.extraLight.intensity(), 0.0, 1.0);
+                            sr += l; sg += l; sb += l;
+                        }
+                        else
+                        {
+                            sr += std::clamp(static_cast<double>(tv.color.r) + surf.extraLight.r, 0.0, 1.0);
+                            sg += std::clamp(static_cast<double>(tv.color.g) + surf.extraLight.g, 0.0, 1.0);
+                            sb += std::clamp(static_cast<double>(tv.color.b) + surf.extraLight.b, 0.0, 1.0);
+                        }
+                    }
+                    const double inv = 1.0 / static_cast<double>(surf.texVertices.size());
+                    surfRad = {
+                        static_cast<float>(std::max<double>(sec.ambient.r, sr * inv)),
+                        static_cast<float>(std::max<double>(sec.ambient.g, sg * inv)),
+                        static_cast<float>(std::max<double>(sec.ambient.b, sb * inv)),
+                        1.0f
+                    };
+                }
+                surfRad = toProfileColor(surfRad);
+                const std::int32_t i0 = surf.vertices[0];
+                if ( i0 < 0 || static_cast<std::size_t>(i0) >= sec.vertices.size() ) continue;
+                const sed::Vertex& v0 = sec.vertices[static_cast<std::size_t>(i0)];
+                const sed::TVector p0{ v0.x, v0.y, v0.z };
+                for ( std::size_t k = 1; k + 1 < surf.vertices.size(); ++k )
+                {
+                    const std::int32_t i1 = surf.vertices[k];
+                    const std::int32_t i2 = surf.vertices[k + 1];
+                    if ( i1 < 0 || i2 < 0
+                        || static_cast<std::size_t>(i1) >= sec.vertices.size()
+                        || static_cast<std::size_t>(i2) >= sec.vertices.size() ) continue;
+                    const sed::Vertex& v1 = sec.vertices[static_cast<std::size_t>(i1)];
+                    const sed::Vertex& v2 = sec.vertices[static_cast<std::size_t>(i2)];
+                    wb.worldOccluders.push_back({
+                        p0, { v1.x, v1.y, v1.z }, { v2.x, v2.y, v2.z }, surfRad, isSky
+                    });
+                }
+            }
+        }
+
+        if ( includeLevelLights )
+        {
+            for ( const sed::SedLight& sl : level.lights )
+            {
+                if ( options.lights.size() >= options.limits.lights ) break;
+                if ( sl.intensity <= 0.0 || sl.range <= 1e-6 ) continue;
+                sed::assets::ModelLightingLight ml{};
+                ml.kind = sed::assets::ModelLightKind::Point;
+                ml.position = sl.position;
+                ml.range = sl.range;
+                ml.intensity = sl.intensity * lightScale;
+                ml.color = toProfileColor(sl.color);
+                options.lights.push_back(ml);
+            }
+        }
     }
+
     if ( options.profile == sed::assets::ModelLightingProfile::ClassicScalar )
     {
         const auto grey = [](const sed::ColorF& color)
@@ -477,6 +693,20 @@ Json modelLightingPlanOrApply(const std::vector<std::string>& args, const bool a
     }
     output.set("limits", std::move(limits));
     addInterpretation(output, options.profile == sed::assets::ModelLightingProfile::ClassicScalar);
+    if ( options.worldBake.enabled )
+    {
+        output.set("coordinateSpace", Json::makeString("world-space-raytraced"));
+        output.set("occlusionPolicy", Json::makeString(
+            options.selfOcclusion ? "world-and-self-raytraced-bvh" : "world-raytraced-bvh"));
+        Json wbOut = Json::makeObject();
+        wbOut.set("worldOccluders", count(options.worldBake.worldOccluders.size()));
+        wbOut.set("aoSamples", count(options.worldBake.aoSamples));
+        wbOut.set("meanHemisphereVisibility", Json::makeNumber(result.meanHemisphereVisibility));
+        wbOut.set("worldBounceHits", count(result.worldBounceHits));
+        wbOut.set("sectorAmbient", rgb(options.worldBake.sectorAmbient));
+        wbOut.set("relativeToSectorAmbient", Json::makeBool(options.worldBake.relativeToSectorAmbient));
+        output.set("worldBake", std::move(wbOut));
+    }
     if ( apply )
     {
         writeNewFileAtomic(args[3], result.text);
@@ -541,10 +771,52 @@ Json modelLightingRequestSchema()
     lights.set("maxItems", count(ceiling.lights));
     lights.set("items", std::move(itemSchema));
     properties.set("lights", std::move(lights));
-    Json schema = objectSchema(std::move(properties), { "schemaVersion", "inputSha256", "profile", "lights" });
+    Json wbProps = Json::makeObject();
+    Json levelPathStr = Json::makeObject();
+    levelPathStr.set("type", Json::makeString("string"));
+    Json levelObjProps = Json::makeObject();
+    levelObjProps.set("path", levelPathStr);
+    Json levelSha = Json::makeObject();
+    levelSha.set("type", Json::makeString("string"));
+    levelSha.set("pattern", Json::makeString("^[0-9a-fA-F]{64}$"));
+    levelObjProps.set("sha256", std::move(levelSha));
+    Json levelAlts = Json::makeArray();
+    levelAlts.array.push_back(std::move(levelPathStr));
+    levelAlts.array.push_back(objectSchema(std::move(levelObjProps), { "path" }));
+    Json levelSchema = Json::makeObject();
+    levelSchema.set("oneOf", std::move(levelAlts));
+    wbProps.set("level", std::move(levelSchema));
+    wbProps.set("thing", numericSchema(0, 100000, "integer"));
+    wbProps.set("sector", numericSchema(0, 100000, "integer"));
+    wbProps.set("position", vectorSchema(-1e6, 1e6));
+    wbProps.set("yawDeg", numericSchema(-3600, 3600));
+    wbProps.set("aoSamples", numericSchema(0, 128, "integer"));
+    wbProps.set("aoDistance", numericSchema(0.01, 100));
+    wbProps.set("aoStrength", numericSchema(0, 1));
+    wbProps.set("skyBounceIntensity", numericSchema(0, 4));
+    wbProps.set("skyColor", vectorSchema(0, 1));
+    wbProps.set("wallBounceStrength", numericSchema(0, 1));
+    Json wbBool = Json::makeObject();
+    wbBool.set("type", Json::makeString("boolean"));
+    wbProps.set("relativeToSectorAmbient", wbBool);
+    wbProps.set("includeLevelLights", std::move(wbBool));
+    wbProps.set("lightIntensityScale", numericSchema(0, 100));
+    properties.set("worldBake", objectSchema(std::move(wbProps), { "level" }));
+    Json schema = objectSchema(std::move(properties), { "schemaVersion", "inputSha256", "profile" });
+    Json anyOf = Json::makeArray();
+    for ( const char* reqKey : { "lights", "worldBake" } )
+    {
+        Json branch = Json::makeObject();
+        Json req = Json::makeArray();
+        req.array.push_back(Json::makeString(reqKey));
+        branch.set("required", std::move(req));
+        anyOf.array.push_back(std::move(branch));
+    }
+    schema.set("anyOf", std::move(anyOf));
     schema.set("$schema", Json::makeString("https://json-schema.org/draft/2020-12/schema"));
     schema.set("description", Json::makeString(
-        "Bind-pose 3DO relighting. JK/MotS require grayscale ambient and light colors and version 2.1; IJIM requires version 2.3. "
+        "Bind-pose or world-space raytraced 3DO vertex lighting & AO/bounce baking. JK/MotS require grayscale ambient and light colors and version 2.1; IJIM requires version 2.3. "
+        "When worldBake is supplied, traces hemisphere AO + scene lights + sky/wall bounce relative to the owning sector's ambient. "
         "Generated light is clamped to 0..1. Plan writes nothing; apply also requires the reviewed output hash and a fresh .3do path."));
     return schema;
 }

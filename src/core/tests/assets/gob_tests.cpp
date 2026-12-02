@@ -660,6 +660,49 @@ void runGobTests()
             "GobArchive.count_bounds rejects an impossible entry count before reserving attacker-controlled storage");
         std::filesystem::remove(invalidPath, ec);
     }
+
+    // Retail GOB v2 (version 0x14) with directory at end of file (non-12 header directory offset).
+    {
+        const std::filesystem::path trailingDirPath = "tmp_gob_trailing_dir_" + unique + ".gob";
+        const std::string payloadA = "HELLO_JKL_DATA";
+        const std::string payloadB = "SECOND_ENTRY";
+        const std::uint32_t offsetA = 12u;
+        const std::uint32_t offsetB = offsetA + static_cast<std::uint32_t>(payloadA.size());
+        const std::uint32_t dirOffset = offsetB + static_cast<std::uint32_t>(payloadB.size());
+        {
+            std::ofstream out(trailingDirPath, std::ios::binary | std::ios::trunc);
+            out.write("GOB ", 4);
+            writeU32LE(out, 0x14u);
+            writeU32LE(out, dirOffset);
+            out.write(payloadA.data(), static_cast<std::streamsize>(payloadA.size()));
+            out.write(payloadB.data(), static_cast<std::streamsize>(payloadB.size()));
+            writeU32LE(out, 2u);
+            const auto writeEntry = [&](const std::uint32_t off, const std::string& data, const std::string& name)
+            {
+                writeU32LE(out, off);
+                writeU32LE(out, static_cast<std::uint32_t>(data.size()));
+                std::array<char, 128> nameBytes{};
+                std::copy(name.begin(), name.end(), nameBytes.begin());
+                out.write(nameBytes.data(), static_cast<std::streamsize>(nameBytes.size()));
+            };
+            writeEntry(offsetA, payloadA, "jkl\\level.jkl");
+            writeEntry(offsetB, payloadB, "mat\\wall.mat");
+        }
+        const auto opened = sed::assets::GobArchive::open(trailingDirPath);
+        check(opened.entries().size() == 2u
+                && bytesToString(opened.read("jkl/level.jkl")) == payloadA
+                && bytesToString(opened.read("mat\\wall.mat")) == payloadB,
+            "GobArchive::open honors non-12 GOB v2 header directory offset");
+        std::ifstream in(trailingDirPath, std::ios::binary);
+        std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::vector<std::byte> rawBytes(raw.size());
+        std::transform(raw.begin(), raw.end(), rawBytes.begin(),
+            [](const char c) { return static_cast<std::byte>(static_cast<unsigned char>(c)); });
+        const auto captured = sed::assets::GobArchive::fromBytes(rawBytes, trailingDirPath);
+        check(captured.entries().size() == 2u && bytesToString(captured.read("jkl/level.jkl")) == payloadA,
+            "GobArchive::fromBytes honors non-12 GOB v2 header directory offset");
+        std::filesystem::remove(trailingDirPath, ec);
+    }
 }
 
 } // namespace sed::tests

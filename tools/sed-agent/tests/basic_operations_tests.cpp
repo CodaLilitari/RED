@@ -1604,6 +1604,64 @@ void ramp(const fs::path& root, const fs::path& starter)
     expectRefusal(root, starter,
         R"({"op":"buildRamp","origin":[10,0,0],"direction":"+x","width":0.6,"run":1.3,"rise":2,"headroom":0.45})",
         "invalidRampParameters");
+
+    // Steep ramp (rise/run = 0.80 > 0.72, normal.z = 0.7809 <= 0.81): warns in receipt and validate; refuses when requested.
+    const auto steep = root / "ramp-steep.jkl";
+    const auto steepReceipt = apply(root, starter, steep,
+        R"({"op":"buildRamp","origin":[10,0,0],"direction":"+x","width":0.6,"run":1.0,"rise":0.8,"headroom":0.45})");
+    const auto* reports = steepReceipt.find("editReports");
+    bool sawRampWarn = false;
+    if ( reports && reports->type == sed_agent::Json::Type::Array )
+    {
+        for ( const auto& r : reports->array )
+        {
+            if ( const auto* opName = r.find("op"); opName && opName->str == "buildRamp"
+                && r.find("walkable") && !r.find("walkable")->boolean && r.find("warning") )
+            {
+                sawRampWarn = true;
+            }
+        }
+    }
+    check(sawRampWarn, "buildRamp emits slide-slope warning when rise/run exceeds 0.72");
+    const auto steepVal = sed_agent::runCommand("validate", { steep.string() });
+    bool sawValidateRampWarn = false;
+    if ( const auto* issues = steepVal.find("issues"); issues && issues->type == sed_agent::Json::Type::Array )
+    {
+        for ( const auto& issue : issues->array )
+        {
+            if ( const auto* c = issue.find("code"); c && c->str == "ramp-steep-slope" )
+                sawValidateRampWarn = true;
+        }
+    }
+    check(sawValidateRampWarn, "validate emits ramp-steep-slope warning for steep ramp floors");
+    expectRefusal(root, starter,
+        R"({"op":"buildRamp","origin":[10,0,0],"direction":"+x","width":0.6,"run":1.0,"rise":0.8,"headroom":0.45,"walkability":"refuse"})",
+        "rampSlideSlopeExceeded");
+
+    // relightSurfaces / relightLayers remember last bakeLighting settings across .sed save/reload.
+    const auto sedBase = root / "relight-base.sed";
+    (void)sed_agent::runCommand("new", { sedBase.string(), "jk" });
+    const auto sedBaked = root / "relight-baked.sed";
+    apply(root, sedBase, sedBaked,
+        R"({"op":"addLight","position":[0,0,0.4],"rgb":[1,1,1],"intensity":1.0,"range":5.0},)"
+        R"({"op":"bakeLighting","angleShading":true,"lightFloor":0.35,"lightCap":0.75})");
+    const auto sedRelit = root / "relight-after.sed";
+    const auto relitReceipt = apply(root, sedBaked, sedRelit,
+        R"({"op":"relightSurfaces","surfaces":[[0,0]]})");
+    bool reusedBake = false;
+    if ( const auto* ed = relitReceipt.find("editReports"); ed && ed->type == sed_agent::Json::Type::Array )
+    {
+        for ( const auto& r : ed->array )
+        {
+            if ( r.find("reusedLastBake") && r.find("reusedLastBake")->boolean
+                && r.find("angleShading") && r.find("angleShading")->boolean )
+                reusedBake = true;
+        }
+    }
+    const auto relitLevel = sed::assets::loadFromSED(sedRelit);
+    const float cornerL = relitLevel.sectors[0].surfaces[0].texVertices[0].color.intensity();
+    check(reusedBake && cornerL >= 0.349f && cornerL <= 0.751f,
+        "relightSurfaces reuses persisted last bakeLighting angleShading and light limits from .sed");
 }
 
 void deleteSectors(const fs::path& root, const fs::path& starter)

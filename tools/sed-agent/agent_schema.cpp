@@ -1,6 +1,7 @@
 #include "agent_model_native.hpp"
 #include "agent_map_requirements.hpp"
 #include "agent_schema.hpp"
+#include "sed/level/ray_lighting.hpp"
 #include "agent_campaign.hpp"
 
 #include "agent_workspace.hpp"
@@ -903,7 +904,9 @@ Json operationShape(const std::string_view name)
     if ( name == "buildRamp" )
         return object({ { "origin", coordinate() }, { "direction", enumeration({ "+x", "-x", "+y", "-y" }) },
             { "width", numeric(0.001, 100) }, { "run", numeric(0.001, 100) }, { "rise", numeric(-100, 100) },
-            { "headroom", numeric(0.001, 100) } }, { "origin", "direction", "width", "run", "rise", "headroom" });
+            { "headroom", numeric(0.001, 100) },
+            { "walkability", enumeration({ "warn", "refuse", "off" }) } },
+            { "origin", "direction", "width", "run", "rise", "headroom" });
     if ( name == "buildStairs" || name == "buildSwitchbackStairs" )
     {
         Json result = object({ { "origin", coordinate() }, { "direction", enumeration({ "+x", "-x", "+y", "-y" }) },
@@ -965,12 +968,27 @@ Json operationShape(const std::string_view name)
             { "override", type("boolean") } }, { "sector", "surface", "corner", "rgb" });
     if ( name == "clearLightingAdjustments" )
         return object({ { "sectors", array(index(), 1, 65536) } });
-    if ( name == "relightSurfaces" )
-        return object({ { "surfaces", array(tuple(index(), 2), 1, 4096) },
-            { "angleShading", type("boolean") }, { "waterAbsorption", type("boolean") } }, { "surfaces" });
-    if ( name == "relightLayers" )
-        return object({ { "layers", array(index(), 1, 4096) },
-            { "angleShading", type("boolean") }, { "waterAbsorption", type("boolean") } }, { "layers" });
+    if ( name == "relightSurfaces" || name == "relightLayers" )
+    {
+        const bool byLayers = name == "relightLayers";
+        return object({
+            { byLayers ? "layers" : "surfaces", byLayers ? array(index(), 1, 4096) : array(tuple(index(), 2), 1, 4096) },
+            { "transport", enumeration({ "legacy", "ray" }) },
+            { "raySamples", numeric(1, sed::level::kRayLightingMaxSamples, true) },
+            { "rayBounces", numeric(0, sed::level::kRayLightingMaxBounces, true) },
+            { "rayReflectivity", numeric(0, 1) },
+            { "intensity", positive(1000) },
+            { "range", positive(10000) },
+            { "bounceStrength", numeric(0, 100) },
+            { "bounceRange", positive(10000) },
+            { "skyIntensity", numeric(0, 1000) },
+            { "skyRange", positive(10000) },
+            { "skyColor", tuple(numeric(0, 1), 3) },
+            { "lightFloor", numeric(0, 1) },
+            { "lightCap", numeric(0, 1) },
+            { "angleShading", type("boolean") },
+            { "waterAbsorption", type("boolean") } }, { byLayers ? "layers" : "surfaces" });
+    }
     if ( name == "setEmissiveOverride" )
         return object({ { "material", text(1, 63) }, { "enabled", type("boolean") },
             { "rgb", tuple(numeric(0, 1), 3) }, { "intensity", numeric(0, 100) },
@@ -1036,6 +1054,39 @@ Json operationShape(const std::string_view name)
             { "maxSlopeDegrees", numeric(0, 90) }, { "wallClearance", numeric(0, 100) },
             { "heightOffset", numeric(-100, 100) }, { "randomYaw", type("boolean") },
             { "layer", index() } }, { "surfaces", "templates" });
+    if ( name == "buildArchitecturalRelief" )
+    {
+        auto archSchema = object({ { "halfWidth", numeric(0.05, 100) }, { "bandWidth", numeric(0.01, 20) },
+            { "springHeight", numeric(0.05, 100) }, { "chamfer", numeric(0, 50) }, { "depth", numeric(0.005, 5) },
+            { "centerY", numeric(-100, 100) }, { "includeField", type("boolean") },
+            { "includeImposts", type("boolean") }, { "includeKeystone", type("boolean") } }, {});
+        auto portalSchema = object({ { "y0", numeric(-100, 100) }, { "y1", numeric(-100, 100) },
+            { "height", numeric(0.1, 100) }, { "jambLeft", type("boolean") }, { "jambRight", type("boolean") },
+            { "litMaterial", text(1, 63) } }, {});
+        auto panelSchema = object({ { "y0", numeric(-100, 100) }, { "y1", numeric(-100, 100) },
+            { "z0", numeric(0, 100) }, { "z1", numeric(0, 100) }, { "bandWidth", numeric(0.01, 10) },
+            { "depth", numeric(0.005, 5) }, { "includeGrille", type("boolean") },
+            { "grilleMaterial", text(1, 63) }, { "grilleFullbright", type("boolean") } }, {});
+        return object({ { "sector", index() }, { "surface", index() }, { "mitreAngleDeg", numeric(0, 60) },
+            { "stoneMaterial", text(1, 63) }, { "darkMaterial", text(1, 63) }, { "fieldMaterial", text(1, 63) },
+            { "trimMaterial", text(1, 63) }, { "texelsPerUnit", numeric(1, 4096) },
+            { "lightGain", numeric(0.05, 3) }, { "pilasters", type("boolean") },
+            { "pilasterLeft", type("boolean") }, { "pilasterRight", type("boolean") },
+            { "plinth", type("boolean") }, { "cornice", type("boolean") },
+            { "arch", std::move(archSchema) }, { "portal", std::move(portalSchema) },
+            { "panels", array(std::move(panelSchema), 0, 32) }, { "namePrefix", text(1, 63) },
+            { "placeThing", type("boolean") } }, { "sector", "surface" });
+    }
+    if ( name == "carveWallFixture" )
+        return object({ { "sector", index() }, { "surface", index() }, { "width", numeric(1e-4, 1000) },
+            { "height", numeric(1e-4, 1000) }, { "offsetAlong", numeric(-1000, 1000) },
+            { "centerZ", numeric(-1000, 1000) }, { "materialIndex", index() },
+            { "uvSize", tuple(numeric(1e-3, 65536), 2) }, { "lightMode", numeric(0, 3, true) },
+            { "fixtureExtraLight", choice("oneOf", { numeric(0, 2), tuple(numeric(0, 2), 3) }) },
+            { "addPointLight", type("boolean") }, { "lightOffsetFromWall", numeric(0.005, 10) },
+            { "lightIntensity", numeric(0, 100) }, { "lightRange", numeric(0.01, 100) },
+            { "lightColor", choice("oneOf", { numeric(0, 1), tuple(numeric(0, 1), 3) }) } },
+            { "sector", "surface", "width", "height" });
     throw std::logic_error("Missing schema for registered operation: " + std::string(name));
 }
 struct StoredOperation
@@ -1181,6 +1232,8 @@ const std::vector<StoredOperation>& operations()
             "cleaveSectorByThreeVertices{sector,a,b,c}",
             "extrudeSurfaceDirectional{sector,surface,offset,capScale?}",
             "scatterThings{surfaces,templates,seed?,count?,minSpacing?,maxSlopeDegrees?,wallClearance?,heightOffset?,randomYaw?,layer?}",
+            "buildArchitecturalRelief{sector,surface,mitreAngleDeg?,stoneMaterial?,darkMaterial?,fieldMaterial?,trimMaterial?,texelsPerUnit?,lightGain?,pilasters?,pilasterLeft?,pilasterRight?,plinth?,cornice?,arch?,portal?,panels?,namePrefix?,placeThing?}",
+            "carveWallFixture{sector,surface,width,height,offsetAlong?,centerZ?,materialIndex?,uvSize?,lightMode?,fixtureExtraLight?,addPointLight?,lightOffsetFromWall?,lightIntensity?,lightRange?,lightColor?}",
         };
         std::vector<StoredOperation> result;
         result.reserve(std::size(descriptors));
@@ -1230,6 +1283,8 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "native-inspect", "red-agent native-inspect <input> <jk|mots|ijim|droidworks> <jkl|native-sed> <worker-config.json>", "Use the declared bounded inspection worker; this is not a live GUI editing bridge." },
         { "prefab-capture", "red-agent prefab-capture <level> <request.json|-> <new-output.prefab>", "Capture selected sectors as an internally hash-checked prefab." },
         { "export-dxf", "red-agent export-dxf <level> <new-output.dxf>", "Write world geometry to a fresh DXF output." },
+        { "export-sectors-model", "red-agent export-sectors-model <level> <request.json|-> <new-output.3do|.obj>", "Export selected sectors (or all sectors) as a deterministic 3DO or Wavefront OBJ model without Qt." },
+        { "model-clip-sectors", "red-agent model-clip-sectors <level> <input.3do> <request.json|-> <output-dir> [new-level-output]", "Clip a world-space 3DO against convex sector boundary planes, auto-split meshes within retail limits, optionally sort walkable faces first, and place per-sector Things." },
         { "dxf-inspect", "red-agent dxf-inspect <file.dxf>", "Inspect supported DXF faces and bounds." },
         { "dxf-import", "red-agent dxf-import <input.dxf> <height> <new-output.jkl>", "Extrude supported horizontal DXF footprints into a new JK level." },
         { "cog-check", "red-agent cog-check <file.cog> <jk|mots|ijim> [--strict]", "Run bounded COG preflight for the declared game; this is not a compiler or runtime." },
@@ -1267,6 +1322,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "key-from-model", "red-agent key-from-model <model.3do> <new-output.key> [frames] [fps]", "Start a KEY for a model: one track per hierarchy node, named after it, at its rest pose." },
         { "key-apply", "red-agent key-apply <input.key> <request.json|-> <expected-output-sha256> <new-output.key>", "Publish a fresh KEY after recomputing and matching the reviewed hash." },
         { "level-metrics", "red-agent level-metrics <level>", "Compute read-only structural level health metrics (lighting contrast, shadow coverage, verticality, sector graph loops, asset variety, and spawn/pickup density)." },
+        { "craft-audit", "red-agent craft-audit <level> [request.json|-]", "Run the quantitative Anti-1997 Craft Critic combining Massassi 3,680-level benchmarks with Lumen Cistern traps (lighting contrast, interpolation loss, ambient floor, 3DO seams, double-tint, texel density, T-junctions, 24-corner proximity, sky mips, ramp/stair physics, MP TYPE 2 & spare slots)." },
         { "lower-split-cogs", "red-agent lower-split-cogs <level> <request.json|-> [new-output.jkl]", "Lower split logical COG bindings into retail-valid JK/MotS placed COGs and generated .cog scripts; optionally publish a fresh lowered JKL." },
         { "play-from-here", "red-agent play-from-here <level> <x> <y> <z> <yawDeg> <new-output.jkl>", "Export a test-ready JKL copy with walkplayer positioned at (x, y, z, yawDeg) and EF_DoNotExport guides stripped, without mutating the source level." },
         { "cog-trace-parse", "red-agent cog-trace-parse <trace.txt> [expected-revision]", "Parse bounded OpenJKDF2/OpenMotS runtime cogtrace/cogstatus captures into structured breakpoint and status JSON." },
@@ -1731,7 +1787,9 @@ Json snapshotRequestSchema()
         { "camera", described(camera,
             "Explicit camera. Omit it to frame the level's drawn world surfaces automatically.") },
         { "fullbright", flag(false, "true draws textures at full brightness; false shades them as lighting says.") },
-        { "uvDiagnostic", flag(false, "Draw a read-only oriented ruler on resolved, textured world surfaces. Unavailable with indexed8bit.") },
+        { "uvDiagnostic", described(choice("oneOf", { type("boolean"), enumeration({ "none", "ruler", "asymmetric-f" }) }),
+            "Draw a read-only UV diagnostic overlay on textured world surfaces: true/\"ruler\" draws the oriented ruler, "
+            "\"asymmetric-f\" draws Cogking's 128x128 asymmetric 'F' + texel graduation overlay without mutating material bindings. Unavailable with indexed8bit.") },
         { "lighting", lightingSchema(
             "For software-v1, ambient (default) shades each sector by its ambient light. baked shades each corner by its stored light as the game "
             "combines it: max(sector extra light, min(1, corner light + face extra light)), interpolated across the face, "
@@ -1746,8 +1804,9 @@ Json snapshotRequestSchema()
     }, { "width", "height" }, false);
     allOf(result, bakedRefusesFullbright());
     allOf(result, indexedProfileRules());
-    auto diagnosticOff = type("boolean");
-    diagnosticOff.set("const", Json::makeBool(false));
+    auto diagnosticBoolOff = type("boolean");
+    diagnosticBoolOff.set("const", Json::makeBool(false));
+    auto diagnosticOff = choice("oneOf", { std::move(diagnosticBoolOff), constant("none") });
     allOf(result, condition(hasProperty("renderProfile", constant("indexed8bit")),
         propertyRule({{"uvDiagnostic", std::move(diagnosticOff)}})));
     Json orthographicRules = absent({ "fieldOfViewDegrees" });

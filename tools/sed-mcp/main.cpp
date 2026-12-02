@@ -289,7 +289,34 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
     const auto* collection = request.find("collection");
     if (tool == "sed_query" && collection && collection->type == Json::Type::String
         && collection->str == "thingModelSector" && !fileArray(request, "resourceArchives")) return false;
-    if (patch || tool == "sed_snapshot" || tool == "sed_overview" || tool == "sed_bindings" || tool == "sed_diagnose")
+    if (tool == "sed_export_sectors_model")
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+    if (tool == "sed_craft_audit")
+    {
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+        if (request.find("episodePath") && !path(request, "episodePath")) return false;
+    }
+    if (tool == "sed_model_lighting_plan" || tool == "sed_model_lighting_apply")
+    {
+        auto wbIt = request.object.find("worldBake");
+        if (wbIt != request.object.end() && wbIt->second.isObject())
+        {
+            auto lvlIt = wbIt->second.object.find("level");
+            if (lvlIt != wbIt->second.object.end())
+            {
+                if (lvlIt->second.type == Json::Type::String)
+                {
+                    if (!path(wbIt->second, "level")) return false;
+                }
+                else if (lvlIt->second.isObject())
+                {
+                    if (!path(lvlIt->second, "path")) return false;
+                }
+            }
+        }
+    }
+    if (patch || tool == "sed_snapshot" || tool == "sed_overview" || tool == "sed_bindings"
+        || tool == "sed_diagnose" || tool == "sed_item_placement_check")
         if (!fileArray(request, "resourceArchives") || !boundFile(request, "templateSource")) return false;
     if (patch)
     {
@@ -1246,6 +1273,25 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         return runWrite(name, arguments, "model-transplant-hierarchy",
             { workspaceRelativeArg(path), workspaceRelativeArg(donor), "-", workspaceRelativeArg(output) }, isError, request);
     }
+    if (name == "sed_model_clip_sectors")
+    {
+        std::string modelPath, levelOutput;
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!requiredPathArg(arguments, "modelPath", modelPath)) { isError = true; return missingArg(name.c_str(), "modelPath"); }
+        if (!requiredPathArg(arguments, "output", output)) { isError = true; return missingArg(name.c_str(), "output"); }
+        const bool hasLevelOut = requiredPathArg(arguments, "levelOutput", levelOutput);
+        if (!readOk() || !checkReadable(modelPath, policyError) || !writeOk(output)
+            || (hasLevelOut && !writeOk(levelOutput)))
+        { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_model_clip_sectors requires a 'request' object"); }
+        std::vector<std::string> cmdArgs{
+            workspaceRelativeArg(path), workspaceRelativeArg(modelPath), "-", workspaceRelativeArg(output)
+        };
+        if (hasLevelOut) cmdArgs.push_back(workspaceRelativeArg(levelOutput));
+        return runWrite(name, arguments, "model-clip-sectors", std::move(cmdArgs), isError, request);
+    }
     if (name == "sed_mat_recipe_compile" || name == "sed_terrain_3do_tiles" || name == "sed_cutscene_dialogue_script")
     {
         if (!requiredPathArg(arguments, "output", output)) { isError = true; return missingArg(name.c_str(), "output"); }
@@ -1265,12 +1311,12 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         return runWrite(name, arguments, "mat-batch-cmp", { "-" }, isError, request);
     }
     if (name == "sed_bindings" || name == "sed_overview" || name == "sed_launch_plan"
-        || name == "sed_prefab_capture" || name == "sed_mat_create" || name == "sed_cmp_create" || name == "sed_cmp_master_create" || name == "sed_archive_create"
+        || name == "sed_prefab_capture" || name == "sed_export_sectors_model" || name == "sed_mat_create" || name == "sed_cmp_create" || name == "sed_cmp_master_create" || name == "sed_archive_create"
         || name == "sed_campaign_check" || name == "sed_cog_run" || name == "sed_assistant_check" || name == "sed_model_import" || name == "sed_terrain_3do" || name == "sed_key_plan" || name == "sed_key_apply")
     {
         const bool input = name == "sed_bindings" || name == "sed_overview" || name == "sed_prefab_capture"
-            || name == "sed_key_plan" || name == "sed_key_apply";
-        const bool outputArg = name == "sed_prefab_capture" || name == "sed_mat_create" || name == "sed_cmp_create"
+            || name == "sed_export_sectors_model" || name == "sed_key_plan" || name == "sed_key_apply";
+        const bool outputArg = name == "sed_prefab_capture" || name == "sed_export_sectors_model" || name == "sed_mat_create" || name == "sed_cmp_create"
             || name == "sed_cmp_master_create"
             || name == "sed_archive_create"
             || name == "sed_model_import" || name == "sed_terrain_3do" || name == "sed_key_apply";
@@ -1686,6 +1732,93 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         return runWrite(name, arguments, "model-hierarchy-edit",
             { workspaceRelativeArg(path), "-", workspaceRelativeArg(modelOutput) }, isError, request);
     }
+    if (name == "sed_mots_bake_delta")
+    {
+        std::string dayPath, nightPath;
+        if (!requiredPathArg(arguments, "dayPath", dayPath)) { isError = true; return missingArg(name.c_str(), "dayPath"); }
+        if (!requiredPathArg(arguments, "nightPath", nightPath)) { isError = true; return missingArg(name.c_str(), "nightPath"); }
+        if (!checkReadable(dayPath, policyError) || !checkReadable(nightPath, policyError)) { isError = true; return policyError; }
+        std::vector<std::string> args{ workspaceRelativeArg(dayPath), workspaceRelativeArg(nightPath) };
+        const Json* changeOffset = findArg(arguments, "changeOffset");
+        const Json* storageOffset = findArg(arguments, "storageOffset");
+        auto checkOff = [&](const Json* v, const char* label) -> bool {
+            if (!v) return true;
+            if (v->type != Json::Type::Number || !std::isfinite(v->number) || v->number < 0 || std::floor(v->number) != v->number)
+            { isError = true; policyError = policyErrorPayload("invalidArguments", std::string("sed_mots_bake_delta ") + label + " must be a nonnegative integer"); return false; }
+            return true;
+        };
+        if (!checkOff(changeOffset, "changeOffset") || !checkOff(storageOffset, "storageOffset")) return policyError;
+        if (changeOffset || storageOffset)
+            args.push_back(changeOffset ? std::to_string(static_cast<long long>(changeOffset->number)) : "0");
+        if (storageOffset)
+            args.push_back(std::to_string(static_cast<long long>(storageOffset->number)));
+        return runAgent("mots-bake-delta", args, isError);
+    }
+    if (name == "sed_craft_audit")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (request)
+        {
+            if (!request->isObject())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_craft_audit 'request' must be an object"); }
+            return runAgent("craft-audit", { workspaceRelativeArg(path), "-" }, isError, request);
+        }
+        return runAgent("craft-audit", { workspaceRelativeArg(path) }, isError);
+    }
+    if (name == "sed_item_placement_check")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_item_placement_check requires a 'request' object"); }
+        return runAgent("item-placement-check", { workspaceRelativeArg(path), "-" }, isError, request);
+    }
+    if (name == "sed_projectile_audit")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* game = findArg(arguments, "game");
+        if (!game || game->type != Json::Type::String || game->str.empty()) { isError = true; return missingArg(name.c_str(), "game"); }
+        return runAgent("projectile-audit", { workspaceRelativeArg(path), game->str }, isError);
+    }
+    if (name == "sed_cog_templates")
+    {
+        std::vector<std::string> args;
+        const Json* set = findArg(arguments, "set");
+        const Json* library = findArg(arguments, "library");
+        if (set && set->type != Json::Type::String)
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_cog_templates 'set' must be a string"); }
+        if (library)
+        {
+            if (library->type != Json::Type::String || library->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_cog_templates 'library' must be a non-empty path string"); }
+            if (!checkReadable(library->str, policyError)) { isError = true; return policyError; }
+        }
+        if (set && !set->str.empty()) args.push_back(set->str);
+        else if (library) args.push_back("-");
+        if (library) args.push_back(workspaceRelativeArg(library->str));
+        return runAgent("cog-templates", args, isError);
+    }
+    if (name == "sed_cog_template_write")
+    {
+        const Json* set = findArg(arguments, "set");
+        if (!set || set->type != Json::Type::String || set->str.empty()) { isError = true; return missingArg(name.c_str(), "set"); }
+        std::string projectDir;
+        if (!requiredPathArg(arguments, "projectDir", projectDir)) { isError = true; return missingArg(name.c_str(), "projectDir"); }
+        if (!writeOk(projectDir)) { isError = true; return policyError; }
+        std::vector<std::string> args{ set->str, workspaceRelativeArg(projectDir) };
+        if (const Json* library = findArg(arguments, "library"))
+        {
+            if (library->type != Json::Type::String || library->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_cog_template_write 'library' must be a non-empty path string"); }
+            if (!checkReadable(library->str, policyError)) { isError = true; return policyError; }
+            args.push_back(workspaceRelativeArg(library->str));
+        }
+        return runWrite(name, arguments, "cog-template-write", args, isError);
+    }
     if (name == "sed_assistant_script")
     {
         const Json* script = findArg(arguments, "script");
@@ -1715,7 +1848,8 @@ Json toolCatalog()
                 : std::string(p) == "paths" ? "array"
                 : (std::string(p) == "height" || std::string(p) == "x" || std::string(p) == "y"
                     || std::string(p) == "z" || std::string(p) == "yawDeg") ? "number"
-                : std::string(p) == "cel" ? "integer"
+                : (std::string(p) == "cel" || std::string(p) == "changeOffset"
+                    || std::string(p) == "storageOffset") ? "integer"
                 : (std::string(p) == "strict" || std::string(p) == "listing"
                     || std::string(p) == "checkMaterials" || std::string(p) == "parsec"
                     || std::string(p) == "stripDoNotExport") ? "boolean" : "string"));
@@ -1858,6 +1992,8 @@ Json toolCatalog()
         schema({ "path" }, { "path" })));
     tools.array.push_back(tool("sed_level_metrics", "Compute read-only structural level health metrics (agent level-metrics).",
         schema({ "path" }, { "path" })));
+    tools.array.push_back(tool("sed_craft_audit", "Run the quantitative Anti-1997 Craft Critic combining Massassi 3,680-level benchmarks with Lumen Cistern engine/craft traps (agent craft-audit).",
+        schema({ "path" }, { "path", "request" })));
     tools.array.push_back(tool("sed_model_lint", "Audit selected native 3DO models (including optional deep Parsec checks) and loose MAT dependencies (agent model-lint).",
         schema({ "paths" }, { "paths", "checkMaterials", "parsec" })));
     tools.array.push_back(tool("sed_mat_fullbright", "List which indexed8 MATs draw palette entries a colormap shows at full brightness (agent mat-fullbright).",
@@ -1894,6 +2030,10 @@ Json toolCatalog()
         schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_export_dxf", "Export world faces into a fresh DXF (agent export-dxf).",
         schema({ "path", "output" }, { "path", "output", "operationId" })));
+    tools.array.push_back(tool("sed_export_sectors_model", "Export selected sectors (or all sectors) as a deterministic 3DO or Wavefront OBJ model (agent export-sectors-model).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_model_clip_sectors", "Clip a world-space 3DO against convex sector boundary planes, auto-split meshes within retail limits, optionally sort walkable faces first, and place per-sector Things (agent model-clip-sectors).",
+        schema({ "path", "modelPath", "request", "output" }, { "path", "modelPath", "request", "output", "levelOutput", "operationId" })));
     tools.array.push_back(tool("sed_dxf_inspect", "Inspect a DXF face inventory (agent dxf-inspect).",
         schema({ "path" }, { "path" })));
     tools.array.push_back(tool("sed_dxf_import", "Import DXF outlines at an explicit numeric height into a fresh level (agent dxf-import).",
@@ -1917,6 +2057,16 @@ Json toolCatalog()
         std::move(keyFromModel)));
     tools.array.push_back(tool("sed_assistant_check", "Run a placed assistant COG (door, elevator, switch, objectives, cutscene) in the COG runtime with its kind's scenario and report each expectation and the timeline; request {schemaVersion, level {path, sha256}, kind, cog, script? {path, sha256}, target?, strict?} (agent assistant-check).",
         schema({ "request" }, { "request" })));
+    tools.array.push_back(tool("sed_mots_bake_delta", "Compare two matching version-one MotS world-corner bakes and infer serialized RGB storage (agent mots-bake-delta).",
+        schema({ "dayPath", "nightPath" }, { "dayPath", "nightPath", "changeOffset", "storageOffset" })));
+    tools.array.push_back(tool("sed_item_placement_check", "Check static Thing placement and collider support against captured 3DO archives (agent item-placement-check).",
+        schema({ "path", "request" }, { "path", "request" })));
+    tools.array.push_back(tool("sed_projectile_audit", "Run read-only stock projectile binding checks on a serialized JK or MotS JKL (agent projectile-audit).",
+        schema({ "path", "game" }, { "path", "game" })));
+    tools.array.push_back(tool("sed_cog_templates", "List RED's COG template library or inspect one template set in detail (agent cog-templates).",
+        schema({}, { "set", "library" })));
+    tools.array.push_back(tool("sed_cog_template_write", "Copy a COG template set's scripts, template rows, and notes into a project folder without overwriting conflicts (agent cog-template-write).",
+        schema({ "set", "projectDir" }, { "set", "projectDir", "library", "operationId" })));
     tools.array.push_back(tool("sed_assistant_script", "Write red_goals.cog or red_cutscene.cog, the scripts the objectives and cutscene assistants place, to a fresh file (agent assistant-script).",
         schema({ "script", "output" }, { "script", "output", "operationId" })));
     auto campaign = schema({ "request" }, { "request" });

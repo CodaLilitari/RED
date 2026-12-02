@@ -186,4 +186,11 @@ std::array<std::size_t, 256> matPaletteHistogram(std::span<const std::byte> mat)
  */
 std::vector<std::byte> remapMatPaletteIndices(std::span<const std::byte> mat, const CmpTranslation& table);
 
+/**
+ * Returns the raw mip-0 palette index buffer for each cel of an 8-bit texture
+ * MAT (ordered by cel record indirection). Returns empty for colour or 16/32-bit
+ * MATs. Throws std::runtime_error for malformed or truncated bytes.
+ */
+std::vector<std::vector<std::uint8_t>> matCelMip0Indices(std::span<const std::byte> mat);
+
 } // namespace sed::assets

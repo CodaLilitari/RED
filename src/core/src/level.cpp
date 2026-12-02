@@ -126,6 +126,7 @@ void Level::clear()
     linkedPrefabDefinitions.clear();
     linkedPrefabInstances.clear();
     extendedRgbLightingForJk = false;
+    lastLightingBake.reset();
     holocronLights.clear();
     holocronAmbientRaw.clear();
     holocronCogsRaw.clear();

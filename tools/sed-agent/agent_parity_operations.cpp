@@ -11,7 +11,9 @@
 #include "sed/level/csg_sectors.hpp"
 #include "sed/level/geometry_accelerators.hpp"
 #include "sed/level/lighting_layers.hpp"
+#include "sed/level/ray_lighting.hpp"
 #include "sed/level/linked_prefabs.hpp"
+#include "sed/level/architectural_relief.hpp"
 #include "sed/level/shadow_cuts.hpp"
 #include "sed/level/terrain_water_tools.hpp"
 #include "sed/level/workspace_sets.hpp"
@@ -1451,32 +1453,91 @@ Json clearLightingAdjustments(sed::Level& level, const Json& operation)
 
 Json relightPartial(sed::Level& level, const Json& operation, const bool byLayers)
 {
-    fields(operation, { "op", byLayers ? "layers" : "surfaces", "angleShading", "waterAbsorption" });
-    sed::level::LightingBakeOptions options{};
-    options.angleShading = optionalBool(operation, "angleShading", options.angleShading);
-    options.waterAbsorption = optionalBool(operation, "waterAbsorption", options.waterAbsorption);
-    std::size_t relit = 0;
-    if ( byLayers )
+    fields(operation, { "op", byLayers ? "layers" : "surfaces", "transport", "raySamples", "rayBounces",
+        "rayReflectivity", "intensity", "range", "bounceStrength", "bounceRange", "skyIntensity", "skyRange",
+        "skyColor", "lightFloor", "lightCap", "angleShading", "waterAbsorption" });
+    const bool reusedLastBake = level.lastLightingBake.has_value();
+    sed::LastLightingBakeParameters params = level.lastLightingBake.value_or(sed::LastLightingBakeParameters{});
+    if ( const auto* transport = operation.find("transport") )
     {
-        const auto& rawLayers = field(operation, "layers", Json::Type::Array).array;
-        if ( rawLayers.empty() || rawLayers.size() > kSelectionLimit )
-            invalid("'layers' must list 1..4096 layer indices");
-        std::vector<std::int32_t> layers;
-        for ( const auto& v : rawLayers )
-        {
-            const double num = bounded(v, 0.0, 1000000.0, "layers");
-            if ( std::floor(num) != num ) invalid("'layers' entries must be integers");
-            layers.push_back(static_cast<std::int32_t>(num));
-        }
-        relit = sed::level::levelBakeLightingLayers(level, layers, {}, options);
+        if ( transport->type != Json::Type::String || (transport->str != "legacy" && transport->str != "ray") )
+            invalid("transport must be 'legacy' or 'ray'");
+        params.rayTransport = (transport->str == "ray");
     }
-    else
+    params.angleShading = optionalBool(operation, "angleShading", params.angleShading);
+    params.waterAbsorption = optionalBool(operation, "waterAbsorption", params.waterAbsorption);
+    if ( const auto* v = operation.find("intensity") )
+        params.emissiveIntensity = bounded(*v, 1e-6, 1000.0, "intensity");
+    if ( const auto* v = operation.find("range") )
+        params.emissiveRange = bounded(*v, 1e-6, 10000.0, "range");
+    if ( const auto* v = operation.find("bounceStrength") )
+        params.bounceStrength = bounded(*v, 0.0, 100.0, "bounceStrength");
+    if ( const auto* v = operation.find("bounceRange") )
+        params.bounceRange = bounded(*v, 1e-6, 10000.0, "bounceRange");
+    if ( const auto* v = operation.find("skyIntensity") )
+        params.skyIntensity = bounded(*v, 0.0, 1000.0, "skyIntensity");
+    if ( const auto* v = operation.find("skyRange") )
+        params.skyRange = bounded(*v, 1e-6, 10000.0, "skyRange");
+    if ( const auto* v = operation.find("skyColor") )
+        params.skyColor = lightValue(*v, "skyColor", 1.0);
+    if ( const auto* v = operation.find("raySamples") )
     {
-        const auto surfaces = surfaceList(level, operation);
-        relit = sed::level::levelBakeLightingSelectedSurfaces(level, surfaces, {}, options);
+        const double n = bounded(*v, 1.0, static_cast<double>(sed::level::kRayLightingMaxSamples), "raySamples");
+        if ( std::floor(n) != n ) invalid("raySamples must be an integer");
+        params.raySamples = static_cast<std::uint32_t>(n);
+    }
+    if ( const auto* v = operation.find("rayBounces") )
+    {
+        const double n = bounded(*v, 0.0, static_cast<double>(sed::level::kRayLightingMaxBounces), "rayBounces");
+        if ( std::floor(n) != n ) invalid("rayBounces must be an integer");
+        params.rayBounces = static_cast<std::uint32_t>(n);
+    }
+    if ( const auto* v = operation.find("rayReflectivity") )
+        params.rayReflectivity = bounded(*v, 0.0, 1.0, "rayReflectivity");
+    if ( operation.find("lightFloor") || operation.find("lightCap") )
+    {
+        params.hasLightLimits = true;
+        if ( const auto* v = operation.find("lightFloor") )
+            params.lightFloor = bounded(*v, 0.0, 1.0, "lightFloor");
+        if ( const auto* v = operation.find("lightCap") )
+            params.lightCap = bounded(*v, 0.0, 1.0, "lightCap");
+        if ( params.lightFloor > params.lightCap )
+            invalid("relight requires 0 <= lightFloor <= lightCap <= 1");
+    }
+
+    std::size_t relit = 0;
+    try
+    {
+        if ( byLayers )
+        {
+            const auto& rawLayers = field(operation, "layers", Json::Type::Array).array;
+            if ( rawLayers.empty() || rawLayers.size() > kSelectionLimit )
+                invalid("'layers' must list 1..4096 layer indices");
+            std::vector<std::int32_t> layers;
+            for ( const auto& v : rawLayers )
+            {
+                const double num = bounded(v, 0.0, 1000000.0, "layers");
+                if ( std::floor(num) != num ) invalid("'layers' entries must be integers");
+                layers.push_back(static_cast<std::int32_t>(num));
+            }
+            relit = sed::level::levelBakeLightingLayersWithProfile(level, layers, params);
+        }
+        else
+        {
+            const auto surfaces = surfaceList(level, operation);
+            relit = sed::level::levelBakeLightingSelectedSurfacesWithProfile(level, surfaces, params);
+        }
+    }
+    catch ( const std::exception& error )
+    {
+        refuse("relightFailed", error.what());
     }
     Json report = Json::makeObject();
     report.set("relit", Json::makeNumber(static_cast<double>(relit)));
+    report.set("reusedLastBake", Json::makeBool(reusedLastBake));
+    report.set("transport", Json::makeString(params.rayTransport ? "ray" : "legacy"));
+    report.set("angleShading", Json::makeBool(params.angleShading));
+    report.set("waterAbsorption", Json::makeBool(params.waterAbsorption));
     return report;
 }
 
@@ -1815,6 +1876,16 @@ Json buildFlowingWater(sed::Level& level, const Json& operation)
     Json report = Json::makeObject();
     report.set("sectorsConfigured", Json::makeNumber(static_cast<double>(result.sectorsConfigured)));
     report.set("waterSurfacesConfigured", Json::makeNumber(static_cast<double>(result.waterSurfacesConfigured)));
+    Json flowDirs = Json::makeArray();
+    for ( const sed::TVector& dir : result.sectorFlowDirections )
+    {
+        Json v = Json::makeArray();
+        v.array.push_back(Json::makeNumber(dir.x));
+        v.array.push_back(Json::makeNumber(dir.y));
+        v.array.push_back(Json::makeNumber(dir.z));
+        flowDirs.array.push_back(std::move(v));
+    }
+    report.set("sectorFlowDirections", std::move(flowDirs));
     report.set("placedCogIndex", Json::makeNumber(static_cast<double>(result.placedCogIndex)));
     report.set("generatedScriptName", Json::makeString(result.generatedScriptName));
     report.set("generatedScriptText", Json::makeString(result.generatedScriptText));
@@ -1921,6 +1992,182 @@ Json scatterThings(sed::Level& level, const Json& operation)
     return report;
 }
 
+Json buildArchitecturalRelief(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "sector", "surface", "mitreAngleDeg", "stoneMaterial", "darkMaterial",
+        "fieldMaterial", "trimMaterial", "texelsPerUnit", "lightGain", "pilasters", "pilasterLeft",
+        "pilasterRight", "plinth", "cornice", "arch", "portal", "panels", "namePrefix", "placeThing" });
+    const auto ref = surfaceRef(level, operation, "sector", "surface");
+    sed::level::ArchitecturalReliefOptions options{};
+    options.sector = ref.sector;
+    options.surface = ref.surface;
+    if ( const auto* ma = operation.find("mitreAngleDeg") )
+        options.mitreAngleDeg = bounded(*ma, 0.0, 60.0, "mitreAngleDeg");
+    auto readOptMat = [&](const char* key, std::string& dest) {
+        if ( const auto* v = operation.find(key) )
+        {
+            if ( v->type != Json::Type::String || v->str.empty() || v->str.size() > 63 )
+                invalid(std::string("'") + key + "' must be a 1..63 character string");
+            dest = v->str;
+        }
+    };
+    readOptMat("stoneMaterial", options.stoneMaterial);
+    readOptMat("darkMaterial", options.darkMaterial);
+    readOptMat("fieldMaterial", options.fieldMaterial);
+    readOptMat("trimMaterial", options.trimMaterial);
+    readOptMat("namePrefix", options.namePrefix);
+    if ( const auto* tpu = operation.find("texelsPerUnit") )
+        options.texelsPerUnit = bounded(*tpu, 1.0, 4096.0, "texelsPerUnit");
+    if ( const auto* lg = operation.find("lightGain") )
+        options.lightGain = bounded(*lg, 0.05, 3.0, "lightGain");
+    options.pilasters = optionalBool(operation, "pilasters", true);
+    options.pilasterLeft = optionalBool(operation, "pilasterLeft", true);
+    options.pilasterRight = optionalBool(operation, "pilasterRight", true);
+    options.plinth = optionalBool(operation, "plinth", true);
+    options.cornice = optionalBool(operation, "cornice", true);
+    options.placeThing = optionalBool(operation, "placeThing", true);
+
+    if ( const auto* arch = operation.find("arch") )
+    {
+        if ( !arch->isObject() ) invalid("'arch' must be an object");
+        fields(*arch, { "halfWidth", "bandWidth", "springHeight", "chamfer", "depth", "centerY",
+            "includeField", "includeImposts", "includeKeystone" });
+        sed::level::ReliefArchSpec spec{};
+        if ( const auto* v = arch->find("halfWidth") ) spec.halfWidth = bounded(*v, 0.05, 100.0, "arch.halfWidth");
+        if ( const auto* v = arch->find("bandWidth") ) spec.bandWidth = bounded(*v, 0.01, 20.0, "arch.bandWidth");
+        if ( const auto* v = arch->find("springHeight") ) spec.springHeight = bounded(*v, 0.05, 100.0, "arch.springHeight");
+        if ( const auto* v = arch->find("chamfer") ) spec.chamfer = bounded(*v, 0.0, 50.0, "arch.chamfer");
+        if ( const auto* v = arch->find("depth") ) spec.depth = bounded(*v, 0.005, 5.0, "arch.depth");
+        if ( const auto* v = arch->find("centerY") ) spec.centerY = bounded(*v, -100.0, 100.0, "arch.centerY");
+        spec.includeField = optionalBool(*arch, "includeField", true);
+        spec.includeImposts = optionalBool(*arch, "includeImposts", true);
+        spec.includeKeystone = optionalBool(*arch, "includeKeystone", true);
+        options.arch = spec;
+    }
+    if ( const auto* portal = operation.find("portal") )
+    {
+        if ( !portal->isObject() ) invalid("'portal' must be an object");
+        fields(*portal, { "y0", "y1", "height", "jambLeft", "jambRight", "litMaterial" });
+        sed::level::ReliefPortalSpec spec{};
+        if ( const auto* v = portal->find("y0") ) spec.y0 = bounded(*v, -100.0, 100.0, "portal.y0");
+        if ( const auto* v = portal->find("y1") ) spec.y1 = bounded(*v, -100.0, 100.0, "portal.y1");
+        if ( const auto* v = portal->find("height") ) spec.height = bounded(*v, 0.1, 100.0, "portal.height");
+        spec.jambLeft = optionalBool(*portal, "jambLeft", true);
+        spec.jambRight = optionalBool(*portal, "jambRight", true);
+        if ( const auto* lm = portal->find("litMaterial") )
+        {
+            if ( lm->type != Json::Type::String || lm->str.empty() || lm->str.size() > 63 )
+                invalid("'portal.litMaterial' must be a 1..63 character string");
+            spec.litMaterial = lm->str;
+        }
+        options.portal = spec;
+    }
+    if ( const auto* panels = operation.find("panels") )
+    {
+        if ( panels->type != Json::Type::Array || panels->array.size() > 32 )
+            invalid("'panels' must be an array of at most 32 objects");
+        for ( const Json& p : panels->array )
+        {
+            if ( !p.isObject() ) invalid("Each panel entry must be an object");
+            fields(p, { "y0", "y1", "z0", "z1", "bandWidth", "depth", "includeGrille", "grilleMaterial", "grilleFullbright" });
+            sed::level::ReliefPanelSpec spec{};
+            if ( const auto* v = p.find("y0") ) spec.y0 = bounded(*v, -100.0, 100.0, "panel.y0");
+            if ( const auto* v = p.find("y1") ) spec.y1 = bounded(*v, -100.0, 100.0, "panel.y1");
+            if ( const auto* v = p.find("z0") ) spec.z0 = bounded(*v, 0.0, 100.0, "panel.z0");
+            if ( const auto* v = p.find("z1") ) spec.z1 = bounded(*v, 0.0, 100.0, "panel.z1");
+            if ( const auto* v = p.find("bandWidth") ) spec.bandWidth = bounded(*v, 0.01, 10.0, "panel.bandWidth");
+            if ( const auto* v = p.find("depth") ) spec.depth = bounded(*v, 0.005, 5.0, "panel.depth");
+            spec.includeGrille = optionalBool(p, "includeGrille", false);
+            spec.grilleFullbright = optionalBool(p, "grilleFullbright", false);
+            if ( const auto* gm = p.find("grilleMaterial") )
+            {
+                if ( gm->type != Json::Type::String || gm->str.empty() || gm->str.size() > 63 )
+                    invalid("'panel.grilleMaterial' must be a 1..63 character string");
+                spec.grilleMaterial = gm->str;
+            }
+            options.panels.push_back(std::move(spec));
+        }
+    }
+
+    const auto result = sed::level::levelBuildArchitecturalRelief(level, options);
+    if ( !result.ok )
+    {
+        refuse("buildArchitecturalReliefFailed",
+            result.error.empty() ? "Architectural relief build failed" : result.error);
+    }
+    Json report = Json::makeObject();
+    report.set("sector", Json::makeNumber(static_cast<double>(result.sector)));
+    Json origin = Json::makeArray();
+    origin.array = { Json::makeNumber(result.origin.x), Json::makeNumber(result.origin.y), Json::makeNumber(result.origin.z) };
+    report.set("origin", std::move(origin));
+    report.set("modelName", Json::makeString(result.modelName));
+    report.set("modelSha256", Json::makeString(sha256Hex(result.model3doText)));
+    report.set("model3doText", Json::makeString(result.model3doText));
+    report.set("templateName", Json::makeString(result.templateName));
+    report.set("thingIndex", Json::makeNumber(static_cast<double>(result.thingIndex)));
+    report.set("faces", Json::makeNumber(static_cast<double>(result.faces)));
+    report.set("meshes", Json::makeNumber(static_cast<double>(result.meshes)));
+    report.set("radius", Json::makeNumber(result.radius));
+    return report;
+}
+
+Json carveWallFixture(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "sector", "surface", "width", "height", "offsetAlong", "centerZ",
+        "materialIndex", "uvSize", "lightMode", "fixtureExtraLight", "addPointLight",
+        "lightOffsetFromWall", "lightIntensity", "lightRange", "lightColor" });
+    requireNoCogs(level, "carveWallFixture");
+    const auto ref = surfaceRef(level, operation, "sector", "surface");
+    sed::level::CarveWallFixtureOptions options{};
+    options.sector = ref.sector;
+    options.surface = ref.surface;
+    options.width = bounded(field(operation, "width", Json::Type::Number), 1e-4, 1000.0, "width");
+    options.height = bounded(field(operation, "height", Json::Type::Number), 1e-4, 1000.0, "height");
+    if ( const auto* oa = operation.find("offsetAlong") )
+        options.offsetAlong = bounded(*oa, -1000.0, 1000.0, "offsetAlong");
+    if ( const auto* cz = operation.find("centerZ") )
+        options.centerZ = bounded(*cz, -1000.0, 1000.0, "centerZ");
+    if ( const auto* mi = operation.find("materialIndex") )
+        options.materialIndex = indexValue(*mi, "materialIndex", level.materials.size());
+    if ( const auto* lm = operation.find("lightMode") )
+        options.lightMode = indexValue(*lm, "lightMode", 4);
+    if ( const auto* uv = operation.find("uvSize") )
+    {
+        if ( uv->type != Json::Type::Array || uv->array.size() != 2 )
+            invalid("'uvSize' must contain exactly two numbers");
+        options.uvSize = std::array<double, 2>{
+            bounded(uv->array[0], 1e-3, 65536.0, "uvSize"),
+            bounded(uv->array[1], 1e-3, 65536.0, "uvSize")
+        };
+    }
+    if ( const auto* el = operation.find("fixtureExtraLight") )
+        options.fixtureExtraLight = lightValue(*el, "fixtureExtraLight", 2.0);
+    options.addPointLight = optionalBool(operation, "addPointLight", false);
+    if ( const auto* lo = operation.find("lightOffsetFromWall") )
+        options.lightOffsetFromWall = bounded(*lo, 0.005, 10.0, "lightOffsetFromWall");
+    if ( const auto* li = operation.find("lightIntensity") )
+        options.lightIntensity = bounded(*li, 0.0, 100.0, "lightIntensity");
+    if ( const auto* lr = operation.find("lightRange") )
+        options.lightRange = bounded(*lr, 0.01, 100.0, "lightRange");
+    if ( const auto* lc = operation.find("lightColor") )
+        options.lightColor = lightValue(*lc, "lightColor", 1.0);
+
+    const auto result = sed::level::levelCarveWallFixture(level, options);
+    if ( !result.ok )
+    {
+        refuse("carveWallFixtureFailed",
+            result.error.empty() ? "Wall fixture carve failed" : result.error);
+    }
+    Json report = Json::makeObject();
+    report.set("sector", Json::makeNumber(static_cast<double>(result.sector)));
+    report.set("fixtureSurfaces", numbers(result.fixtureSurfaces));
+    report.set("surroundingSurfaces", numbers(result.surroundingSurfaces));
+    report.set("cuts", Json::makeNumber(static_cast<double>(result.cuts)));
+    report.set("maxNeighborCorners", Json::makeNumber(static_cast<double>(result.maxNeighborCorners)));
+    report.set("addedLightIndex", Json::makeNumber(static_cast<double>(result.addedLightIndex)));
+    return report;
+}
+
 } // namespace
 
 void verifyReceiverOutput(const ReceiverPatchState& state, const sed::Level& edited,
@@ -1971,7 +2218,7 @@ bool tryApplyParityOperation(sed::Level& level, const Json& operation, Json& rep
         "setExtendedRgbLightingForJk", "registerLinkedPrefab", "placeLinkedPrefab", "detachLinkedPrefab",
         "compileCsgBrushes", "importConvexMeshSector", "upsertSelectionSet", "removeSelectionSet",
         "setEditorFlags", "buildOptimizedTerrain", "buildFlowingWater", "cleaveSectorByThreeVertices",
-        "extrudeSurfaceDirectional", "scatterThings" };
+        "extrudeSurfaceDirectional", "scatterThings", "buildArchitecturalRelief", "carveWallFixture" };
     if ( std::find(std::begin(names), std::end(names), name) == std::end(names) )
     {
         return false;
@@ -2022,7 +2269,9 @@ bool tryApplyParityOperation(sed::Level& level, const Json& operation, Json& rep
     else if ( name == "buildFlowingWater" ) report = buildFlowingWater(level, operation);
     else if ( name == "cleaveSectorByThreeVertices" ) report = cleaveSectorByThreeVertices(level, operation);
     else if ( name == "extrudeSurfaceDirectional" ) report = extrudeSurfaceDirectional(level, operation);
-    else report = scatterThings(level, operation);
+    else if ( name == "scatterThings" ) report = scatterThings(level, operation);
+    else if ( name == "buildArchitecturalRelief" ) report = buildArchitecturalRelief(level, operation);
+    else report = carveWallFixture(level, operation);
     report.set("op", Json::makeString(name));
     return true;
 }

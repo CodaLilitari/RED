@@ -348,7 +348,6 @@ add_executable(sed_app
   src/ui/sector/sector_join_utils.cpp
   src/ui/sector/sector_join_utils.hpp
   src/ui/sector/sector_import_failure_dialog.hpp
-  src/ui/sector/sector_import_utils.cpp
   src/ui/sector/sector_import_utils.hpp
   src/ui/sector/sector_shape_utils.cpp
   src/ui/sector/sector_shape_utils.hpp
@@ -844,7 +843,6 @@ add_executable(sed_app_tests
   src/ui/sector/sector_join_utils.cpp
   src/ui/sector/sector_join_utils.hpp
   src/ui/sector/sector_import_failure_dialog.hpp
-  src/ui/sector/sector_import_utils.cpp
   src/ui/sector/sector_import_utils.hpp
   src/ui/sector/sector_shape_utils.cpp
   src/ui/sector/sector_shape_utils.hpp

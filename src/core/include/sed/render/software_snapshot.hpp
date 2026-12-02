@@ -64,6 +64,14 @@ enum class SnapshotLighting : std::uint8_t
     baked,
 };
 
+enum class UvDiagnosticMode : std::uint8_t
+{
+    none,
+    ruler,
+    /** Cogking's 128x128 asymmetric "F" + texel graduation overlay (detects mirrored U, flipped V, 90-deg rotations, and texel density non-destructively). */
+    asymmetricF,
+};
+
 struct SoftwareSnapshotOptions
 {
     int width{};
@@ -72,6 +80,7 @@ struct SoftwareSnapshotOptions
     /** Overrides `lighting`: every surface at full light. */
     bool fullbright{};
     bool uvDiagnostic{};
+    UvDiagnosticMode uvDiagnosticMode{ UvDiagnosticMode::none };
     SnapshotLighting lighting{ SnapshotLighting::sectorAmbient };
     /**
      * Baked shading only: the hardware-renderer tint of each colormap slot
