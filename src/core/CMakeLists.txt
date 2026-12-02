@@ -174,6 +174,10 @@ add_library(sed_core
   src/assets/model_uv_projection.cpp
   src/level/scatter_and_arrays.cpp
   src/level/parity_gap_builders.cpp
+  src/level/static_thing_and_headroom.cpp
+  src/level/finite_lighting_states.cpp
+  src/level/mission_script_recipes.cpp
+  src/level/retail_and_portal_hygiene.cpp
   src/render/floorplan_export.cpp
   src/assets/thing_resize_variant.cpp
   src/level.cpp
@@ -745,3 +749,23 @@ add_executable(sed_parity_gap_builders_tests tests/level/parity_gap_builders_tes
 target_link_libraries(sed_parity_gap_builders_tests PRIVATE sed_core)
 add_test(NAME sed_parity_gap_builders COMMAND sed_parity_gap_builders_tests)
 set_tests_properties(sed_parity_gap_builders PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_static_thing_and_headroom_tests tests/level/static_thing_and_headroom_tests.cpp)
+target_link_libraries(sed_static_thing_and_headroom_tests PRIVATE sed_core)
+add_test(NAME sed_static_thing_and_headroom COMMAND sed_static_thing_and_headroom_tests)
+set_tests_properties(sed_static_thing_and_headroom PROPERTIES LABELS "unit;level;assets" TIMEOUT 60)
+
+add_executable(sed_finite_lighting_states_tests tests/level/finite_lighting_states_tests.cpp)
+target_link_libraries(sed_finite_lighting_states_tests PRIVATE sed_core)
+add_test(NAME sed_finite_lighting_states COMMAND sed_finite_lighting_states_tests)
+set_tests_properties(sed_finite_lighting_states PROPERTIES LABELS "unit;level;lighting;cog" TIMEOUT 60)
+
+add_executable(sed_mission_script_recipes_tests tests/level/mission_script_recipes_tests.cpp)
+target_link_libraries(sed_mission_script_recipes_tests PRIVATE sed_core)
+add_test(NAME sed_mission_script_recipes COMMAND sed_mission_script_recipes_tests)
+set_tests_properties(sed_mission_script_recipes PROPERTIES LABELS "unit;level;cog;assets" TIMEOUT 60)
+
+add_executable(sed_retail_and_portal_hygiene_tests tests/level/retail_and_portal_hygiene_tests.cpp)
+target_link_libraries(sed_retail_and_portal_hygiene_tests PRIVATE sed_core)
+add_test(NAME sed_retail_and_portal_hygiene COMMAND sed_retail_and_portal_hygiene_tests)
+set_tests_properties(sed_retail_and_portal_hygiene PROPERTIES LABELS "unit;level;cog;assets" TIMEOUT 60)
