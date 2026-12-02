@@ -66,6 +66,7 @@ add_library(sed_core
   src/level/model_sector_clip.cpp
   src/level/architectural_relief.cpp
   src/level/prefab.cpp
+  src/level/assembly_preset.cpp
   src/level/linked_prefabs.cpp
   src/level/csg_sectors.cpp
   src/level/workspace_sets.cpp
@@ -84,6 +85,7 @@ add_library(sed_core
   src/level/component_rebuild.cpp
   src/level/door.cpp
   src/level/gameplay_assistants.cpp
+  src/level/geosith_gameplay_assistants.cpp
   src/level/panel_switch.cpp
   src/level/arch_lighting.cpp
   src/level/arch_lighting_clipboard.cpp
@@ -103,6 +105,7 @@ add_library(sed_core
   src/level/recipe_requests.cpp
   src/level/transform.cpp
   src/level/uv.cpp
+  src/level/surface_texture_bake.cpp
   src/editor/uv_promotion.cpp
   src/editor/level_backup.cpp
   src/editor/native_model_session.cpp
@@ -161,6 +164,7 @@ add_library(sed_core
   src/level/lighting_loss_cuts.cpp
   src/level/cog_wiring_overlay.cpp
   src/render/floorplan_export.cpp
+  src/assets/thing_resize_variant.cpp
   src/level.cpp
   src/values.cpp
 )
@@ -665,3 +669,23 @@ add_executable(sed_floorplan_export_tests tests/render/floorplan_export_tests.cp
 target_link_libraries(sed_floorplan_export_tests PRIVATE sed_core)
 add_test(NAME sed_floorplan_export COMMAND sed_floorplan_export_tests)
 set_tests_properties(sed_floorplan_export PROPERTIES LABELS "unit;render" TIMEOUT 60)
+
+add_executable(sed_thing_resize_variant_tests tests/assets/thing_resize_variant_tests.cpp)
+target_link_libraries(sed_thing_resize_variant_tests PRIVATE sed_core)
+add_test(NAME sed_thing_resize_variant COMMAND sed_thing_resize_variant_tests)
+set_tests_properties(sed_thing_resize_variant PROPERTIES LABELS "unit;assets" TIMEOUT 60)
+
+add_executable(sed_surface_texture_bake_tests tests/level/surface_texture_bake_tests.cpp)
+target_link_libraries(sed_surface_texture_bake_tests PRIVATE sed_core)
+add_test(NAME sed_surface_texture_bake COMMAND sed_surface_texture_bake_tests)
+set_tests_properties(sed_surface_texture_bake PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_geosith_gameplay_assistants_tests tests/level/geosith_gameplay_assistants_tests.cpp)
+target_link_libraries(sed_geosith_gameplay_assistants_tests PRIVATE sed_core)
+add_test(NAME sed_geosith_gameplay_assistants COMMAND sed_geosith_gameplay_assistants_tests)
+set_tests_properties(sed_geosith_gameplay_assistants PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_assembly_preset_tests tests/level/assembly_preset_tests.cpp)
+target_link_libraries(sed_assembly_preset_tests PRIVATE sed_core)
+add_test(NAME sed_assembly_preset COMMAND sed_assembly_preset_tests)
+set_tests_properties(sed_assembly_preset PROPERTIES LABELS "unit;level" TIMEOUT 60)
