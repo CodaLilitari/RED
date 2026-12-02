@@ -158,8 +158,15 @@ add_library(sed_core
   src/assets/template_provenance.cpp
   src/assets/mat_palette_check.cpp
   src/assets/wav.cpp
+  src/assets/model_articulation_tools.cpp
+  src/assets/par_authoring.cpp
+  src/assets/gltf_level_export.cpp
   src/level/lighting_loss_cuts.cpp
   src/level/cog_wiring_overlay.cpp
+  src/level/sky_panorama_tools.cpp
+  src/level/gameplay_sight_and_water_rays.cpp
+  src/level/spatial_audio_tools.cpp
+  src/level/structural_diff.cpp
   src/render/floorplan_export.cpp
   src/level.cpp
   src/values.cpp
@@ -665,3 +672,48 @@ add_executable(sed_floorplan_export_tests tests/render/floorplan_export_tests.cp
 target_link_libraries(sed_floorplan_export_tests PRIVATE sed_core)
 add_test(NAME sed_floorplan_export COMMAND sed_floorplan_export_tests)
 set_tests_properties(sed_floorplan_export PROPERTIES LABELS "unit;render" TIMEOUT 60)
+
+add_executable(sed_model_articulation_tools_tests tests/assets/model_articulation_tools_tests.cpp)
+target_link_libraries(sed_model_articulation_tools_tests PRIVATE sed_core)
+add_test(NAME sed_model_articulation_tools COMMAND sed_model_articulation_tools_tests)
+set_tests_properties(sed_model_articulation_tools PROPERTIES LABELS "unit;assets" TIMEOUT 60)
+
+add_executable(sed_sky_panorama_tools_tests tests/level/sky_panorama_tools_tests.cpp)
+target_link_libraries(sed_sky_panorama_tools_tests PRIVATE sed_core)
+add_test(NAME sed_sky_panorama_tools COMMAND sed_sky_panorama_tools_tests)
+set_tests_properties(sed_sky_panorama_tools PROPERTIES LABELS "unit;level;render" TIMEOUT 60)
+
+add_executable(sed_gameplay_sight_and_water_rays_tests tests/level/gameplay_sight_and_water_rays_tests.cpp)
+target_link_libraries(sed_gameplay_sight_and_water_rays_tests PRIVATE sed_core)
+add_test(NAME sed_gameplay_sight_and_water_rays COMMAND sed_gameplay_sight_and_water_rays_tests)
+set_tests_properties(sed_gameplay_sight_and_water_rays PROPERTIES LABELS "unit;level;lighting" TIMEOUT 60)
+
+add_executable(sed_ai_pack_par_audio_diff_glb_tests tests/level/ai_pack_par_audio_diff_glb_tests.cpp)
+target_link_libraries(sed_ai_pack_par_audio_diff_glb_tests PRIVATE sed_core)
+add_test(NAME sed_ai_pack_par_audio_diff_glb COMMAND sed_ai_pack_par_audio_diff_glb_tests)
+set_tests_properties(sed_ai_pack_par_audio_diff_glb PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level;assets"
+  TIMEOUT 60
+  WORKING_DIRECTORY "${SED_REPO_ROOT}"
+)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+  set_source_files_properties(
+    src/assets/model_articulation_tools.cpp
+    src/assets/par_authoring.cpp
+    src/assets/gltf_level_export.cpp
+    src/level/sky_panorama_tools.cpp
+    src/level/gameplay_sight_and_water_rays.cpp
+    src/level/spatial_audio_tools.cpp
+    src/level/structural_diff.cpp
+    PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror"
+  )
+  foreach(ai_pack_test_target IN ITEMS
+      sed_model_articulation_tools_tests
+      sed_sky_panorama_tools_tests
+      sed_gameplay_sight_and_water_rays_tests
+      sed_ai_pack_par_audio_diff_glb_tests)
+    target_compile_options(${ai_pack_test_target} PRIVATE -Wall -Wextra -Werror)
+  endforeach()
+endif()
