@@ -879,18 +879,26 @@ PointExtrudeResult levelExtrudeSurfaceToPoint(
         ? options.sideMaterial
         : (srcSurf.material.empty() ? "dflt.mat" : srcSurf.material);
 
+    const std::int32_t srcFlags = srcSec.flags;
+    const ColorF srcAmbient = srcSec.ambient;
+    const ColorF srcExtraLight = srcSec.extraLight;
+    const std::string srcColormap = srcSec.colormap;
+    const std::int32_t srcColormapIndex = srcSec.colormapIndex;
+    const ColorF srcTint = srcSec.tint;
+    const std::int32_t srcLayer = srcSec.layer;
+
     const TVector pyramidInterior = centroid.Scaled(0.75).Add(apex.Scaled(0.25));
     const std::size_t n = basePts.size();
 
     Sector& pyrSec = level.newSector();
     pyrSec.num = static_cast<std::int32_t>(level.sectors.size() - 1);
-    pyrSec.flags = srcSec.flags;
-    pyrSec.ambient = srcSec.ambient;
-    pyrSec.extraLight = srcSec.extraLight;
-    pyrSec.colormap = srcSec.colormap;
-    pyrSec.colormapIndex = srcSec.colormapIndex;
-    pyrSec.tint = srcSec.tint;
-    pyrSec.layer = srcSec.layer;
+    pyrSec.flags = srcFlags;
+    pyrSec.ambient = srcAmbient;
+    pyrSec.extraLight = srcExtraLight;
+    pyrSec.colormap = srcColormap;
+    pyrSec.colormapIndex = srcColormapIndex;
+    pyrSec.tint = srcTint;
+    pyrSec.layer = srcLayer;
 
     std::vector<std::int32_t> baseVertIdx(n);
     for (std::size_t i = 0; i < n; ++i)

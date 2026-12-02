@@ -159,23 +159,29 @@ void testSpatialAudioCoverageAndDopplerRuntime()
     // Sector 1: silent interior hall (flagged as silent!)
     // Sector 2: SECF_Underwater pool adjoined to Sector 0 with NO underwater ambient (flagged!)
     sed::Level lvl{};
-    sed::Sector& s0 = lvl.newSector();
-    initBoxRoom(s0, 0.0, 2.0, 0.0, 2.0, 0.0, 2.0);
-    s0.sound = "hum01.wav";
-    s0.soundVolume = 0.8;
+    {
+        sed::Sector& s0 = lvl.newSector();
+        initBoxRoom(s0, 0.0, 2.0, 0.0, 2.0, 0.0, 2.0);
+        s0.sound = "hum01.wav";
+        s0.soundVolume = 0.8;
+    }
 
-    sed::Sector& s1 = lvl.newSector();
-    initBoxRoom(s1, 10.0, 12.0, 0.0, 2.0, 0.0, 2.0); // far away, no sound!
+    {
+        sed::Sector& s1 = lvl.newSector();
+        initBoxRoom(s1, 10.0, 12.0, 0.0, 2.0, 0.0, 2.0); // far away, no sound!
+    }
 
-    sed::Sector& s2 = lvl.newSector();
-    initBoxRoom(s2, 0.0, 2.0, 0.0, 2.0, -2.0, 0.0);
-    s2.flags = sed::SECF_Underwater; // missing underwater ambient!
+    {
+        sed::Sector& s2 = lvl.newSector();
+        initBoxRoom(s2, 0.0, 2.0, 0.0, 2.0, -2.0, 0.0);
+        s2.flags = sed::SECF_Underwater; // missing underwater ambient!
+    }
 
-    // Link s0 floor (0) <-> s2 ceiling (1)
-    s0.surfaces[0].adjoin = sed::SurfaceRef{ 2, 1 };
-    s0.surfaces[0].geo = 0;
-    s2.surfaces[1].adjoin = sed::SurfaceRef{ 0, 0 };
-    s2.surfaces[1].geo = 0;
+    // Link sector 0 floor (0) <-> sector 2 ceiling (1) after all sectors are allocated.
+    lvl.sectors[0].surfaces[0].adjoin = sed::SurfaceRef{ 2, 1 };
+    lvl.sectors[0].surfaces[0].geo = 0;
+    lvl.sectors[2].surfaces[1].adjoin = sed::SurfaceRef{ 0, 0 };
+    lvl.sectors[2].surfaces[1].geo = 0;
 
     // Leave jklSoundPreloads empty so hum01.wav is flagged as unpreloaded!
     const auto cov = sed::level::auditLevelSoundCoverage(lvl, nullptr);
