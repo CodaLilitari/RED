@@ -1,6 +1,7 @@
 #include "sed/level/structural_diff.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <sstream>

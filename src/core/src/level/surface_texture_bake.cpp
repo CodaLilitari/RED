@@ -5,6 +5,7 @@
 #include "sed/update/updater.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>

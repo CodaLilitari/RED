@@ -1,5 +1,6 @@
 #include "sed/assets/model_articulation_tools.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>

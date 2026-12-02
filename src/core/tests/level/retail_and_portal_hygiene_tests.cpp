@@ -11,6 +11,8 @@
 #include "sed/level/geometry.hpp"
 #include "sed/level/sector_carve_tools.hpp"
 
+#include <algorithm>
+
 #include <cmath>
 #include <filesystem>
 #include <fstream>

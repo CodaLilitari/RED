@@ -1,5 +1,6 @@
 #include "sed/level/lighting_loss_cuts.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <map>

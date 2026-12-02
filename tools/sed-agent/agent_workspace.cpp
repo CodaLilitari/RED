@@ -85,6 +85,7 @@
 #include "sed/render/software_snapshot.hpp"
 #include "sed/render/snapshot_things.hpp"
 
+#include <array>
 #include <bit>
 #include <cstring>  // RED: std::memcpy; MSVC pulled it in transitively
 #include <map>

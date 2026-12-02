@@ -4,6 +4,7 @@
 #include "sed/level/structural_diff.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>

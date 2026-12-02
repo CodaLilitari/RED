@@ -1,5 +1,6 @@
 #include "sed/level/scatter_and_arrays.hpp"
 
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <numbers>

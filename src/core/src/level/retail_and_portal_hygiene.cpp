@@ -8,6 +8,7 @@
 #include "sed/values.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <limits>

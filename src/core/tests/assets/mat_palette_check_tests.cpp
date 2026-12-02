@@ -1,5 +1,6 @@
 #include "sed/assets/mat_palette_check.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>

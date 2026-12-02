@@ -6,6 +6,7 @@
 #include "sed/level/geometry.hpp"
 #include "sed/level/prefab.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <numbers>

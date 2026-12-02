@@ -58,6 +58,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 
+#include <cctype>
 #include <fstream>
 #include <iterator>
 #include <cstring>

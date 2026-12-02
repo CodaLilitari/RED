@@ -1,6 +1,7 @@
 #include "sed/level/sky_panorama_tools.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>

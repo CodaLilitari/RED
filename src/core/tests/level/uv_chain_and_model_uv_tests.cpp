@@ -1,6 +1,8 @@
 #include "sed/assets/model_uv_projection.hpp"
 #include "sed/level/uv_chain_stitch.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <numbers>
@@ -152,10 +154,11 @@ void testCongruentCopySfTransfer()
     rSurf.texVertices[0].color = { 0.9f, 0.2f, 0.1f, 0.9f };
     const sed::ColorF keptColor = rSurf.texVertices[0].color;
 
+    const std::array<sed::SurfaceRef, 2> xferTargets{ rotFloor, badFloor };
     const auto xferRes = sed::level::levelTransferCongruentSurfaceUv(
         level,
         srcFloor,
-        { rotFloor, badFloor },
+        xferTargets,
         sed::level::CongruentCopyField::Material | sed::level::CongruentCopyField::UvScale);
 
     check(xferRes.ok && xferRes.transferredSurfaces.size() == 1

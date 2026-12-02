@@ -9,6 +9,7 @@
 #include "sed/assets/tpl.hpp"
 #include "sed/assets/wav.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>

@@ -3,6 +3,7 @@
 #include "sed/level/build.hpp"
 #include "sed/level/geometry.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <string>
