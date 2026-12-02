@@ -47,9 +47,15 @@
 #include "sed/assets/template_provenance.hpp"
 #include "sed/assets/mat_palette_check.hpp"
 #include "sed/assets/thing_resize_variant.hpp"
+#include "sed/assets/model_builder_ops.hpp"
 #include "sed/level/surface_texture_bake.hpp"
 #include "sed/level/geosith_gameplay_assistants.hpp"
 #include "sed/level/assembly_preset.hpp"
+#include "sed/level/spline_corridor.hpp"
+#include "sed/level/sector_bevel.hpp"
+#include "sed/level/enclosed_structure_cuts.hpp"
+#include "sed/level/water_fill_solver.hpp"
+#include "sed/level/wall_patch_simplify.hpp"
 #include "sed/render/floorplan_export.hpp"
 #include "sed/assets/episode.hpp"
 #include "sed/assets/jpeg.hpp"
@@ -10093,6 +10099,656 @@ Json cmdPresetMount(const std::vector<std::string>& args)
     return out;
 }
 
+namespace
+{
+
+sed::level::SplineCurve3D parseSplineCurve(const Json& request)
+{
+    const Json* knotsJson = request.find("knots");
+    if ( !knotsJson || knotsJson->type != Json::Type::Array || knotsJson->array.size() < 2 )
+        fail(kExitUsage, "spline-corridor requires 'knots' array with >= 2 control points");
+    sed::level::SplineCurve3D curve{};
+    if ( const Json* cl = request.find("closedLoop") )
+    {
+        if ( cl->type != Json::Type::Bool ) fail(kExitUsage, "'closedLoop' must be boolean");
+        curve.closedLoop = cl->boolean;
+    }
+    curve.knots.reserve(knotsJson->array.size());
+    for ( const Json& k : knotsJson->array )
+    {
+        if ( !k.isObject() ) fail(kExitUsage, "spline knot entries must be objects");
+        sed::level::SplineKnot3D knot{};
+        knot.position = pointField(k, "position");
+        if ( k.find("handleIn") ) knot.handleIn = pointField(k, "handleIn");
+        if ( k.find("handleOut") ) knot.handleOut = pointField(k, "handleOut");
+        if ( k.find("bankDegrees") ) knot.bankDegrees = numberField(k, "bankDegrees", 0);
+        curve.knots.push_back(knot);
+    }
+    return curve;
+}
+
+std::vector<sed::level::EdgeRef> parseEdgeRefArray(const Json& arr, const char* context)
+{
+    if ( arr.type != Json::Type::Array )
+        fail(kExitUsage, std::string(context) + " must be an array of {sector, surface, edge} objects");
+    std::vector<sed::level::EdgeRef> refs;
+    refs.reserve(arr.array.size());
+    for ( const Json& item : arr.array )
+    {
+        if ( !item.isObject() )
+            fail(kExitUsage, std::string(context) + " entries must be {sector, surface, edge} objects");
+        refs.push_back(sed::level::EdgeRef{
+            int32Field(item, "sector", 0),
+            int32Field(item, "surface", 0),
+            int32Field(item, "edge", 0)
+        });
+    }
+    return refs;
+}
+
+} // namespace
+
+Json cmdSplineCorridor(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "spline-corridor requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "spline-corridor request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    std::string mode = "sector";
+    if ( const Json* m = request.find("mode") )
+    {
+        if ( m->type != Json::Type::String ) fail(kExitUsage, "spline-corridor 'mode' must be a string");
+        mode = lower(m->str);
+    }
+
+    sed::level::SplineCorridorOptions opts{};
+    opts.curve = parseSplineCurve(request);
+    if ( request.find("segments") ) opts.segments = int32Field(request, "segments", 0);
+    if ( request.find("crossSectionSides") ) opts.crossSectionSides = int32Field(request, "crossSectionSides", 0);
+    if ( request.find("width") ) opts.width = numberField(request, "width", 0);
+    if ( request.find("height") ) opts.height = numberField(request, "height", 0);
+    if ( request.find("crossSectionPhaseDegrees") ) opts.crossSectionPhaseDegrees = numberField(request, "crossSectionPhaseDegrees", 0);
+    if ( const Json* s = request.find("wallMaterial"); s && s->type == Json::Type::String && !s->str.empty() )
+        opts.wallMaterial = s->str;
+    if ( const Json* s = request.find("floorMaterial"); s && s->type == Json::Type::String )
+        opts.floorMaterial = s->str;
+    if ( request.find("windThrustSpeed") ) opts.windThrustSpeed = numberField(request, "windThrustSpeed", 0);
+    if ( request.find("walkstructWallThickness") ) opts.walkstructWallThickness = numberField(request, "walkstructWallThickness", 0);
+    if ( const Json* s = request.find("walkstructNamePrefix"); s && s->type == Json::Type::String && !s->str.empty() )
+        opts.walkstructNamePrefix = s->str;
+    if ( const Json* cs = request.find("clipSectors") )
+        opts.clipSectors = parseInt32Array(*cs, "spline-corridor 'clipSectors'");
+    if ( const Json* b = request.find("placeWalkstructThings") )
+    {
+        if ( b->type != Json::Type::Bool ) fail(kExitUsage, "'placeWalkstructThings' must be boolean");
+        opts.placeWalkstructThings = b->boolean;
+    }
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("spline-corridor"));
+    out.set("mode", Json::makeString(mode));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+
+    if ( mode == "walkstruct" )
+    {
+        const auto clipRes = sed::level::levelBuildSplineWalkstructTube(edited, opts);
+        if ( !clipRes.ok )
+            failCoded(kExitRefusal, "splineWalkstructFailed", clipRes.error.empty() ? "Spline walkstruct refused" : clipRes.error);
+        Json writtenAssets = Json::makeArray();
+        if ( const Json* dir = request.find("assetOutputDir") )
+        {
+            if ( dir->type != Json::Type::String || dir->str.empty() )
+                fail(kExitUsage, "'assetOutputDir' must be a non-empty directory path");
+            const fs::path modelDir = fs::path(dir->str) / "3do";
+            std::error_code ec;
+            fs::create_directories(modelDir, ec);
+            for ( const auto& part : clipRes.parts )
+            {
+                const fs::path dst = modelDir / part.modelFileName;
+                checkNewOutputTarget(dst, dst, false);
+                writeNewFileAtomic(dst, part.model3doText);
+                writtenAssets.array.push_back(Json::makeString(pathForDiagnostic(dst)));
+            }
+        }
+        const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+        out.set("partCount", Json::makeNumber(static_cast<double>(clipRes.parts.size())));
+        out.set("totalFaces", Json::makeNumber(static_cast<double>(clipRes.totalFaces)));
+        out.set("totalMeshes", Json::makeNumber(static_cast<double>(clipRes.totalMeshes)));
+        out.set("writtenAssets", std::move(writtenAssets));
+        out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+        out.set("outputSha256", Json::makeString(outSha));
+        return out;
+    }
+
+    sed::level::SplineCorridorResult res{};
+    if ( mode == "sector" )
+    {
+        res = sed::level::levelBuildSplineCorridor(edited, opts);
+    }
+    else if ( mode == "bend-sectors" )
+    {
+        const Json* src = request.find("sourceSectors");
+        if ( !src ) fail(kExitUsage, "spline-corridor mode='bend-sectors' requires 'sourceSectors'");
+        const auto srcSectors = parseInt32Array(*src, "spline-corridor 'sourceSectors'");
+        sed::level::SplinePrefabBendOptions bendOpts{};
+        if ( request.find("forwardAxis") ) bendOpts.forwardAxis = int32Field(request, "forwardAxis", 0);
+        if ( request.find("tileCount") ) bendOpts.tileCount = int32Field(request, "tileCount", 0);
+        if ( const Json* b = request.find("stretchToSplineLength") )
+        {
+            if ( b->type != Json::Type::Bool ) fail(kExitUsage, "'stretchToSplineLength' must be boolean");
+            bendOpts.stretchToSplineLength = b->boolean;
+        }
+        res = sed::level::levelBendPrefabAlongSpline(edited, srcSectors, opts.curve, bendOpts);
+    }
+    else
+    {
+        fail(kExitUsage, "spline-corridor 'mode' must be 'sector', 'bend-sectors', or 'walkstruct'");
+    }
+
+    if ( !res.ok )
+        failCoded(kExitRefusal, "splineCorridorFailed", res.error.empty() ? "Spline corridor refused" : res.error);
+
+    Json writtenAssets = Json::makeArray();
+    maybeWriteAssistantCog(request, res.windScriptName, res.windScriptText, writtenAssets);
+    const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+    Json secsJson = Json::makeArray();
+    for ( std::int32_t s : res.createdSectors ) secsJson.array.push_back(Json::makeNumber(static_cast<double>(s)));
+    out.set("createdSectors", std::move(secsJson));
+    out.set("createdSectorCount", Json::makeNumber(static_cast<double>(res.createdSectors.size())));
+    out.set("totalArcLength", Json::makeNumber(res.totalArcLength));
+    out.set("minRadiusOfCurvature", Json::makeNumber(res.minRadiusOfCurvature));
+    out.set("perimeterUvRepeats", Json::makeNumber(static_cast<double>(res.perimeterUvRepeats)));
+    out.set("triangulatedSideQuads", Json::makeNumber(static_cast<double>(res.triangulatedSideQuads)));
+    out.set("adjoinCount", Json::makeNumber(static_cast<double>(res.adjoinCount)));
+    if ( res.windCogIndex >= 0 )
+    {
+        out.set("windCogIndex", Json::makeNumber(static_cast<double>(res.windCogIndex)));
+        out.set("windScriptName", Json::makeString(res.windScriptName));
+        out.set("windScriptText", Json::makeString(res.windScriptText));
+    }
+    out.set("writtenAssets", std::move(writtenAssets));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputSha256", Json::makeString(outSha));
+    return out;
+}
+
+Json cmdBevel(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "bevel requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "bevel request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    const double width = numberField(request, "width", 0);
+    std::string mode = request.find("portals") ? "portals" : "edges";
+    if ( const Json* m = request.find("mode") )
+    {
+        if ( m->type != Json::Type::String ) fail(kExitUsage, "bevel 'mode' must be a string");
+        mode = lower(m->str);
+    }
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    sed::level::SectorBevelResult res{};
+    if ( mode == "edges" )
+    {
+        const Json* eJson = request.find("edges");
+        if ( !eJson ) fail(kExitUsage, "bevel mode='edges' requires 'edges' array");
+        const auto edges = parseEdgeRefArray(*eJson, "bevel 'edges'");
+        res = sed::level::levelBevelSectorEdges(edited, edges, width);
+    }
+    else if ( mode == "portals" )
+    {
+        const double collarDepth = numberField(request, "collarDepth", 0);
+        if ( const Json* pJson = request.find("portals") )
+        {
+            const auto portals = parseSurfaceRefArray(*pJson, "bevel 'portals'");
+            res = sed::level::levelBevelAdjoinOpenings(edited, portals, width, collarDepth);
+        }
+        else if ( const Json* eJson = request.find("edges") )
+        {
+            const auto edges = parseEdgeRefArray(*eJson, "bevel 'edges'");
+            res = sed::level::levelBevelAdjoinOpenings(edited, edges, width, collarDepth);
+        }
+        else
+        {
+            fail(kExitUsage, "bevel mode='portals' requires 'portals' or 'edges'");
+        }
+    }
+    else
+    {
+        fail(kExitUsage, "bevel 'mode' must be 'edges' or 'portals'");
+    }
+
+    if ( !res.ok )
+        failCoded(kExitRefusal, "bevelRefused", res.error.empty() ? "Bevel refused" : res.error);
+
+    const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("bevel"));
+    out.set("mode", Json::makeString(mode));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("edgesBeveled", Json::makeNumber(static_cast<double>(res.edgesBeveled)));
+    out.set("portalsBeveled", Json::makeNumber(static_cast<double>(res.portalsBeveled)));
+    Json mod = Json::makeArray();
+    for ( std::int32_t s : res.modifiedSectors ) mod.array.push_back(Json::makeNumber(static_cast<double>(s)));
+    out.set("modifiedSectors", std::move(mod));
+    Json collars = Json::makeArray();
+    for ( std::int32_t s : res.createdCollarSectors ) collars.array.push_back(Json::makeNumber(static_cast<double>(s)));
+    out.set("createdCollarSectors", std::move(collars));
+    Json surfs = Json::makeArray();
+    for ( const auto& sr : res.createdBevelSurfaces ) surfs.array.push_back(surfaceRefToJson(sr));
+    out.set("createdBevelSurfaces", std::move(surfs));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputSha256", Json::makeString(outSha));
+    return out;
+}
+
+Json cmdCleaveBeam(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "cleave-beam requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "cleave-beam request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    const Json* aJson = request.find("faceA");
+    const Json* bJson = request.find("faceB");
+    if ( !aJson || !bJson ) fail(kExitUsage, "cleave-beam requires 'faceA' and 'faceB' {sector, surface}");
+    const sed::SurfaceRef faceA = parseSurfaceRefObject(*aJson, "cleave-beam 'faceA'");
+    const sed::SurfaceRef faceB = parseSurfaceRefObject(*bJson, "cleave-beam 'faceB'");
+    bool removeSolidInterior = false;
+    if ( const Json* b = request.find("removeSolidInterior") )
+    {
+        if ( b->type != Json::Type::Bool ) fail(kExitUsage, "'removeSolidInterior' must be boolean");
+        removeSolidInterior = b->boolean;
+    }
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    const auto res = sed::level::levelCleaveEnclosedBeam(edited, faceA, faceB, removeSolidInterior);
+    if ( !res.ok )
+        failCoded(kExitRefusal, "cleaveBeamRefused", res.error.empty() ? "Enclosed beam cleave refused" : res.error);
+
+    const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("cleave-beam"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("beamSector", Json::makeNumber(static_cast<double>(res.beamSector)));
+    out.set("outerRoomSectorCount", Json::makeNumber(static_cast<double>(res.outerRoomSectors.size())));
+    out.set("enclosureSectorCount", Json::makeNumber(static_cast<double>(res.enclosureSectors.size())));
+    out.set("lateralPrismCutsApplied", Json::makeNumber(static_cast<double>(res.lateralPrismCutsApplied)));
+    out.set("hullCutsApplied", Json::makeNumber(static_cast<double>(res.hullCutsApplied)));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputSha256", Json::makeString(outSha));
+    return out;
+}
+
+Json cmdCutSectorStairs(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "cut-sector-stairs requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "cut-sector-stairs request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    std::string mode = "smooth-ramp";
+    if ( const Json* m = request.find("mode") )
+    {
+        if ( m->type != Json::Type::String ) fail(kExitUsage, "cut-sector-stairs 'mode' must be a string");
+        mode = lower(m->str);
+    }
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("cut-sector-stairs"));
+    out.set("mode", Json::makeString(mode));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+
+    if ( mode == "smooth-ramp" )
+    {
+        const std::int32_t sector = int32Field(request, "sector", 0);
+        const Json* hw = request.find("highWall");
+        const Json* lw = request.find("lowWall");
+        if ( !hw || !lw ) fail(kExitUsage, "cut-sector-stairs mode='smooth-ramp' requires 'highWall' and 'lowWall'");
+        const sed::SurfaceRef highWall = parseSurfaceRefObject(*hw, "'highWall'");
+        const sed::SurfaceRef lowWall = parseSurfaceRefObject(*lw, "'lowWall'");
+        const std::int32_t steps = int32Field(request, "steps", 0);
+        sed::level::SmoothStairCutOptions opts{};
+        if ( request.find("bottomZ") ) opts.bottomZ = numberField(request, "bottomZ", 0);
+        if ( request.find("topZ") ) opts.topZ = numberField(request, "topZ", 0);
+        if ( const Json* s = request.find("treadMaterial"); s && s->type == Json::Type::String ) opts.treadMaterial = s->str;
+        if ( const Json* s = request.find("riserMaterial"); s && s->type == Json::Type::String ) opts.riserMaterial = s->str;
+        const auto res = sed::level::levelCutSmoothRampStairsInSector(edited, sector, highWall, lowWall, steps, opts);
+        if ( !res.ok )
+            failCoded(kExitRefusal, "cutSectorStairsRefused", res.error.empty() ? "Smooth ramp stair cut refused" : res.error);
+        const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+        out.set("upperWalkableSectorCount", Json::makeNumber(static_cast<double>(res.upperWalkableSectors.size())));
+        out.set("stepWedgeSectorCount", Json::makeNumber(static_cast<double>(res.stepWedgeSectors.size())));
+        out.set("rampSurfaceCount", Json::makeNumber(static_cast<double>(res.rampSurfaces.size())));
+        out.set("rampNormal", vec3ToJson(res.rampNormal));
+        out.set("removedUnderStepSectors", Json::makeNumber(static_cast<double>(res.removedUnderStepSectors)));
+        out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+        out.set("outputSha256", Json::makeString(outSha));
+        return out;
+    }
+    if ( mode == "spiral" )
+    {
+        sed::level::EnclosedSpiralStairOptions opts{};
+        if ( request.find("center") ) opts.center = pointField(request, "center");
+        if ( request.find("innerRadius") ) opts.innerRadius = numberField(request, "innerRadius", 0);
+        if ( request.find("outerRadius") ) opts.outerRadius = numberField(request, "outerRadius", 0);
+        if ( request.find("startAngleDegrees") ) opts.startAngleDegrees = numberField(request, "startAngleDegrees", 0);
+        if ( request.find("stepAngleDegrees") ) opts.stepAngleDegrees = numberField(request, "stepAngleDegrees", 0);
+        if ( request.find("rise") ) opts.rise = numberField(request, "rise", 0);
+        if ( request.find("headroom") ) opts.headroom = numberField(request, "headroom", 0);
+        if ( request.find("steps") ) opts.steps = int32Field(request, "steps", 0);
+        if ( request.find("riserGap") ) opts.riserGap = numberField(request, "riserGap", 0);
+        if ( const Json* b = request.find("solidCenterPost") )
+        {
+            if ( b->type != Json::Type::Bool ) fail(kExitUsage, "'solidCenterPost' must be boolean");
+            opts.solidCenterPost = b->boolean;
+        }
+        if ( const Json* b = request.find("smoothRampAdjoins") )
+        {
+            if ( b->type != Json::Type::Bool ) fail(kExitUsage, "'smoothRampAdjoins' must be boolean");
+            opts.smoothRampAdjoins = b->boolean;
+        }
+        const auto res = sed::level::levelBuildEnclosedSpiralStairs(edited, opts);
+        if ( !res.ok )
+            failCoded(kExitRefusal, "spiralStairsRefused", res.error.empty() ? "Enclosed spiral stairs refused" : res.error);
+        const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+        out.set("stepSectorCount", Json::makeNumber(static_cast<double>(res.stepSectors.size())));
+        out.set("centerPostCapCount", Json::makeNumber(static_cast<double>(res.centerPostCapSectors.size())));
+        out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+        out.set("outputSha256", Json::makeString(outSha));
+        return out;
+    }
+    fail(kExitUsage, "cut-sector-stairs 'mode' must be 'smooth-ramp' or 'spiral'");
+}
+
+Json cmdWaterFill(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "water-fill requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "water-fill request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    sed::level::WaterFillSolveOptions opts{};
+    opts.sourceSector = int32Field(request, "sourceSector", 0);
+    opts.targetSurfaceZ = numberField(request, "targetSurfaceZ", 0);
+    if ( request.find("maxVolumeBudget") ) opts.maxVolumeBudget = numberField(request, "maxVolumeBudget", 0);
+    if ( request.find("columnGridStep") ) opts.columnGridStep = numberField(request, "columnGridStep", 0);
+    if ( request.find("spillwaySheetDepth") ) opts.spillwaySheetDepth = numberField(request, "spillwaySheetDepth", 0);
+    if ( request.find("slopedFloorGradientThreshold") ) opts.slopedFloorGradientThreshold = numberField(request, "slopedFloorGradientThreshold", 0);
+    if ( request.find("standingDepthThreshold") ) opts.standingDepthThreshold = numberField(request, "standingDepthThreshold", 0);
+    if ( const Json* t = request.find("tint") )
+    {
+        if ( t->type != Json::Type::Array || (t->array.size() != 3 && t->array.size() != 4) )
+            fail(kExitUsage, "water-fill 'tint' must be [r,g,b] or [r,g,b,a]");
+        opts.tint.r = static_cast<float>(t->array[0].number);
+        opts.tint.g = static_cast<float>(t->array[1].number);
+        opts.tint.b = static_cast<float>(t->array[2].number);
+        if ( t->array.size() == 4 ) opts.tint.a = static_cast<float>(t->array[3].number);
+    }
+    if ( const Json* s = request.find("underwaterSound"); s && s->type == Json::Type::String ) opts.underwaterSound = s->str;
+    if ( request.find("underwaterSoundVolume") ) opts.underwaterSoundVolume = numberField(request, "underwaterSoundVolume", 0);
+    if ( const Json* s = request.find("waterSurfaceMaterial"); s && s->type == Json::Type::String && !s->str.empty() )
+        opts.waterSurfaceMaterial = s->str;
+    if ( request.find("thrustSpeed") ) opts.thrustSpeed = numberField(request, "thrustSpeed", 0);
+    if ( request.find("surfaceScrollSpeed") ) opts.surfaceScrollSpeed = numberField(request, "surfaceScrollSpeed", 0);
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    const auto res = sed::level::levelSolveAndBakeWaterFill(edited, opts);
+    if ( !res.ok )
+        failCoded(kExitRefusal, "waterFillRefused", res.error.empty() ? "Water fill solver refused" : res.error);
+
+    Json writtenAssets = Json::makeArray();
+    maybeWriteAssistantCog(request, res.generatedScriptName, res.generatedScriptText, writtenAssets);
+    const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("water-fill"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("solvedPlaneCount", Json::makeNumber(static_cast<double>(res.solvedPlanes.size())));
+    out.set("submergedSectorCount", Json::makeNumber(static_cast<double>(res.submergedSectors.size())));
+    out.set("waterSurfaceCount", Json::makeNumber(static_cast<double>(res.waterSurfaces.size())));
+    out.set("sectorsCleaved", Json::makeNumber(static_cast<double>(res.sectorsCleaved)));
+    out.set("maxCleavesOnSingleSector", Json::makeNumber(static_cast<double>(res.maxCleavesOnSingleSector)));
+    out.set("puddleFloors", Json::makeNumber(static_cast<double>(res.puddleFloors)));
+    out.set("shallowWaterFloors", Json::makeNumber(static_cast<double>(res.shallowWaterFloors)));
+    out.set("deepWadeFloors", Json::makeNumber(static_cast<double>(res.deepWadeFloors)));
+    out.set("solvedTotalVolume", Json::makeNumber(res.solvedTotalVolume));
+    out.set("placedCogIndex", Json::makeNumber(static_cast<double>(res.placedCogIndex)));
+    out.set("generatedScriptName", Json::makeString(res.generatedScriptName));
+    out.set("generatedScriptText", Json::makeString(res.generatedScriptText));
+    out.set("writtenAssets", std::move(writtenAssets));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputSha256", Json::makeString(outSha));
+    return out;
+}
+
+Json cmdModelTopologyOp(const std::vector<std::string>& args)
+{
+    if ( args.size() < 2 || args.size() > 3 )
+        fail(kExitUsage, "model-topology-op requires [input.3do] <request.json|-> <new-output.3do>");
+    fs::path inputModelPath{};
+    Json request{};
+    fs::path outputPath{};
+    if ( args.size() == 2 )
+    {
+        request = readRequest(args[0]);
+        outputPath = args[1];
+    }
+    else
+    {
+        inputModelPath = args[0];
+        request = readRequest(args[1]);
+        outputPath = args[2];
+    }
+    if ( !request.isObject() ) fail(kExitUsage, "model-topology-op request must be a JSON object");
+    checkSchemaVersion(request);
+    if ( inputModelPath.empty() )
+    {
+        if ( const Json* ip = request.find("inputPath"); ip && ip->type == Json::Type::String && !ip->str.empty() )
+            inputModelPath = fs::path(ip->str);
+    }
+
+    const std::string op = lower(requiredString(request, "op", "model-topology-op"));
+    sed::assets::Model3do model{};
+    if ( !inputModelPath.empty() )
+    {
+        const std::string bytes = readFileBytes(inputModelPath, 32u << 20);
+        try
+        {
+            model = sed::assets::loadFrom3DO(std::as_bytes(std::span(bytes.data(), bytes.size())),
+                { .lod = 0, .applyHierarchyTransforms = false });
+        }
+        catch ( const std::exception& e )
+        {
+            fail(kExitInput, std::string("cannot parse 3DO: ") + e.what());
+        }
+    }
+
+    std::string outText;
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("model-topology-op"));
+    out.set("op", Json::makeString(op));
+
+    if ( op == "appendprimitive" || op == "append-primitive" )
+    {
+        sed::assets::PrimitiveMesh3doOptions opts{};
+        if ( const Json* k = request.find("kind") )
+        {
+            if ( k->type != Json::Type::String ) fail(kExitUsage, "'kind' must be a string");
+            const std::string ks = lower(k->str);
+            if ( ks == "box" ) opts.kind = sed::assets::PrimitiveMesh3doKind::Box;
+            else if ( ks == "cylinder" ) opts.kind = sed::assets::PrimitiveMesh3doKind::Cylinder;
+            else if ( ks == "sphere" ) opts.kind = sed::assets::PrimitiveMesh3doKind::Sphere;
+            else if ( ks == "pyramid" ) opts.kind = sed::assets::PrimitiveMesh3doKind::Pyramid;
+            else fail(kExitUsage, "'kind' must be box, cylinder, sphere, or pyramid");
+        }
+        if ( const Json* s = request.find("meshName"); s && s->type == Json::Type::String && !s->str.empty() ) opts.meshName = s->str;
+        if ( const Json* s = request.find("materialName"); s && s->type == Json::Type::String && !s->str.empty() ) opts.materialName = s->str;
+        if ( request.find("center") ) opts.center = pointField(request, "center");
+        if ( request.find("extents") ) opts.extents = pointField(request, "extents");
+        if ( request.find("radialSegments") ) opts.radialSegments = int32Field(request, "radialSegments", 0);
+        if ( request.find("latitudeRings") ) opts.latitudeRings = int32Field(request, "latitudeRings", 0);
+        if ( request.find("lodCount") ) opts.lodCount = int32Field(request, "lodCount", 0);
+        const auto res = sed::assets::appendPrimitiveMesh3do(model, opts);
+        if ( !res.ok )
+            failCoded(kExitRefusal, "modelTopologyOpFailed", res.error.empty() ? "appendPrimitive refused" : res.error);
+        outText = !res.serialized3doText.empty() ? res.serialized3doText : sed::assets::saveTo3DO(model);
+        out.set("appendedMeshIndex", Json::makeNumber(static_cast<double>(res.appendedMeshIndex)));
+        out.set("appendedNodeIndex", Json::makeNumber(static_cast<double>(res.appendedNodeIndex)));
+        out.set("lodCount", Json::makeNumber(static_cast<double>(res.lodModels.size())));
+    }
+    else
+    {
+        if ( inputModelPath.empty() )
+            fail(kExitUsage, "model-topology-op op='" + op + "' requires an input .3do");
+        sed::assets::ModelBuilderOpResult res{};
+        if ( op == "cleavefaces" || op == "cleave-faces" )
+        {
+            const std::int32_t meshIndex = request.find("meshIndex") ? int32Field(request, "meshIndex", 0) : 0;
+            std::vector<std::int32_t> faces;
+            if ( const Json* f = request.find("faces") ) faces = parseInt32Array(*f, "'faces'");
+            res = sed::assets::cleaveModel3doFacesByPlane(model, meshIndex, faces,
+                pointField(request, "planeNormal"), pointField(request, "planePoint"));
+        }
+        else if ( op == "extrudefaces" || op == "extrude-faces" )
+        {
+            const std::int32_t meshIndex = request.find("meshIndex") ? int32Field(request, "meshIndex", 0) : 0;
+            const Json* f = request.find("faces");
+            if ( !f ) fail(kExitUsage, "extrudeFaces requires 'faces' array");
+            const auto faces = parseInt32Array(*f, "'faces'");
+            const double distance = numberField(request, "distance", 0);
+            const double inset = request.find("inset") ? numberField(request, "inset", 0) : 0.0;
+            res = sed::assets::extrudeModel3doFaces(model, meshIndex, faces, distance, inset);
+        }
+        else if ( op == "dissolve" )
+        {
+            const std::int32_t meshIndex = request.find("meshIndex") ? int32Field(request, "meshIndex", 0) : 0;
+            sed::assets::ModelDissolveTarget target{};
+            target.firstVertex = int32Field(request, "firstVertex", 0);
+            if ( request.find("secondVertex") ) target.secondVertex = int32Field(request, "secondVertex", 0);
+            if ( request.find("planarityTolerance") ) target.planarityTolerance = numberField(request, "planarityTolerance", 0);
+            if ( request.find("collinearTolerance") ) target.collinearTolerance = numberField(request, "collinearTolerance", 0);
+            res = sed::assets::dissolveModel3doEdgeOrVertex(model, meshIndex, target);
+        }
+        else if ( op == "mirror" )
+        {
+            const std::string axisStr = lower(requiredString(request, "axis", "mirror"));
+            sed::assets::MirrorAxis3do axis = sed::assets::MirrorAxis3do::X;
+            if ( axisStr == "x" ) axis = sed::assets::MirrorAxis3do::X;
+            else if ( axisStr == "y" ) axis = sed::assets::MirrorAxis3do::Y;
+            else if ( axisStr == "z" ) axis = sed::assets::MirrorAxis3do::Z;
+            else fail(kExitUsage, "mirror 'axis' must be 'x', 'y', or 'z'");
+            std::vector<std::int32_t> meshes;
+            if ( const Json* m = request.find("meshes") ) meshes = parseInt32Array(*m, "'meshes'");
+            res = sed::assets::mirrorModel3doMeshes(model, axis, meshes);
+        }
+        else
+        {
+            fail(kExitUsage, "model-topology-op 'op' must be appendPrimitive, cleaveFaces, extrudeFaces, dissolve, or mirror");
+        }
+        if ( !res.ok )
+            failCoded(kExitRefusal, "modelTopologyOpFailed", res.error.empty() ? "Model topology op refused" : res.error);
+        try
+        {
+            outText = sed::assets::saveTo3DO(model);
+        }
+        catch ( const std::exception& e )
+        {
+            failCoded(kExitRefusal, "modelTopologyOpSaveRefused", e.what());
+        }
+        out.set("facesBefore", Json::makeNumber(static_cast<double>(res.facesBefore)));
+        out.set("facesAfter", Json::makeNumber(static_cast<double>(res.facesAfter)));
+        out.set("verticesAdded", Json::makeNumber(static_cast<double>(res.verticesAdded)));
+    }
+
+    checkNewOutputTarget(inputModelPath.empty() ? outputPath : inputModelPath, outputPath, false);
+    writeNewFileAtomic(outputPath, outText);
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputSha256", Json::makeString(sha256Hex(outText)));
+    return out;
+}
+
+Json cmdSimplifyWallPatches(const std::vector<std::string>& args)
+{
+    if ( args.size() < 2 || args.size() > 3 )
+        fail(kExitUsage, "simplify-wall-patches requires <level> [request.json|-] <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    Json request = Json::makeObject();
+    fs::path outputPath{};
+    if ( args.size() == 2 )
+    {
+        outputPath = levelPath(args[1]);
+    }
+    else
+    {
+        request = readRequest(args[1]);
+        if ( !request.isObject() ) fail(kExitUsage, "simplify-wall-patches request must be a JSON object");
+        checkSchemaVersion(request);
+        outputPath = levelPath(args[2]);
+    }
+
+    std::vector<std::int32_t> sectors;
+    if ( const Json* s = request.find("sectors") ) sectors = parseInt32Array(*s, "simplify-wall-patches 'sectors'");
+    sed::level::WallPatchSimplifyOptions opts{};
+    if ( request.find("normalAngleToleranceDeg") ) opts.normalAngleToleranceDeg = numberField(request, "normalAngleToleranceDeg", 0);
+    if ( request.find("planeDistanceTolerance") ) opts.planeDistanceTolerance = numberField(request, "planeDistanceTolerance", 0);
+    if ( request.find("uvAffineTolerance") ) opts.uvAffineTolerance = numberField(request, "uvAffineTolerance", 0);
+    if ( const Json* b = request.find("isolateCogBoundSolidSurfaces") )
+    {
+        if ( b->type != Json::Type::Bool ) fail(kExitUsage, "'isolateCogBoundSolidSurfaces' must be boolean");
+        opts.isolateCogBoundSolidSurfaces = b->boolean;
+    }
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    const auto res = sed::level::levelSimplifyCoplanarWallPatches(edited, sectors, opts);
+    if ( !res.ok )
+        failCoded(kExitRefusal, "simplifyWallPatchesFailed", res.error.empty() ? "Wall patch simplification refused" : res.error);
+
+    const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("simplify-wall-patches"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("sectorsProcessed", Json::makeNumber(static_cast<double>(res.sectorsProcessed)));
+    out.set("surfacesBefore", Json::makeNumber(static_cast<double>(res.surfacesBefore)));
+    out.set("surfacesAfter", Json::makeNumber(static_cast<double>(res.surfacesAfter)));
+    out.set("wallPlanesSimplified", Json::makeNumber(static_cast<double>(res.wallPlanesSimplified)));
+    out.set("remappedCogBindings", Json::makeNumber(static_cast<double>(res.remappedCogBindings)));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputSha256", Json::makeString(outSha));
+    return out;
+}
+
 Json cmdTerrain3do(const std::vector<std::string>& args)
 {
     if (args.size() < 2)
@@ -13867,6 +14523,13 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "teleporter") return cmdTeleporter(args);
     if (command == "preset-capture") return cmdPresetCapture(args);
     if (command == "preset-mount") return cmdPresetMount(args);
+    if (command == "spline-corridor") return cmdSplineCorridor(args);
+    if (command == "bevel") return cmdBevel(args);
+    if (command == "cleave-beam") return cmdCleaveBeam(args);
+    if (command == "cut-sector-stairs") return cmdCutSectorStairs(args);
+    if (command == "water-fill") return cmdWaterFill(args);
+    if (command == "model-topology-op") return cmdModelTopologyOp(args);
+    if (command == "simplify-wall-patches") return cmdSimplifyWallPatches(args);
     if (command == "lower-split-cogs") return cmdLowerSplitCogs(args);
     if (command == "play-from-here") return cmdPlayFromHere(args);
     if (command == "cog-trace-parse") return cmdCogTraceParse(args);

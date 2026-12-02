@@ -404,7 +404,9 @@ void testDiscovery()
             "light-loss-cuts", "cog-wiring-graph", "template-provenance", "mat-convert-16bit", "export-floorplan",
             "thing-resize", "surface-stamp-decal", "terrain-bake-atlas",
             "destructible-wall", "slash-grate", "conveyor", "wind-tunnel", "hazard-sector", "teleporter",
-            "preset-capture", "preset-mount" } )
+            "preset-capture", "preset-mount",
+            "spline-corridor", "bevel", "cleave-beam", "cut-sector-stairs",
+            "water-fill", "model-topology-op", "simplify-wall-patches" } )
     {
         check(inventory.contains(name), std::string("command inventory includes ") + name);
     }

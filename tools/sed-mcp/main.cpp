@@ -355,6 +355,14 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
             else if (!boundFile(request, "templateSource")) return false;
         }
     }
+    if (tool == "sed_spline_corridor" || tool == "sed_water_fill")
+    {
+        if (request.find("assetOutputDir") && !path(request, "assetOutputDir", true)) return false;
+    }
+    if (tool == "sed_model_topology_op")
+    {
+        if (request.find("inputPath") && !path(request, "inputPath")) return false;
+    }
     if (tool == "sed_model_lighting_plan" || tool == "sed_model_lighting_apply")
     {
         auto wbIt = request.object.find("worldBake");
@@ -1992,7 +2000,9 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
     }
     if (name == "sed_destructible_wall" || name == "sed_slash_grate" || name == "sed_conveyor"
         || name == "sed_wind_tunnel" || name == "sed_hazard_sector" || name == "sed_teleporter"
-        || name == "sed_preset_capture" || name == "sed_preset_mount")
+        || name == "sed_preset_capture" || name == "sed_preset_mount"
+        || name == "sed_spline_corridor" || name == "sed_bevel" || name == "sed_cleave_beam"
+        || name == "sed_cut_sector_stairs" || name == "sed_water_fill")
     {
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
         if (!readOk()) { isError = true; return policyError; }
@@ -2005,6 +2015,38 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         std::string cliCmd = name.substr(4);
         for (char& ch : cliCmd) if (ch == '_') ch = '-';
         return runWrite(name, arguments, cliCmd, { workspaceRelativeArg(path), "-", workspaceRelativeArg(outPath) }, isError, request);
+    }
+    if (name == "sed_simplify_wall_patches")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        std::string outPath;
+        if (!requiredPathArg(arguments, "output", outPath)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!writeOk(outPath)) { isError = true; return policyError; }
+        if (const Json* request = findArg(normalizedArguments, "request"))
+        {
+            if (!request->isObject())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_simplify_wall_patches 'request' must be an object"); }
+            return runWrite(name, arguments, "simplify-wall-patches", { workspaceRelativeArg(path), "-", workspaceRelativeArg(outPath) }, isError, request);
+        }
+        return runWrite(name, arguments, "simplify-wall-patches", { workspaceRelativeArg(path), workspaceRelativeArg(outPath) }, isError);
+    }
+    if (name == "sed_model_topology_op")
+    {
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_model_topology_op requires a 'request' object"); }
+        std::string outPath;
+        if (!requiredPathArg(arguments, "output", outPath)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!writeOk(outPath)) { isError = true; return policyError; }
+        if (const Json* inArg = findArg(arguments, "path"))
+        {
+            if (inArg->type != Json::Type::String || inArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_model_topology_op 'path' must be a non-empty path string"); }
+            if (!checkReadable(inArg->str, policyError)) { isError = true; return policyError; }
+            return runWrite(name, arguments, "model-topology-op", { workspaceRelativeArg(inArg->str), "-", workspaceRelativeArg(outPath) }, isError, request);
+        }
+        return runWrite(name, arguments, "model-topology-op", { "-", workspaceRelativeArg(outPath) }, isError, request);
     }
     if (name == "sed_item_placement_check")
     {
@@ -2273,6 +2315,20 @@ Json toolCatalog()
         schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_preset_mount", "Align and mount a .redpreset assembly onto a target wall surface, carving and adjoining the portal and remapping references (agent preset-mount).",
         schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_spline_corridor", "Sweep a Rotation-Minimizing Bishop-frame 3D spline corridor (open/closed sectors, bent sector chain, or per-sector clipped walkstruct 3DO tube) (agent spline-corridor).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_bevel", "Apply symmetric inward dihedral chamfer on solid sector edges or tapered convex frustum collar bevels on adjoin openings (agent bevel).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_cleave_beam", "Cleave an Oriented Bounding Prism enclosed 3D beam, pillar, or duct between two surfaces without fragmenting the outer room (agent cleave-beam).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_cut_sector_stairs", "Cut smooth non-snagging invisible-ramp stairs inside a sector or build enclosed spiral stairs with riser gaps and center post (agent cut-sector-stairs).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_water_fill", "Flood-solve hydrostatic pools and sloped spillways across passable portals (<=1 cleave/sector) with underwater flags, 3-band wade footsteps, and SectorThrust COG (agent water-fill).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_model_topology_op", "Run native 3DO modeling operations: appendPrimitive (Box/Cylinder/Sphere/Pyramid with LODs), crack-free cleaveFaces, extrudeFaces, dissolve, or outward-wound mirror (agent model-topology-op).",
+        schema({ "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_simplify_wall_patches", "Simplify fragmented coplanar solid wall triangles/shards around portals and UV seams into minimal strictly convex polygons while remapping PlacedCog references (agent simplify-wall-patches).",
+        schema({ "path", "output" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_model_lint", "Audit selected native 3DO models (including optional deep Parsec checks) and loose MAT dependencies (agent model-lint).",
         schema({ "paths" }, { "paths", "checkMaterials", "parsec" })));
     tools.array.push_back(tool("sed_mat_fullbright", "List which indexed8 MATs draw palette entries a colormap shows at full brightness (agent mat-fullbright).",

@@ -17,16 +17,22 @@
 #include "sed/assets/runtime_cog_trace.hpp"
 #include "sed/assets/template_provenance.hpp"
 #include "sed/assets/thing_resize_variant.hpp"
+#include "sed/assets/model_builder_ops.hpp"
 #include "sed/level/assembly_preset.hpp"
 #include "sed/level/cog_logical_bindings.hpp"
 #include "sed/level/cog_lowering.hpp"
+#include "sed/level/enclosed_structure_cuts.hpp"
 #include "sed/level/gameplay_assistants.hpp"
 #include "sed/level/geosith_gameplay_assistants.hpp"
 #include "sed/level/level_health_metrics.hpp"
 #include "sed/level/lighting_loss_cuts.hpp"
 #include "sed/level/seam_conform.hpp"
+#include "sed/level/sector_bevel.hpp"
+#include "sed/level/spline_corridor.hpp"
 #include "sed/level/statistics.hpp"
 #include "sed/level/surface_texture_bake.hpp"
+#include "sed/level/wall_patch_simplify.hpp"
+#include "sed/level/water_fill_solver.hpp"
 #include "sed/render/floorplan_export.hpp"
 #include "ui/assistants/cog_trace_review.hpp"
 #include "ui/audio/app_sound_player.hpp"
@@ -1492,6 +1498,157 @@ void MainWindow::setupMapMenu(QMenu *mapMenu, QMenu *editMenu) {
     }
   });
   mapMenu->addAction(presetMountAction);
+
+  auto *geosithGeomMenu = mapMenu->addMenu("GeoSith Ge&ometry && Topology");
+  geosithGeomMenu->setObjectName("map.geosith_geometry");
+
+  auto *bevelPortalsAction = new QAction("&Bevel Selected Adjoin Opening(s)...", this);
+  bevelPortalsAction->setObjectName("map.bevel_portals");
+  connect(bevelPortalsAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.empty() )
+    {
+      QMessageBox::information(this, QStringLiteral("Bevel Adjoin Openings"), QStringLiteral("Select one or more adjoined portal surfaces first."));
+      return;
+    }
+    bool ok = false;
+    const double width = QInputDialog::getDouble(this, QStringLiteral("Bevel Adjoin Openings"), QStringLiteral("Bevel splay width (JKU):"), 0.15, 0.01, 4.0, 3, &ok);
+    if ( !ok ) return;
+    const double depth = QInputDialog::getDouble(this, QStringLiteral("Bevel Adjoin Openings"), QStringLiteral("Collar depth (JKU):"), 0.15, 0.01, 4.0, 3, &ok);
+    if ( !ok ) return;
+    std::vector<SurfaceRef> portals(document_.selection().surfaces.begin(), document_.selection().surfaces.end());
+    level::SectorBevelResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Bevel adjoin openings",
+        editor::DocumentDirty::LevelGeometry,
+        [&portals, width, depth, &res](editor::DocumentState &state) -> bool {
+          res = level::levelBevelAdjoinOpenings(state.level, portals, width, depth);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Bevel Adjoin Openings"), QString::fromStdString(res.error)); }
+  });
+  geosithGeomMenu->addAction(bevelPortalsAction);
+
+  auto *cleaveBeamAction = new QAction("Cleave Enclosed &Beam Between 2 Surfaces...", this);
+  cleaveBeamAction->setObjectName("map.cleave_beam");
+  connect(cleaveBeamAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.size() != 2 )
+    {
+      QMessageBox::information(this, QStringLiteral("Cleave Enclosed Beam"), QStringLiteral("Select exactly two opposing faces in the same sector."));
+      return;
+    }
+    auto it = document_.selection().surfaces.begin();
+    const SurfaceRef a = *it++;
+    const SurfaceRef b = *it;
+    const auto choice = QMessageBox::question(this, QStringLiteral("Cleave Enclosed Beam"),
+        QStringLiteral("Remove beam interior to create a solid pillar/brace? (No = keep hollow adjoined duct)"),
+        QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+    if ( choice == QMessageBox::Cancel ) return;
+    const bool removeInterior = (choice == QMessageBox::Yes);
+    level::EnclosedBeamResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Cleave enclosed beam",
+        editor::DocumentDirty::LevelGeometry,
+        [a, b, removeInterior, &res](editor::DocumentState &state) -> bool {
+          res = level::levelCleaveEnclosedBeam(state.level, a, b, removeInterior);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Cleave Enclosed Beam"), QString::fromStdString(res.error)); }
+  });
+  geosithGeomMenu->addAction(cleaveBeamAction);
+
+  auto *waterFillAction = new QAction("&Water Fill Flood Solver...", this);
+  waterFillAction->setObjectName("map.water_fill");
+  connect(waterFillAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().sectors.size() != 1 )
+    {
+      QMessageBox::information(this, QStringLiteral("Water Fill Solver"), QStringLiteral("Select one seed sector first."));
+      return;
+    }
+    const std::int32_t seedSector = *document_.selection().sectors.begin();
+    bool ok = false;
+    const double targetZ = QInputDialog::getDouble(this, QStringLiteral("Water Fill Solver"), QStringLiteral("Target water surface Z (JKU):"), 0.0, -1000.0, 1000.0, 3, &ok);
+    if ( !ok ) return;
+    level::WaterFillSolveResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Water fill flood solve",
+        editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Cogs,
+        [seedSector, targetZ, &res](editor::DocumentState &state) -> bool {
+          level::WaterFillSolveOptions opts{};
+          opts.sourceSector = seedSector;
+          opts.targetSurfaceZ = targetZ;
+          res = level::levelSolveAndBakeWaterFill(state.level, opts);
+          return res.ok;
+        });
+    if ( applied )
+    {
+      glView_->notifyLevelGeometryChanged();
+      rebuildOutliner();
+      rebuildProperties();
+      updateEditActions();
+      QMessageBox::information(this, QStringLiteral("Water Fill Solver"),
+          QStringLiteral("Submerged %1 sector(s), cleaved %2 sector(s), created %3 water surface(s).")
+              .arg(res.submergedSectors.size()).arg(res.sectorsCleaved).arg(res.waterSurfaces.size()));
+    }
+    else
+    {
+      QMessageBox::warning(this, QStringLiteral("Water Fill Solver"), QString::fromStdString(res.error));
+    }
+  });
+  geosithGeomMenu->addAction(waterFillAction);
+
+  auto *simplifyWallsAction = new QAction("&Simplify Coplanar Wall Patches", this);
+  simplifyWallsAction->setObjectName("map.simplify_wall_patches");
+  connect(simplifyWallsAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() ) return;
+    std::vector<std::int32_t> secs(document_.selection().sectors.begin(), document_.selection().sectors.end());
+    level::WallPatchSimplifyResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Simplify coplanar wall patches",
+        editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Cogs,
+        [&secs, &res](editor::DocumentState &state) -> bool {
+          res = level::levelSimplifyCoplanarWallPatches(state.level, secs, {});
+          return res.ok && res.surfacesAfter < res.surfacesBefore;
+        });
+    if ( applied )
+    {
+      glView_->notifyLevelGeometryChanged();
+      rebuildOutliner();
+      rebuildProperties();
+      updateEditActions();
+    }
+    QMessageBox::information(this, QStringLiteral("Simplify Coplanar Wall Patches"),
+        QStringLiteral("Processed %1 sector(s): %2 -> %3 surfaces (%4 wall plane(s) simplified).")
+            .arg(res.sectorsProcessed).arg(res.surfacesBefore).arg(res.surfacesAfter).arg(res.wallPlanesSimplified));
+  });
+  geosithGeomMenu->addAction(simplifyWallsAction);
+
+  auto *createPrimitive3doAction = new QAction("Create Multi-LOD &Primitive 3DO...", this);
+  createPrimitive3doAction->setObjectName("map.create_primitive_3do");
+  connect(createPrimitive3doAction, &QAction::triggered, this, [this]() {
+    const QStringList kinds = { QStringLiteral("Box"), QStringLiteral("Cylinder"), QStringLiteral("Sphere"), QStringLiteral("Pyramid") };
+    bool ok = false;
+    const QString picked = QInputDialog::getItem(this, QStringLiteral("Create Primitive 3DO"), QStringLiteral("Primitive kind:"), kinds, 0, false, &ok);
+    if ( !ok ) return;
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Save Primitive 3DO"), {},
+        QStringLiteral("3DO Models (*.3do);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    assets::Model3do model{};
+    assets::PrimitiveMesh3doOptions opts{};
+    if ( picked == kinds[1] ) opts.kind = assets::PrimitiveMesh3doKind::Cylinder;
+    else if ( picked == kinds[2] ) opts.kind = assets::PrimitiveMesh3doKind::Sphere;
+    else if ( picked == kinds[3] ) opts.kind = assets::PrimitiveMesh3doKind::Pyramid;
+    opts.lodCount = 2;
+    const auto res = assets::appendPrimitiveMesh3do(model, opts);
+    if ( !res.ok ) { QMessageBox::warning(this, QStringLiteral("Create Primitive 3DO"), QString::fromStdString(res.error)); return; }
+    const std::string text = !res.serialized3doText.empty() ? res.serialized3doText : assets::saveTo3DO(model);
+    std::ofstream out(outPath.toStdString(), std::ios::binary);
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    QMessageBox::information(this, QStringLiteral("Create Primitive 3DO"),
+        QStringLiteral("Saved %1 primitive (%2 LOD tier(s)) to %3.").arg(picked).arg(res.lodModels.size()).arg(outPath));
+  });
+  geosithGeomMenu->addAction(createPrimitive3doAction);
 
   auto *compileMatRecipeAction = new QAction("Compile MAT &Recipe (.redmat.json)...", this);
   compileMatRecipeAction->setObjectName("map.compile_mat_recipe");

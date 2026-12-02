@@ -28,6 +28,13 @@ with the agent's equivalent where there is one.
 | Multi-Layer Terrain Splat Atlas Bake | `terrain-bake-atlas` (`sed_terrain_bake_atlas`: barycentric K-layer RGB565 MAT bake) | covered |
 | GeoSith Gameplay Assistants (Destructible Wall, Slash Grate, Conveyor, Wind, Hazard, Teleporter) | `destructible-wall` / `slash-grate` / `conveyor` / `wind-tunnel` / `hazard-sector` / `teleporter` (`sed_destructible_wall` .. `sed_teleporter`) | covered |
 | Wall-Mounted `.redpreset` Assemblies | `preset-capture`, `preset-mount` (`sed_preset_capture`, `sed_preset_mount`: SHA-256 verified capture & wall-aligned portal mount) | covered |
+| 3D Bishop-Frame Spline Corridors, Prefab Bend & Walkstruct Tubes | `spline-corridor` (`sed_spline_corridor`: open/closed convex sectors, bent chains, clipped 3DO tubes) | covered |
+| Sector Edge Chamfer & Tapered Portal Collar Bevel | `bevel` (`sed_bevel`: symmetric dihedral edge chamfer + flush-aware tapered frustum portal collars) | covered |
+| Enclosed 3D Beam/Pillar/Duct Cleave | `cleave-beam` (`sed_cleave_beam`: Oriented Bounding Prism lateral shielding + convex hull beam cleave) | covered |
+| Smooth Ramp Sector Stairs & Enclosed Spiral Stairs | `cut-sector-stairs` (`sed_cut_sector_stairs`: non-snagging invisible ramp stairs + riser-gap spiral stairs) | covered |
+| Hydrostatic & Sloped Spillway Water Fill Solver | `water-fill` (`sed_water_fill`: flood-solved pools/spillways, <=1 cleave/sector, 3-band wade footsteps, SectorThrust COG) | covered |
+| Native 3DO Modeling Ops (Primitives, Cleave, Extrude, Dissolve, Mirror) | `model-topology-op` (`sed_model_topology_op`: Box/Cylinder/Sphere/Pyramid LODs, crack-free cleave, extrude, dissolve, mirror) | covered |
+| Coplanar Wall Patch Simplification | `simplify-wall-patches` (`sed_simplify_wall_patches`: minimal convex wall polygons preserving portals, UVs, and PlacedCog bindings) | covered |
 | Export Heightmap Terrain Model (3DO) | `terrain-3do`, `terrain-3do-tiles` | covered |
 | Mount Archive / Add Resource Root | per request: `resourceArchives`, `resourceRoots`, `gobs` | covered |
 | Level Statistics / Health / Craft Critic | `statistics`, `level-metrics`, `craft-audit` (`sed_craft_audit`) | covered (agent has full Anti-1997 Craft Critic; see `docs/lumen_grade_workflow.md`) |

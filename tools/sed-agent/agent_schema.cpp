@@ -1352,7 +1352,14 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "hazard-sector", "red-agent hazard-sector <level> <request.json|-> <new-output>", "Configure lava, underwater acid, or electricity hazard sectors with tint, FX, and periodic DamageThing red_hazard.cog." },
         { "teleporter", "red-agent teleporter <level> <request.json|-> <new-output>", "Configure a one-way or two-way ghost teleporter pair wired to red_teleport.cog with exit-radius hysteresis anti-ping-pong." },
         { "preset-capture", "red-agent preset-capture <level> <request.json|-> <new-output.redpreset>", "Capture selected sectors, Things, PlacedCogs, templates, and custom assets into a SHA-256-verified mounting-face .redpreset assembly." },
-        { "preset-mount", "red-agent preset-mount <level> <request.json|-> <new-output>", "Align and mount a .redpreset assembly onto a target wall surface, carving and adjoining the portal, remapping COG/Thing indices, and provisioning custom assets." }
+        { "preset-mount", "red-agent preset-mount <level> <request.json|-> <new-output>", "Align and mount a .redpreset assembly onto a target wall surface, carving and adjoining the portal, remapping COG/Thing indices, and provisioning custom assets." },
+        { "spline-corridor", "red-agent spline-corridor <level> <request.json|-> <new-output>", "Sweep a Rotation-Minimizing Bishop-frame 3D spline corridor (open/closed sectors, bent sector chain, or per-sector clipped walkstruct 3DO tube)." },
+        { "bevel", "red-agent bevel <level> <request.json|-> <new-output>", "Apply symmetric inward dihedral chamfer on solid sector edges (mode=edges) or tapered convex frustum collar bevels on adjoin openings (mode=portals)." },
+        { "cleave-beam", "red-agent cleave-beam <level> <request.json|-> <new-output>", "Cleave an Oriented Bounding Prism enclosed 3D beam/pillar/duct connecting two wall/floor/ceiling faces without fragmenting the outer room." },
+        { "cut-sector-stairs", "red-agent cut-sector-stairs <level> <request.json|-> <new-output>", "Cut smooth non-snagging invisible-ramp stairs inside an existing sector (mode=smooth-ramp) or build enclosed spiral stairs with riser gaps and center post (mode=spiral)." },
+        { "water-fill", "red-agent water-fill <level> <request.json|-> <new-output>", "Flood-solve hydrostatic pools and sloped spillways across passable portals (<=1 cleave/sector), baking underwater flags, 3-band wade footsteps, and SectorThrust/SlideWall COG." },
+        { "model-topology-op", "red-agent model-topology-op [input.3do] <request.json|-> <new-output.3do>", "Run native 3DO modeling operations: appendPrimitive (Box/Cylinder/Sphere/Pyramid with LODs), crack-free cleaveFaces, extrudeFaces, <=24-corner dissolve, or outward-wound mirror." },
+        { "simplify-wall-patches", "red-agent simplify-wall-patches <level> [request.json|-] <new-output>", "Simplify fragmented coplanar solid wall triangles/shards around portals and UV seams into minimal strictly convex polygons while remapping PlacedCog references." }
     };
     return commands;
 }

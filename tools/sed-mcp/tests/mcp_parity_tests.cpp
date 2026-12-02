@@ -313,6 +313,8 @@ void catalogAndDiscovery()
         "sed_thing_resize", "sed_surface_stamp_decal", "sed_terrain_bake_atlas",
         "sed_destructible_wall", "sed_slash_grate", "sed_conveyor", "sed_wind_tunnel", "sed_hazard_sector", "sed_teleporter",
         "sed_preset_capture", "sed_preset_mount",
+        "sed_spline_corridor", "sed_bevel", "sed_cleave_beam", "sed_cut_sector_stairs",
+        "sed_water_fill", "sed_model_topology_op", "sed_simplify_wall_patches",
         "sed_lower_split_cogs", "sed_play_from_here", "sed_cog_trace_parse", "sed_model_dissolve",
         "sed_model_transplant_hierarchy", "sed_mat_recipe_compile", "sed_mat_batch_cmp", "sed_mat_fullbright", "sed_terrain_3do_tiles",
         "sed_cutscene_dialogue_script",
@@ -1679,6 +1681,90 @@ void communityParityRoutes()
                 && !stringField(mcpPresetCap, "manifestSha256Hex").empty()
                 && fs::exists(g_workspace / "test_room.redpreset"),
             "sed_preset_capture writes SHA-256-verified .redpreset JSON assembly");
+
+        // Batch C1 CLI <-> MCP parity routes
+        const auto mcpSpline = call("sed_spline_corridor", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "mode": "sector",
+                "knots": [ { "position": [4, 0, 0] }, { "position": [8, 2, 0] }, { "position": [12, 0, 0] } ],
+                "segments": 6, "crossSectionSides": 6, "width": 0.8, "height": 0.8
+            },
+            "output": "spline_corridor.jkl"
+        })"));
+        check(mcpSpline.find("ok") && mcpSpline.find("ok")->boolean
+                && mcpSpline.find("createdSectorCount")->number == 6
+                && fs::exists(g_workspace / "spline_corridor.jkl"),
+            "sed_spline_corridor sweeps Bishop-frame convex corridor sectors");
+
+        const auto mcpBevel = call("sed_bevel", object(R"({
+            "path": "level.jkl",
+            "request": { "mode": "edges", "edges": [ { "sector": 0, "surface": 0, "edge": 0 } ], "width": 0.1 },
+            "output": "beveled.jkl"
+        })"));
+        check(mcpBevel.find("ok") && mcpBevel.find("ok")->boolean
+                && mcpBevel.find("edgesBeveled")->number == 1
+                && fs::exists(g_workspace / "beveled.jkl"),
+            "sed_bevel chamfers solid sector edges symmetrically");
+
+        const auto mcpSpiral = call("sed_cut_sector_stairs", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "mode": "spiral",
+                "center": [5, 5, 0], "innerRadius": 0.3, "outerRadius": 1.2,
+                "steps": 6, "rise": 0.12, "headroom": 1.2, "solidCenterPost": true
+            },
+            "output": "spiral_stairs.jkl"
+        })"));
+        check(mcpSpiral.find("ok") && mcpSpiral.find("ok")->boolean
+                && mcpSpiral.find("stepSectorCount")->number == 6
+                && fs::exists(g_workspace / "spiral_stairs.jkl"),
+            "sed_cut_sector_stairs builds enclosed spiral stairs");
+
+        const auto mcpWater = call("sed_water_fill", object(R"({
+            "path": "level.jkl",
+            "request": { "sourceSector": 0, "targetSurfaceZ": -0.2 },
+            "output": "water_filled.jkl"
+        })"));
+        check(mcpWater.find("ok") && mcpWater.find("ok")->boolean
+                && mcpWater.find("submergedSectorCount")->number >= 1
+                && fs::exists(g_workspace / "water_filled.jkl"),
+            "sed_water_fill solves hydrostatic pool and bakes underwater sector");
+
+        const auto mcpPrimLod2 = call("sed_model_topology_op", object(R"({
+            "request": { "op": "appendPrimitive", "kind": "box", "meshName": "crate_lod", "extents": [1, 1, 1], "lodCount": 2 },
+            "output": "prim_box_lod2.3do"
+        })"));
+        check(mcpPrimLod2.find("ok") && mcpPrimLod2.find("ok")->boolean
+                && mcpPrimLod2.find("lodCount")->number == 2
+                && fs::exists(g_workspace / "prim_box_lod2.3do"),
+            "sed_model_topology_op creates multi-LOD primitive 3DO");
+
+        const auto mcpPrim3do = call("sed_model_topology_op", object(R"({
+            "request": { "op": "appendPrimitive", "kind": "box", "meshName": "crate", "extents": [1, 1, 1], "lodCount": 1 },
+            "output": "prim_box.3do"
+        })"));
+        check(mcpPrim3do.find("ok") && mcpPrim3do.find("ok")->boolean
+                && fs::exists(g_workspace / "prim_box.3do"),
+            "sed_model_topology_op creates single-LOD primitive 3DO");
+
+        const auto mcpMirror3do = call("sed_model_topology_op", object(R"({
+            "path": "prim_box.3do",
+            "request": { "op": "mirror", "axis": "x" },
+            "output": "prim_box_mirrored.3do"
+        })"));
+        check(mcpMirror3do.find("ok") && mcpMirror3do.find("ok")->boolean
+                && fs::exists(g_workspace / "prim_box_mirrored.3do"),
+            "sed_model_topology_op mirrors 3DO with outward winding");
+
+        const auto mcpSimp = call("sed_simplify_wall_patches", object(R"({
+            "path": "level.jkl",
+            "request": { "sectors": [0] },
+            "output": "simplified_walls.jkl"
+        })"));
+        check(mcpSimp.find("ok") && mcpSimp.find("ok")->boolean
+                && fs::exists(g_workspace / "simplified_walls.jkl"),
+            "sed_simplify_wall_patches simplifies coplanar wall patches cleanly");
     }
 }
 } // namespace
