@@ -155,7 +155,12 @@ add_library(sed_core
   src/assets/spr.cpp
   src/assets/string_table.cpp
   src/assets/tpl.cpp
+  src/assets/template_provenance.cpp
+  src/assets/mat_palette_check.cpp
   src/assets/wav.cpp
+  src/level/lighting_loss_cuts.cpp
+  src/level/cog_wiring_overlay.cpp
+  src/render/floorplan_export.cpp
   src/level.cpp
   src/values.cpp
 )
@@ -635,3 +640,28 @@ add_executable(sed_goblin_holocron_pack1_2_tests tests/level/goblin_holocron_pac
 target_link_libraries(sed_goblin_holocron_pack1_2_tests PRIVATE sed_core)
 add_test(NAME sed_goblin_holocron_pack1_2 COMMAND sed_goblin_holocron_pack1_2_tests)
 set_tests_properties(sed_goblin_holocron_pack1_2 PROPERTIES LABELS "unit;level;assets" TIMEOUT 60)
+
+add_executable(sed_lighting_loss_cuts_tests tests/level/lighting_loss_cuts_tests.cpp)
+target_link_libraries(sed_lighting_loss_cuts_tests PRIVATE sed_core)
+add_test(NAME sed_lighting_loss_cuts COMMAND sed_lighting_loss_cuts_tests)
+set_tests_properties(sed_lighting_loss_cuts PROPERTIES LABELS "unit;level;lighting" TIMEOUT 60)
+
+add_executable(sed_cog_wiring_overlay_tests tests/level/cog_wiring_overlay_tests.cpp)
+target_link_libraries(sed_cog_wiring_overlay_tests PRIVATE sed_core)
+add_test(NAME sed_cog_wiring_overlay COMMAND sed_cog_wiring_overlay_tests)
+set_tests_properties(sed_cog_wiring_overlay PROPERTIES LABELS "unit;level;cog" TIMEOUT 60)
+
+add_executable(sed_template_provenance_tests tests/assets/template_provenance_tests.cpp)
+target_link_libraries(sed_template_provenance_tests PRIVATE sed_core)
+add_test(NAME sed_template_provenance COMMAND sed_template_provenance_tests)
+set_tests_properties(sed_template_provenance PROPERTIES LABELS "unit;assets" TIMEOUT 60)
+
+add_executable(sed_mat_palette_check_tests tests/assets/mat_palette_check_tests.cpp)
+target_link_libraries(sed_mat_palette_check_tests PRIVATE sed_core)
+add_test(NAME sed_mat_palette_check COMMAND sed_mat_palette_check_tests)
+set_tests_properties(sed_mat_palette_check PROPERTIES LABELS "unit;assets" TIMEOUT 60)
+
+add_executable(sed_floorplan_export_tests tests/render/floorplan_export_tests.cpp)
+target_link_libraries(sed_floorplan_export_tests PRIVATE sed_core)
+add_test(NAME sed_floorplan_export COMMAND sed_floorplan_export_tests)
+set_tests_properties(sed_floorplan_export PROPERTIES LABELS "unit;render" TIMEOUT 60)
