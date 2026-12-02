@@ -406,7 +406,9 @@ void testDiscovery()
             "destructible-wall", "slash-grate", "conveyor", "wind-tunnel", "hazard-sector", "teleporter",
             "preset-capture", "preset-mount",
             "spline-corridor", "bevel", "cleave-beam", "cut-sector-stairs",
-            "water-fill", "model-topology-op", "simplify-wall-patches" } )
+            "water-fill", "model-topology-op", "simplify-wall-patches",
+            "surface-shell-op", "uv-stitch-chain", "uv-transfer-congruent", "model-uv-project",
+            "scatter-things", "thing-align-surface", "array-sectors", "parity-sector-op" } )
     {
         check(inventory.contains(name), std::string("command inventory includes ") + name);
     }

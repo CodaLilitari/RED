@@ -363,6 +363,14 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
     {
         if (request.find("inputPath") && !path(request, "inputPath")) return false;
     }
+    if (tool == "sed_scatter_things" || tool == "sed_thing_align_surface")
+    {
+        if (const Json* ts = request.find("templateSource"))
+        {
+            if (ts->type == Json::Type::String) { if (!path(request, "templateSource")) return false; }
+            else if (!boundFile(request, "templateSource")) return false;
+        }
+    }
     if (tool == "sed_model_lighting_plan" || tool == "sed_model_lighting_apply")
     {
         auto wbIt = request.object.find("worldBake");
@@ -2002,7 +2010,11 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         || name == "sed_wind_tunnel" || name == "sed_hazard_sector" || name == "sed_teleporter"
         || name == "sed_preset_capture" || name == "sed_preset_mount"
         || name == "sed_spline_corridor" || name == "sed_bevel" || name == "sed_cleave_beam"
-        || name == "sed_cut_sector_stairs" || name == "sed_water_fill")
+        || name == "sed_cut_sector_stairs" || name == "sed_water_fill"
+        || name == "sed_surface_shell_op" || name == "sed_uv_stitch_chain"
+        || name == "sed_uv_transfer_congruent" || name == "sed_model_uv_project"
+        || name == "sed_scatter_things" || name == "sed_thing_align_surface"
+        || name == "sed_array_sectors" || name == "sed_parity_sector_op")
     {
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
         if (!readOk()) { isError = true; return policyError; }
@@ -2329,6 +2341,22 @@ Json toolCatalog()
         schema({ "request", "output" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_simplify_wall_patches", "Simplify fragmented coplanar solid wall triangles/shards around portals and UV seams into minimal strictly convex polygons while remapping PlacedCog references (agent simplify-wall-patches).",
         schema({ "path", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_surface_shell_op", "Run coplanar surface/shell geometry operations: inset-plane, extrude-to-point, build-shell, or revolve-profile (agent surface-shell-op).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_uv_stitch_chain", "Unfold and stitch UVs across a multi-hop BFS spanning tree of connected surfaces at 1:1 texel scale while preserving corner lights (agent uv-stitch-chain).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_uv_transfer_congruent", "Transfer per-corner UVs (Copy_SF) onto congruent N-gons via optimal cyclic shift or reflection while preserving target corner lights (agent uv-transfer-congruent).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_model_uv_project", "Project ForceRemap-compatible 6-way ortho, BoxAuto, Cylindrical, or Spherical UVs onto 3DO faces within <=768 TVs/mesh (agent model-uv-project).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_scatter_things", "Deterministically scatter Things across surfaces via SplitMix64 + Poisson-disk spacing, slope/edge-margin guards, and normal alignment (agent scatter-things).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_thing_align_surface", "Align placed Things to a sector center (Move2SC) or surface plane/normal (Move2SF/Rotate2SF) with quadrant-safe Sith PYR extraction (agent thing-align-surface).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_array_sectors", "Duplicate multi-sector groups along linear, 2D grid, or radial arrays with coincident portal auto-adjoining, or spawn oriented radial Thing arrays (agent array-sectors).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_parity_sector_op", "Run convexity-preserving sector builders and dissolve ops: add-cone, add-sphere, sector-from-points (3D Quickhull), dissolve-vertex, or delete-surface-merge (agent parity-sector-op).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_model_lint", "Audit selected native 3DO models (including optional deep Parsec checks) and loose MAT dependencies (agent model-lint).",
         schema({ "paths" }, { "paths", "checkMaterials", "parsec" })));
     tools.array.push_back(tool("sed_mat_fullbright", "List which indexed8 MATs draw palette entries a colormap shows at full brightness (agent mat-fullbright).",

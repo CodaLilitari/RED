@@ -315,6 +315,8 @@ void catalogAndDiscovery()
         "sed_preset_capture", "sed_preset_mount",
         "sed_spline_corridor", "sed_bevel", "sed_cleave_beam", "sed_cut_sector_stairs",
         "sed_water_fill", "sed_model_topology_op", "sed_simplify_wall_patches",
+        "sed_surface_shell_op", "sed_uv_stitch_chain", "sed_uv_transfer_congruent", "sed_model_uv_project",
+        "sed_scatter_things", "sed_thing_align_surface", "sed_array_sectors", "sed_parity_sector_op",
         "sed_lower_split_cogs", "sed_play_from_here", "sed_cog_trace_parse", "sed_model_dissolve",
         "sed_model_transplant_hierarchy", "sed_mat_recipe_compile", "sed_mat_batch_cmp", "sed_mat_fullbright", "sed_terrain_3do_tiles",
         "sed_cutscene_dialogue_script",
@@ -1765,6 +1767,116 @@ void communityParityRoutes()
         check(mcpSimp.find("ok") && mcpSimp.find("ok")->boolean
                 && fs::exists(g_workspace / "simplified_walls.jkl"),
             "sed_simplify_wall_patches simplifies coplanar wall patches cleanly");
+
+        // Batch D1 CLI <-> MCP parity routes
+        const auto mcpInset = call("sed_surface_shell_op", object(R"({
+            "path": "level.jkl",
+            "request": { "op": "inset-plane", "target": {"sector": 0, "surface": 2}, "setback": 0.1 },
+            "output": "inset_plane.jkl"
+        })"));
+        check(mcpInset.find("ok") && mcpInset.find("ok")->boolean
+                && mcpInset.find("borderQuadCount")->number == 4
+                && fs::exists(g_workspace / "inset_plane.jkl"),
+            "sed_surface_shell_op inset-plane creates 4 convex border quads");
+
+        const auto mcpSpire = call("sed_surface_shell_op", object(R"({
+            "path": "level.jkl",
+            "request": { "op": "extrude-to-point", "source": {"sector": 0, "surface": 0}, "length": 1.0 },
+            "output": "spire.jkl"
+        })"));
+        check(mcpSpire.find("ok") && mcpSpire.find("ok")->boolean
+                && mcpSpire.find("createdSector")->number >= 1
+                && fs::exists(g_workspace / "spire.jkl"),
+            "sed_surface_shell_op extrude-to-point creates convex adjoined pyramid sector");
+
+        const auto mcpStitch = call("sed_uv_stitch_chain", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "anchor": {"sector": 0, "surface": 2},
+                "targets": [ {"sector": 0, "surface": 3}, {"sector": 0, "surface": 4}, {"sector": 0, "surface": 5} ]
+            },
+            "output": "uv_stitched.jkl"
+        })"));
+        check(mcpStitch.find("ok") && mcpStitch.find("ok")->boolean
+                && mcpStitch.find("stitchedCount")->number >= 2
+                && fs::exists(g_workspace / "uv_stitched.jkl"),
+            "sed_uv_stitch_chain unfolds multi-hop BFS UV chain seamlessly");
+
+        const auto mcpTransfer = call("sed_uv_transfer_congruent", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "source": {"sector": 0, "surface": 2},
+                "targets": [ {"sector": 0, "surface": 3} ],
+                "copyFields": ["uvScale"]
+            },
+            "output": "uv_transferred.jkl"
+        })"));
+        check(mcpTransfer.find("ok") && mcpTransfer.find("ok")->boolean
+                && mcpTransfer.find("transferredCount")->number == 1
+                && fs::exists(g_workspace / "uv_transferred.jkl"),
+            "sed_uv_transfer_congruent matches congruent N-gon and transfers UVs");
+
+        const auto mcpModelUv = call("sed_model_uv_project", object(R"({
+            "path": "prim_box.3do",
+            "request": { "mode": "box-auto", "space": "mesh-local", "texelsPerUnit": 64.0 },
+            "output": "prim_box_uv.3do"
+        })"));
+        check(mcpModelUv.find("ok") && mcpModelUv.find("ok")->boolean
+                && mcpModelUv.find("facesProjected")->number >= 6
+                && fs::exists(g_workspace / "prim_box_uv.3do"),
+            "sed_model_uv_project runs ForceRemap BoxAuto projection on 3DO");
+
+        const auto mcpScatter = call("sed_scatter_things", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "seed": 42,
+                "surfaces": [ {"sector": 0, "surface": 1}, {"sector": 0, "surface": 0} ],
+                "templateNames": ["ghost"],
+                "targetCount": 4,
+                "minSpacing": 0.1,
+                "wallMargin": 0.05,
+                "maxSlopeDegrees": 90.0
+            },
+            "output": "scattered.jkl"
+        })"));
+        check(mcpScatter.find("ok") && mcpScatter.find("ok")->boolean
+                && mcpScatter.find("placedCount")->number >= 1
+                && fs::exists(g_workspace / "scattered.jkl"),
+            "sed_scatter_things places deterministic Poisson-spaced Things");
+
+        const auto mcpAlign = call("sed_thing_align_surface", object(R"({
+            "path": "teleporter.jkl",
+            "request": {
+                "things": [0],
+                "mode": "move2sc",
+                "sectorIndex": 0
+            },
+            "output": "aligned_thing.jkl"
+        })"));
+        check(mcpAlign.find("ok") && mcpAlign.find("ok")->boolean
+                && mcpAlign.find("alignedCount")->number == 1
+                && fs::exists(g_workspace / "aligned_thing.jkl"),
+            "sed_thing_align_surface aligns Thing to sector center");
+
+        const auto mcpArray = call("sed_array_sectors", object(R"({
+            "path": "level.jkl",
+            "request": { "mode": "linear", "sectors": [0], "count": 3, "step": [2.0, 0.0, 0.0] },
+            "output": "array_sectors.jkl"
+        })"));
+        check(mcpArray.find("ok") && mcpArray.find("ok")->boolean
+                && mcpArray.find("createdSectorCount")->number == 2
+                && fs::exists(g_workspace / "array_sectors.jkl"),
+            "sed_array_sectors builds linear multi-sector pattern array");
+
+        const auto mcpCone = call("sed_parity_sector_op", object(R"({
+            "path": "level.jkl",
+            "request": { "op": "add-cone", "baseCenter": [5, 0, 0], "baseRadius": 1.0, "height": 2.0, "sides": 6 },
+            "output": "cone_sector.jkl"
+        })"));
+        check(mcpCone.find("ok") && mcpCone.find("ok")->boolean
+                && mcpCone.find("createdSector")->number >= 1
+                && fs::exists(g_workspace / "cone_sector.jkl"),
+            "sed_parity_sector_op builds closed convex cone sector");
     }
 }
 } // namespace

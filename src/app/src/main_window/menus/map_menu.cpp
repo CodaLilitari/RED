@@ -18,6 +18,7 @@
 #include "sed/assets/template_provenance.hpp"
 #include "sed/assets/thing_resize_variant.hpp"
 #include "sed/assets/model_builder_ops.hpp"
+#include "sed/assets/model_uv_projection.hpp"
 #include "sed/level/assembly_preset.hpp"
 #include "sed/level/cog_logical_bindings.hpp"
 #include "sed/level/cog_lowering.hpp"
@@ -26,11 +27,15 @@
 #include "sed/level/geosith_gameplay_assistants.hpp"
 #include "sed/level/level_health_metrics.hpp"
 #include "sed/level/lighting_loss_cuts.hpp"
+#include "sed/level/parity_gap_builders.hpp"
+#include "sed/level/scatter_and_arrays.hpp"
 #include "sed/level/seam_conform.hpp"
 #include "sed/level/sector_bevel.hpp"
 #include "sed/level/spline_corridor.hpp"
 #include "sed/level/statistics.hpp"
+#include "sed/level/surface_shell_tools.hpp"
 #include "sed/level/surface_texture_bake.hpp"
+#include "sed/level/uv_chain_stitch.hpp"
 #include "sed/level/wall_patch_simplify.hpp"
 #include "sed/level/water_fill_solver.hpp"
 #include "sed/render/floorplan_export.hpp"
@@ -1649,6 +1654,200 @@ void MainWindow::setupMapMenu(QMenu *mapMenu, QMenu *editMenu) {
         QStringLiteral("Saved %1 primitive (%2 LOD tier(s)) to %3.").arg(picked).arg(res.lodModels.size()).arg(outPath));
   });
   geosithGeomMenu->addAction(createPrimitive3doAction);
+
+  auto *communityGeomMenu = mapMenu->addMenu("Community Geometry && &UV Tools");
+  communityGeomMenu->setObjectName("map.community_geom_uv");
+
+  auto *insetSurfaceAction = new QAction("&Inset Selected Surface In-Plane...", this);
+  insetSurfaceAction->setObjectName("map.surface_inset_plane");
+  connect(insetSurfaceAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.size() != 1 )
+    {
+      QMessageBox::information(this, QStringLiteral("In-Plane Surface Inset"), QStringLiteral("Select one surface first."));
+      return;
+    }
+    bool ok = false;
+    const double setback = QInputDialog::getDouble(this, QStringLiteral("In-Plane Surface Inset"), QStringLiteral("Perpendicular edge setback (JKU):"), 0.1, 0.005, 8.0, 3, &ok);
+    if ( !ok ) return;
+    const SurfaceRef target = *document_.selection().surfaces.begin();
+    level::InPlaneInsetResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: In-plane surface inset",
+        editor::DocumentDirty::LevelGeometry,
+        [target, setback, &res](editor::DocumentState &state) -> bool {
+          level::InPlaneInsetOptions opts{};
+          opts.setback = setback;
+          opts.insetAdjoinPair = true;
+          res = level::levelInsetSurfaceInPlane(state.level, target, opts);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("In-Plane Surface Inset"), QString::fromStdString(res.error)); }
+  });
+  communityGeomMenu->addAction(insetSurfaceAction);
+
+  auto *extrudePointAction = new QAction("Extrude Surface to &Point (Pyramid/Spire)...", this);
+  extrudePointAction->setObjectName("map.surface_extrude_point");
+  connect(extrudePointAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.size() != 1 )
+    {
+      QMessageBox::information(this, QStringLiteral("Point Extruder"), QStringLiteral("Select one unadjoined surface first."));
+      return;
+    }
+    bool ok = false;
+    const double len = QInputDialog::getDouble(this, QStringLiteral("Point Extruder"), QStringLiteral("Extrusion apex height (JKU):"), 1.0, 0.02, 64.0, 3, &ok);
+    if ( !ok ) return;
+    const SurfaceRef src = *document_.selection().surfaces.begin();
+    level::PointExtrudeResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Extrude surface to point",
+        editor::DocumentDirty::LevelGeometry,
+        [src, len, &res](editor::DocumentState &state) -> bool {
+          level::PointExtrudeOptions opts{};
+          opts.length = len;
+          res = level::levelExtrudeSurfaceToPoint(state.level, src, opts);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Point Extruder"), QString::fromStdString(res.error)); }
+  });
+  communityGeomMenu->addAction(extrudePointAction);
+
+  auto *buildShellAction = new QAction("Build Transsectoral &Shell...", this);
+  buildShellAction->setObjectName("map.build_shell");
+  connect(buildShellAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().sectors.empty() )
+    {
+      QMessageBox::information(this, QStringLiteral("Transsectoral Shell"), QStringLiteral("Select one or more sectors first."));
+      return;
+    }
+    bool ok = false;
+    const double thick = QInputDialog::getDouble(this, QStringLiteral("Transsectoral Shell"), QStringLiteral("Outward shell thickness (JKU):"), 0.15, 0.01, 4.0, 3, &ok);
+    if ( !ok ) return;
+    std::vector<std::int32_t> secs(document_.selection().sectors.begin(), document_.selection().sectors.end());
+    level::TranssectoralShellResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Build transsectoral shell",
+        editor::DocumentDirty::LevelGeometry,
+        [&secs, thick, &res](editor::DocumentState &state) -> bool {
+          level::TranssectoralShellOptions opts{};
+          opts.thickness = thick;
+          res = level::levelBuildTranssectoralShell(state.level, secs, opts);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Transsectoral Shell"), QString::fromStdString(res.error)); }
+  });
+  communityGeomMenu->addAction(buildShellAction);
+
+  auto *uvStitchAction = new QAction("UV &Chain Stitch (BFS Across Selected Surfaces)", this);
+  uvStitchAction->setObjectName("map.uv_stitch_chain");
+  connect(uvStitchAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.size() < 2 )
+    {
+      QMessageBox::information(this, QStringLiteral("UV Chain Stitch"), QStringLiteral("Select two or more connected surfaces first."));
+      return;
+    }
+    std::vector<SurfaceRef> surfs(document_.selection().surfaces.begin(), document_.selection().surfaces.end());
+    const SurfaceRef anchor = surfs.front();
+    std::vector<SurfaceRef> targets(surfs.begin() + 1, surfs.end());
+    level::UvStitchChainResult res{};
+    const bool applied = document_.applyUndoable(
+        "UV: BFS chain stitch",
+        editor::DocumentDirty::LevelGeometry,
+        [anchor, &targets, &res](editor::DocumentState &state) -> bool {
+          res = level::levelStitchUvChain(state.level, anchor, targets, {});
+          return res.ok && !res.stitchedSurfaces.empty();
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildProperties(); updateEditActions(); }
+    else if ( !res.error.empty() ) { QMessageBox::warning(this, QStringLiteral("UV Chain Stitch"), QString::fromStdString(res.error)); }
+  });
+  communityGeomMenu->addAction(uvStitchAction);
+
+  auto *alignThingsAction = new QAction("Align Selected Things to Selected &Surface (Rotate2SF)", this);
+  alignThingsAction->setObjectName("map.thing_align_surface");
+  connect(alignThingsAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().things.empty() || document_.selection().surfaces.size() != 1 )
+    {
+      QMessageBox::information(this, QStringLiteral("Align Things to Surface"), QStringLiteral("Select Things and one target surface first."));
+      return;
+    }
+    std::vector<std::int32_t> things(document_.selection().things.begin(), document_.selection().things.end());
+    level::ThingSurfaceAlignTarget tgt{};
+    tgt.mode = level::ThingAlignMode::RotateAndMoveToSurface;
+    tgt.surface = *document_.selection().surfaces.begin();
+    level::ThingAlignResult res{};
+    const bool applied = document_.applyUndoable(
+        "Things: Align to surface",
+        editor::DocumentDirty::Things,
+        [this, &things, tgt, &res](editor::DocumentState &state) -> bool {
+          res = level::levelAlignThingsToSurfaceOrSector(state.level, &templates_, things, tgt);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Align Things to Surface"), QString::fromStdString(res.error)); }
+  });
+  communityGeomMenu->addAction(alignThingsAction);
+
+  auto *arraySectorsAction = new QAction("Pattern &Array Selected Sectors (Linear)...", this);
+  arraySectorsAction->setObjectName("map.array_sectors");
+  connect(arraySectorsAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().sectors.empty() )
+    {
+      QMessageBox::information(this, QStringLiteral("Sector Pattern Array"), QStringLiteral("Select one or more sectors first."));
+      return;
+    }
+    bool ok = false;
+    const int count = QInputDialog::getInt(this, QStringLiteral("Sector Pattern Array"), QStringLiteral("Total linear array copies (2..32):"), 3, 2, 32, 1, &ok);
+    if ( !ok ) return;
+    const double stepX = QInputDialog::getDouble(this, QStringLiteral("Sector Pattern Array"), QStringLiteral("X step offset (JKU):"), 2.0, -64.0, 64.0, 3, &ok);
+    if ( !ok ) return;
+    std::vector<std::int32_t> secs(document_.selection().sectors.begin(), document_.selection().sectors.end());
+    level::SectorArrayResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Sector pattern array",
+        editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Things,
+        [&secs, count, stepX, &res](editor::DocumentState &state) -> bool {
+          level::SectorArrayOptions opts{};
+          opts.kind = level::SectorArrayKind::Linear;
+          opts.count = count;
+          opts.step = TVector{ stepX, 0.0, 0.0 };
+          res = level::levelBuildSectorPatternArray(state.level, secs, opts);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Sector Pattern Array"), QString::fromStdString(res.error)); }
+  });
+  communityGeomMenu->addAction(arraySectorsAction);
+
+  auto *addConeSphereAction = new QAction("Add Convex &Cone / UV-Sphere Sector...", this);
+  addConeSphereAction->setObjectName("map.add_cone_sphere");
+  connect(addConeSphereAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() ) return;
+    const QStringList shapes = { QStringLiteral("Cone Sector"), QStringLiteral("UV-Sphere Sector") };
+    bool ok = false;
+    const QString picked = QInputDialog::getItem(this, QStringLiteral("Add Convex Primitive Sector"), QStringLiteral("Shape:"), shapes, 0, false, &ok);
+    if ( !ok ) return;
+    const bool isSphere = (picked == shapes[1]);
+    std::string err;
+    const bool applied = document_.applyUndoable(
+        isSphere ? "Geometry: Add UV-sphere sector" : "Geometry: Add cone sector",
+        editor::DocumentDirty::LevelGeometry,
+        [isSphere, &err](editor::DocumentState &state) -> bool {
+          if ( isSphere )
+          {
+            const auto r = level::levelBuildSphereSector(state.level, {});
+            if ( !r ) { err = r.error(); return false; }
+            return true;
+          }
+          const auto r = level::levelBuildConeSector(state.level, {});
+          if ( !r ) { err = r.error(); return false; }
+          return true;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else if ( !err.empty() ) { QMessageBox::warning(this, QStringLiteral("Add Convex Sector"), QString::fromStdString(err)); }
+  });
+  communityGeomMenu->addAction(addConeSphereAction);
 
   auto *compileMatRecipeAction = new QAction("Compile MAT &Recipe (.redmat.json)...", this);
   compileMatRecipeAction->setObjectName("map.compile_mat_recipe");

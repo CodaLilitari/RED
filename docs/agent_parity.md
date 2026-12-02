@@ -35,6 +35,14 @@ with the agent's equivalent where there is one.
 | Hydrostatic & Sloped Spillway Water Fill Solver | `water-fill` (`sed_water_fill`: flood-solved pools/spillways, <=1 cleave/sector, 3-band wade footsteps, SectorThrust COG) | covered |
 | Native 3DO Modeling Ops (Primitives, Cleave, Extrude, Dissolve, Mirror) | `model-topology-op` (`sed_model_topology_op`: Box/Cylinder/Sphere/Pyramid LODs, crack-free cleave, extrude, dissolve, mirror) | covered |
 | Coplanar Wall Patch Simplification | `simplify-wall-patches` (`sed_simplify_wall_patches`: minimal convex wall polygons preserving portals, UVs, and PlacedCog bindings) | covered |
+| Surface Inset, Point Extrude, Transsectoral Shell & Profile Lathe | `surface-shell-op` (`sed_surface_shell_op`: `inset-plane`, `extrude-to-point`, `build-shell`, `revolve-profile`) | covered |
+| Multi-Hop BFS UV Chain Stitching | `uv-stitch-chain` (`sed_uv_stitch_chain`: rigid edge-hinge unfolding preserving corner lights + closed-loop seam delta) | covered |
+| Congruent N-gon UV Transfer (`Copy_SF`) | `uv-transfer-congruent` (`sed_uv_transfer_congruent`: cyclic-shift + reflection matching preserving lights) | covered |
+| 3DO UV Projection (`ForceRemap`) | `model-uv-project` (`sed_model_uv_project`: 6-way ortho, BoxAuto, Cylindrical, Spherical within <=768 TVs/mesh) | covered |
+| Deterministic Surface Scatter Brush | `scatter-things` (`sed_scatter_things`: SplitMix64 + Poisson spacing, slope/margin guards, normal alignment) | covered |
+| Thing Surface / Sector Alignment (`Move2SC`/`Move2SF`/`Rotate2SF`) | `thing-align-surface` (`sed_thing_align_surface`: quadrant-safe Sith PYR normal alignment + support clearance) | covered |
+| Multi-Sector Pattern Arrays & Oriented Radial Thing Arrays | `array-sectors` (`sed_array_sectors`: linear/grid/radial sector cloning + portal auto-adjoining, radial Thing arrays) | covered |
+| Parity Sector Builders & Dissolve (`addCone`/`addSphere`/Quickhull/Dissolve) | `parity-sector-op` (`sed_parity_sector_op`: `add-cone`, `add-sphere`, `sector-from-points`, `dissolve-vertex`, `delete-surface-merge`) | covered |
 | Export Heightmap Terrain Model (3DO) | `terrain-3do`, `terrain-3do-tiles` | covered |
 | Mount Archive / Add Resource Root | per request: `resourceArchives`, `resourceRoots`, `gobs` | covered |
 | Level Statistics / Health / Craft Critic | `statistics`, `level-metrics`, `craft-audit` (`sed_craft_audit`) | covered (agent has full Anti-1997 Craft Critic; see `docs/lumen_grade_workflow.md`) |
