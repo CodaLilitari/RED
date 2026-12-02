@@ -43,6 +43,18 @@ with the agent's equivalent where there is one.
 | Thing Surface / Sector Alignment (`Move2SC`/`Move2SF`/`Rotate2SF`) | `thing-align-surface` (`sed_thing_align_surface`: quadrant-safe Sith PYR normal alignment + support clearance) | covered |
 | Multi-Sector Pattern Arrays & Oriented Radial Thing Arrays | `array-sectors` (`sed_array_sectors`: linear/grid/radial sector cloning + portal auto-adjoining, radial Thing arrays) | covered |
 | Parity Sector Builders & Dissolve (`addCone`/`addSphere`/Quickhull/Dissolve) | `parity-sector-op` (`sed_parity_sector_op`: `add-cone`, `add-sphere`, `sector-from-points`, `dissolve-vertex`, `delete-surface-merge`) | covered |
+| Static 3DO Thing Merge & Schema-Typed COG Renumbering | `merge-static-things` (`sed_merge_static_things`: SAH/k-means cluster merge + COG Thing slot remapping) | covered |
+| Retail World-Things Slot & Dynamic Headroom Audit | `audit-runtime-headroom` (`sed_audit_runtime_headroom`: 640-slot ceiling, E/M/H/MP active counts, spawner audit, buffer clamp) | covered |
+| MotS `4N` Dynamic RGB Storage Prep (`LIGHT-04`) | `prepare-dynamic-rgb` (`sed_prepare_dynamic_rgb`: reversible corner-0 `LightingAdjustmentEntry`) | covered |
+| Finite Multi-State Crossfade Lighting Compiler | `compile-lighting-states` (`sed_compile_lighting_states`: symbol-budget-chunked master + worker COGs) | covered |
+| Mission Script Assistants (`Goal!` / `PathFinder` / `CutMaster2`) | `mission-script-assistant` (`sed_mission_script_assistant`: `goals-uni`, `actor-patrol`, `timeline-cutscene`) | covered |
+| Retail & Portal Hygiene (`EWOK` / `Sky Flagger` / COG Perf Lints) | `retail-portal-hygiene` (`sed_retail_portal_hygiene`: Use reach, COG label-shadow/pulse lints, zero-ambient lift, hidden portal MAT purge, sky flags) | covered |
+| Articulated 3DO Rigging & >64-HNode Companion Split | `model-articulation-op` (`sed_model_articulation_op`: `audit-seams`, `insert-plug`, `stance-reanchor`, `companion-split`) | covered |
+| Sky Projection, Validation & `256x256` Panorama Resampler | `sky-panorama-op` (`sed_sky_panorama_op`: `validate`, `preview`, `resample`) | covered |
+| AI Sight, Ballistic Jump Arc, Snell/TIR Water Rays & `LEVELGEO` Blockers | `gameplay-sight-jump` (`sed_gameplay_sight_jump`: `ai-sight`, `jump-arc`, `water-optical-ray`, `static-levelgeo-blockers`) | covered |
+| Sith `.par` Particle Clouds & Doppler/Underwater Spatial Audio | `par-audio-op` (`sed_par_audio_op`: `par-build`, `audit-sound-reach`, `spatial-sound-emitter`) | covered |
+| Compaction-Immune Structural Level Diff | `level-structural-diff` (`sed_level_structural_diff`: persistent ID + 3D AABB/vertex IoU >= 0.85 matcher) | covered |
+| Binary glTF 2.0 (`.glb`) Level Scene Export | `export-level-glb` (`sed_export_level_glb`: Y-up, deduplicated PNGs, `COLOR_0` lighting, 3DO hierarchies, cameras) | covered |
 | Export Heightmap Terrain Model (3DO) | `terrain-3do`, `terrain-3do-tiles` | covered |
 | Mount Archive / Add Resource Root | per request: `resourceArchives`, `resourceRoots`, `gobs` | covered |
 | Level Statistics / Health / Craft Critic | `statistics`, `level-metrics`, `craft-audit` (`sed_craft_audit`) | covered (agent has full Anti-1997 Craft Critic; see `docs/lumen_grade_workflow.md`) |

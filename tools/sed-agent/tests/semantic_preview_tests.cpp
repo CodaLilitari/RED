@@ -408,7 +408,11 @@ void testDiscovery()
             "spline-corridor", "bevel", "cleave-beam", "cut-sector-stairs",
             "water-fill", "model-topology-op", "simplify-wall-patches",
             "surface-shell-op", "uv-stitch-chain", "uv-transfer-congruent", "model-uv-project",
-            "scatter-things", "thing-align-surface", "array-sectors", "parity-sector-op" } )
+            "scatter-things", "thing-align-surface", "array-sectors", "parity-sector-op",
+            "merge-static-things", "audit-runtime-headroom", "prepare-dynamic-rgb", "compile-lighting-states",
+            "mission-script-assistant", "retail-portal-hygiene",
+            "model-articulation-op", "sky-panorama-op", "gameplay-sight-jump", "par-audio-op",
+            "level-structural-diff", "export-level-glb" } )
     {
         check(inventory.contains(name), std::string("command inventory includes ") + name);
     }

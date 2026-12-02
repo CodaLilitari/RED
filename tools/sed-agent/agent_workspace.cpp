@@ -49,6 +49,11 @@
 #include "sed/assets/thing_resize_variant.hpp"
 #include "sed/assets/model_builder_ops.hpp"
 #include "sed/assets/model_uv_projection.hpp"
+#include "sed/assets/model_articulation_tools.hpp"
+#include "sed/assets/par_authoring.hpp"
+#include "sed/assets/gltf_level_export.hpp"
+#include "sed/assets/string_table.hpp"
+#include "sed/assets/pup.hpp"
 #include "sed/level/surface_texture_bake.hpp"
 #include "sed/level/geosith_gameplay_assistants.hpp"
 #include "sed/level/assembly_preset.hpp"
@@ -61,6 +66,14 @@
 #include "sed/level/uv_chain_stitch.hpp"
 #include "sed/level/scatter_and_arrays.hpp"
 #include "sed/level/parity_gap_builders.hpp"
+#include "sed/level/static_thing_and_headroom.hpp"
+#include "sed/level/finite_lighting_states.hpp"
+#include "sed/level/mission_script_recipes.hpp"
+#include "sed/level/retail_and_portal_hygiene.hpp"
+#include "sed/level/sky_panorama_tools.hpp"
+#include "sed/level/gameplay_sight_and_water_rays.hpp"
+#include "sed/level/spatial_audio_tools.hpp"
+#include "sed/level/structural_diff.hpp"
 #include "sed/render/floorplan_export.hpp"
 #include "sed/assets/episode.hpp"
 #include "sed/assets/jpeg.hpp"
@@ -11443,6 +11456,1310 @@ Json cmdParitySectorOp(const std::vector<std::string>& args)
     return out;
 }
 
+Json cmdMergeStaticThings(const std::vector<std::string>& args)
+{
+    if ( args.size() < 2 || args.size() > 3 )
+        fail(kExitUsage, "merge-static-things requires <level> <request.json|-> [new-output]");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "merge-static-things request must be a JSON object");
+    checkSchemaVersion(request);
+
+    sed::level::StaticThingMergeOptions opts{};
+    if ( const Json* ex = request.find("explicitCandidateThings") )
+        opts.explicitCandidateThings = parseInt32Array(*ex, "'explicitCandidateThings'");
+    if ( request.find("maxClusterRadius") ) opts.maxClusterRadius = numberField(request, "maxClusterRadius", 0);
+    if ( request.find("maxVisualMembersPerCluster") )
+        opts.maxVisualMembersPerCluster = static_cast<std::size_t>(std::max<std::int32_t>(1, int32Field(request, "maxVisualMembersPerCluster", 0)));
+    if ( const Json* np = request.find("namePrefix"); np && np->type == Json::Type::String && !np->str.empty() )
+        opts.namePrefix = np->str;
+    if ( const Json* cl = request.find("clampRetailWorldThingsHeader") )
+    {
+        if ( cl->type != Json::Type::Bool ) fail(kExitUsage, "'clampRetailWorldThingsHeader' must be boolean");
+        opts.clampRetailWorldThingsHeader = cl->boolean;
+    }
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
+    bool hasLocator = false;
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+
+    const auto plan = sed::level::planStaticWorldThingMerge(edited, templates, locator, opts);
+    if ( !plan.ok )
+        failCoded(kExitRefusal, plan.errorCode.empty() ? "mergeStaticThingsFailed" : plan.errorCode,
+            plan.error.empty() ? "Static Thing merge plan refused" : plan.error);
+
+    bool doApply = (args.size() == 3);
+    if ( const Json* a = request.find("apply") )
+    {
+        if ( a->type != Json::Type::Bool ) fail(kExitUsage, "'apply' must be boolean");
+        doApply = a->boolean;
+    }
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("merge-static-things"));
+    out.set("applied", Json::makeBool(doApply));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("originalThingCount", Json::makeNumber(static_cast<double>(plan.originalThingCount)));
+    out.set("projectedThingCount", Json::makeNumber(static_cast<double>(plan.projectedThingCount)));
+    out.set("mergedInputThingCount", Json::makeNumber(static_cast<double>(plan.mergedInputThingCount)));
+    out.set("clusterCount", Json::makeNumber(static_cast<double>(plan.clusters.size())));
+    Json warningsJson = Json::makeArray();
+    for ( const auto& w : plan.warnings ) warningsJson.array.push_back(Json::makeString(w));
+    out.set("warnings", std::move(warningsJson));
+
+    if ( doApply )
+    {
+        if ( args.size() != 3 ) fail(kExitUsage, "merge-static-things apply requires <new-output>");
+        const fs::path outputPath = levelPath(args[2]);
+        fs::path modelOutDir = outputPath.parent_path() / "3do";
+        if ( const Json* md = request.find("modelOutDir") )
+        {
+            if ( md->type != Json::Type::String || md->str.empty() )
+                fail(kExitUsage, "'modelOutDir' must be a non-empty path string");
+            modelOutDir = fs::path(md->str);
+        }
+        std::error_code ec;
+        fs::create_directories(modelOutDir, ec);
+        const auto receipt = sed::level::applyStaticWorldThingMerge(
+            edited, templates, plan, modelOutDir, hasLocator ? &locator : nullptr);
+        if ( !receipt.ok )
+            failCoded(kExitRefusal, receipt.errorCode.empty() ? "mergeStaticThingsApplyFailed" : receipt.errorCode,
+                receipt.error.empty() ? "Static Thing merge apply refused" : receipt.error);
+        const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+        out.set("afterThingCount", Json::makeNumber(static_cast<double>(receipt.afterThingCount)));
+        out.set("clustersCreated", Json::makeNumber(static_cast<double>(receipt.clustersCreated)));
+        out.set("cogThingSlotsRemapped", Json::makeNumber(static_cast<double>(receipt.cogThingSlotsRemapped)));
+        Json written = Json::makeArray();
+        for ( const auto& p : receipt.writtenModelFiles ) written.array.push_back(Json::makeString(pathForDiagnostic(p)));
+        out.set("writtenModelFiles", std::move(written));
+        out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+        out.set("outputSha256", Json::makeString(outSha));
+    }
+    return out;
+}
+
+Json cmdAuditRuntimeHeadroom(const std::vector<std::string>& args)
+{
+    if ( args.size() < 1 || args.size() > 3 )
+        fail(kExitUsage, "audit-runtime-headroom requires <level> [request.json|-] [new-output]");
+    const fs::path inputPath = levelPath(args[0]);
+    Json request = Json::makeObject();
+    fs::path outputPath{};
+    if ( args.size() >= 2 )
+    {
+        request = readRequest(args[1]);
+        if ( !request.isObject() ) fail(kExitUsage, "audit-runtime-headroom request must be a JSON object");
+        checkSchemaVersion(request);
+    }
+    if ( args.size() == 3 ) outputPath = levelPath(args[2]);
+
+    sed::level::RuntimeHeadroomOptions opts{};
+    if ( const Json* rp = request.find("retailProfile") )
+    {
+        if ( rp->type != Json::Type::Bool ) fail(kExitUsage, "'retailProfile' must be boolean");
+        opts.retailProfile = rp->boolean;
+    }
+    if ( request.find("maxRetailSlots") ) opts.maxRetailSlots = static_cast<std::uint32_t>(std::max<std::int32_t>(1, int32Field(request, "maxRetailSlots", 0)));
+    if ( request.find("minDynamicHeadroom") ) opts.minDynamicHeadroom = static_cast<std::size_t>(std::max<std::int32_t>(0, int32Field(request, "minDynamicHeadroom", 0)));
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    const bool hasTpls = request.find("templateSource") != nullptr;
+    sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
+    bool hasLocator = false;
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+    opts.resources = hasLocator ? &locator : nullptr;
+
+    bool clamped = false;
+    if ( const Json* cb = request.find("clampBuffer"); cb && cb->type == Json::Type::Bool && cb->boolean )
+    {
+        if ( outputPath.empty() ) fail(kExitUsage, "audit-runtime-headroom clampBuffer=true requires <new-output>");
+        clamped = sed::level::levelClampRetailWorldThingsBuffer(edited, opts.maxRetailSlots);
+        if ( !clamped ) failCoded(kExitRefusal, "clampBufferFailed", "Placed Things already exceed maxRetailSlots");
+    }
+
+    const auto report = sed::level::auditRuntimeThingAndPoolHeadroom(edited, hasTpls ? &templates : nullptr, opts);
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("audit-runtime-headroom"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("placedThingCount", Json::makeNumber(static_cast<double>(report.placedThingCount)));
+    out.set("exportedWorldThingsHeader", Json::makeNumber(static_cast<double>(report.exportedWorldThingsHeader)));
+    out.set("activeEasy", Json::makeNumber(static_cast<double>(report.activeEasy)));
+    out.set("activeMedium", Json::makeNumber(static_cast<double>(report.activeMedium)));
+    out.set("activeHard", Json::makeNumber(static_cast<double>(report.activeHard)));
+    out.set("activeMultiplayer", Json::makeNumber(static_cast<double>(report.activeMultiplayer)));
+    out.set("maxActiveThings", Json::makeNumber(static_cast<double>(report.maxActiveThings)));
+    out.set("effectiveDynamicHeadroom", Json::makeNumber(static_cast<double>(report.effectiveDynamicHeadroom)));
+    out.set("cogDynamicSpawnerCalls", Json::makeNumber(static_cast<double>(report.cogDynamicSpawnerCalls)));
+    out.set("hasErrors", Json::makeBool(report.hasErrors()));
+    out.set("bufferClamped", Json::makeBool(clamped));
+    Json findings = Json::makeArray();
+    for ( const auto& f : report.findings )
+    {
+        Json row = Json::makeObject();
+        row.set("severity", Json::makeString(
+            f.severity == sed::level::HeadroomFindingSeverity::Error ? "error"
+            : f.severity == sed::level::HeadroomFindingSeverity::Warning ? "warning" : "info"));
+        row.set("code", Json::makeString(f.code));
+        row.set("message", Json::makeString(f.message));
+        if ( !f.templateName.empty() ) row.set("templateName", Json::makeString(f.templateName));
+        if ( !f.fieldName.empty() ) row.set("fieldName", Json::makeString(f.fieldName));
+        findings.array.push_back(std::move(row));
+    }
+    out.set("findings", std::move(findings));
+
+    if ( clamped )
+    {
+        const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+        out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+        out.set("outputSha256", Json::makeString(outSha));
+    }
+    return out;
+}
+
+Json cmdPrepareDynamicRgb(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "prepare-dynamic-rgb requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "prepare-dynamic-rgb request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    const Json* sJson = request.find("surfaces");
+    if ( !sJson ) fail(kExitUsage, "prepare-dynamic-rgb requires 'surfaces' array");
+    const auto surfaces = parseSurfaceRefArray(*sJson, "prepare-dynamic-rgb 'surfaces'");
+    const float greenDelta = request.find("greenDelta")
+        ? static_cast<float>(numberField(request, "greenDelta", 0))
+        : (1.0f / 4096.0f);
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    const auto res = sed::level::levelPrepareSurfacesForDynamicRgb(edited, surfaces, greenDelta);
+    if ( !res.ok )
+        failCoded(kExitRefusal, res.errorCode.empty() ? "prepareDynamicRgbFailed" : res.errorCode,
+            res.error.empty() ? "Dynamic RGB preparation refused" : res.error);
+
+    const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("prepare-dynamic-rgb"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("selectedCount", Json::makeNumber(static_cast<double>(res.selectedCount)));
+    out.set("alreadyReadyCount", Json::makeNumber(static_cast<double>(res.alreadyReadyCount)));
+    out.set("preparedCount", Json::makeNumber(static_cast<double>(res.preparedCount)));
+    out.set("skippedModeCount", Json::makeNumber(static_cast<double>(res.skippedModeCount)));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputSha256", Json::makeString(outSha));
+    return out;
+}
+
+Json cmdCompileLightingStates(const std::vector<std::string>& args)
+{
+    if ( args.size() < 1 || args.size() > 2 )
+        fail(kExitUsage, "compile-lighting-states requires <request.json|-> [asset-output-dir]");
+    const Json request = readRequest(args[0]);
+    if ( !request.isObject() ) fail(kExitUsage, "compile-lighting-states request must be a JSON object");
+    checkSchemaVersion(request);
+
+    const Json* statesJson = request.find("states");
+    if ( !statesJson || statesJson->type != Json::Type::Array || statesJson->array.size() < 2 )
+        fail(kExitUsage, "compile-lighting-states requires 'states' array with >= 2 state entries");
+
+    std::vector<OpenedDocument> openedDocs;
+    openedDocs.reserve(statesJson->array.size());
+    std::vector<sed::level::NamedLightingState> namedStates;
+    namedStates.reserve(statesJson->array.size());
+    for ( const Json& st : statesJson->array )
+    {
+        if ( !st.isObject() ) fail(kExitUsage, "state entries must be objects");
+        const std::string name = requiredString(st, "name", "lighting state");
+        const std::string pathStr = requiredString(st, "levelPath", "lighting state");
+        openedDocs.push_back(openDocument(levelPath(pathStr)));
+        sed::level::NamedLightingState ns{};
+        ns.name = name;
+        if ( const Json* wc = st.find("wallCels") )
+        {
+            if ( wc->type != Json::Type::Array ) fail(kExitUsage, "'wallCels' must be an array");
+            for ( const Json& entry : wc->array )
+            {
+                if ( !entry.isObject() ) fail(kExitUsage, "wallCels entries must be objects");
+                sed::level::SurfaceCelOverride ov{};
+                ov.surface = parseSurfaceRefObject(entry, "wallCels entry");
+                ov.cel = int32Field(entry, "cel", 0);
+                ns.wallCels.push_back(ov);
+            }
+        }
+        namedStates.push_back(std::move(ns));
+    }
+    for ( std::size_t i = 0; i < namedStates.size(); ++i )
+        namedStates[i].level = &openedDocs[i].level;
+
+    sed::level::FiniteLightingCompileOptions opts{};
+    if ( request.find("maxSymbolsPerCog") ) opts.maxSymbolsPerCog = static_cast<std::size_t>(std::max<std::int32_t>(16, int32Field(request, "maxSymbolsPerCog", 0)));
+    if ( request.find("defaultTransitionSeconds") ) opts.defaultTransitionSeconds = numberField(request, "defaultTransitionSeconds", 0);
+    if ( request.find("pulseIntervalSeconds") ) opts.pulseIntervalSeconds = numberField(request, "pulseIntervalSeconds", 0);
+    if ( const Json* p = request.find("cogNamePrefix"); p && p->type == Json::Type::String && !p->str.empty() )
+        opts.cogNamePrefix = p->str;
+    if ( const Json* sw = request.find("triggerSwitchSurface") )
+        opts.triggerSwitchSurface = parseSurfaceRefObject(*sw, "'triggerSwitchSurface'");
+    if ( request.find("triggerSector") ) opts.triggerSector = int32Field(request, "triggerSector", 0);
+    if ( const Json* iv = request.find("includeVertexColors") )
+    {
+        if ( iv->type != Json::Type::Bool ) fail(kExitUsage, "'includeVertexColors' must be boolean");
+        opts.includeVertexColors = iv->boolean;
+    }
+
+    const auto compiled = sed::level::compileFiniteLightingStates(namedStates, opts);
+    if ( !compiled.ok )
+        failCoded(kExitRefusal, compiled.errorCode.empty() ? "compileLightingStatesFailed" : compiled.errorCode,
+            compiled.error.empty() ? "Lighting state compilation refused" : compiled.error);
+
+    fs::path outDir{};
+    if ( args.size() == 2 ) outDir = fs::path(args[1]);
+    else if ( const Json* d = request.find("assetOutputDir"); d && d->type == Json::Type::String && !d->str.empty() )
+        outDir = fs::path(d->str);
+
+    Json writtenAssets = Json::makeArray();
+    Json cogsJson = Json::makeArray();
+    if ( !outDir.empty() )
+    {
+        std::error_code ec;
+        fs::create_directories(outDir, ec);
+    }
+    for ( const auto& c : compiled.cogs )
+    {
+        Json row = Json::makeObject();
+        row.set("fileName", Json::makeString(c.fileName));
+        row.set("isMaster", Json::makeBool(c.isMaster));
+        row.set("symbolCount", Json::makeNumber(static_cast<double>(c.symbolCount)));
+        row.set("sourceText", Json::makeString(c.sourceText));
+        cogsJson.array.push_back(std::move(row));
+        if ( !outDir.empty() )
+        {
+            const fs::path dst = outDir / c.fileName;
+            checkNewOutputTarget(dst, dst, false);
+            writeNewFileAtomic(dst, c.sourceText);
+            writtenAssets.array.push_back(Json::makeString(pathForDiagnostic(dst)));
+        }
+    }
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("compile-lighting-states"));
+    out.set("stateCount", Json::makeNumber(static_cast<double>(compiled.stateCount)));
+    out.set("sectorLightTargets", Json::makeNumber(static_cast<double>(compiled.sectorLightTargets)));
+    out.set("surfaceLightTargets", Json::makeNumber(static_cast<double>(compiled.surfaceLightTargets)));
+    out.set("wallCelTargets", Json::makeNumber(static_cast<double>(compiled.wallCelTargets)));
+    out.set("vertexColorTargets", Json::makeNumber(static_cast<double>(compiled.vertexColorTargets)));
+    out.set("cogCount", Json::makeNumber(static_cast<double>(compiled.cogs.size())));
+    out.set("cogs", std::move(cogsJson));
+    out.set("writtenAssets", std::move(writtenAssets));
+    return out;
+}
+
+Json cmdMissionScriptAssistant(const std::vector<std::string>& args)
+{
+    if ( args.size() != 3 )
+        fail(kExitUsage, "mission-script-assistant requires <level> <request.json|-> <new-output>");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "mission-script-assistant request must be a JSON object");
+    checkSchemaVersion(request);
+    const fs::path outputPath = levelPath(args[2]);
+
+    const std::string op = lower(requiredString(request, "op", "mission-script-assistant"));
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("mission-script-assistant"));
+    out.set("op", Json::makeString(op));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    Json writtenAssets = Json::makeArray();
+
+    auto loadUni = [&]() -> sed::assets::StringTableFile {
+        if ( const Json* up = request.find("uniInputPath"); up && up->type == Json::Type::String && !up->str.empty() )
+            return sed::assets::loadFromStringTableUni(fs::path(up->str), sed::assets::UniProfile::classic);
+        return sed::assets::StringTableFile{};
+    };
+    auto maybeSaveUni = [&](const sed::assets::StringTableFile& uni) {
+        if ( const Json* uo = request.find("uniOutputPath"); uo && uo->type == Json::Type::String && !uo->str.empty() )
+        {
+            const std::string text = sed::assets::saveToStringTableUniText(uni, sed::assets::UniProfile::classic);
+            const fs::path dst(uo->str);
+            checkNewOutputTarget(dst, dst, false);
+            writeNewFileAtomic(dst, text);
+            writtenAssets.array.push_back(Json::makeString(pathForDiagnostic(dst)));
+        }
+    };
+
+    if ( op == "goals-uni" || op == "goalsuni" )
+    {
+        sed::level::MissionGoalsRequest req{};
+        if ( request.find("goalBase") ) req.goalBase = int32Field(request, "goalBase", 0);
+        if ( const Json* es = request.find("exitSurface") ) req.exitSurface = parseSurfaceRefObject(*es, "'exitSurface'");
+        if ( const Json* b = request.find("endWhenMandatoryDone") )
+        {
+            if ( b->type != Json::Type::Bool ) fail(kExitUsage, "'endWhenMandatoryDone' must be boolean");
+            req.endWhenMandatoryDone = b->boolean;
+        }
+        if ( const Json* s = request.find("scriptFileName"); s && s->type == Json::Type::String && !s->str.empty() )
+            req.scriptFileName = s->str;
+        if ( const Json* s = request.find("accomplishSound"); s && s->type == Json::Type::String && !s->str.empty() )
+            req.accomplishSound = s->str;
+        const Json* gJson = request.find("goals");
+        if ( !gJson || gJson->type != Json::Type::Array || gJson->array.empty() )
+            fail(kExitUsage, "goals-uni requires non-empty 'goals' array");
+        for ( const Json& g : gJson->array )
+        {
+            if ( !g.isObject() ) fail(kExitUsage, "goal entries must be objects");
+            sed::level::MissionGoalSpec spec{};
+            spec.text = requiredString(g, "text", "goal");
+            if ( const Json* tk = g.find("triggerKind"); tk && tk->type == Json::Type::String )
+            {
+                const std::string ks = lower(tk->str);
+                if ( ks == "reach-sector" || ks == "reachsector" ) spec.triggerKind = sed::level::MissionGoalTriggerKind::ReachSector;
+                else if ( ks == "activate-thing" || ks == "activatething" ) spec.triggerKind = sed::level::MissionGoalTriggerKind::ActivateThing;
+                else if ( ks == "activate-surface" || ks == "activatesurface" ) spec.triggerKind = sed::level::MissionGoalTriggerKind::ActivateSurface;
+                else if ( ks == "kill-actors" || ks == "killactors" ) spec.triggerKind = sed::level::MissionGoalTriggerKind::KillActors;
+                else if ( ks == "pickup-item" || ks == "pickupitem" ) spec.triggerKind = sed::level::MissionGoalTriggerKind::PickupItem;
+                else fail(kExitUsage, "unknown goal triggerKind '" + tk->str + "'");
+            }
+            if ( g.find("targetIndex") ) spec.targetIndex = int32Field(g, "targetIndex", 0);
+            if ( const Json* ts = g.find("targetSurface") ) spec.targetSurface = parseSurfaceRefObject(*ts, "'targetSurface'");
+            if ( const Json* at = g.find("actorTargets") ) spec.actorTargets = parseInt32Array(*at, "'actorTargets'");
+            if ( g.find("prerequisiteGoalMask") ) spec.prerequisiteGoalMask = static_cast<std::uint32_t>(std::max<std::int32_t>(0, int32Field(g, "prerequisiteGoalMask", 0)));
+            if ( g.find("initialFlags") ) spec.initialFlags = static_cast<std::uint32_t>(std::max<std::int32_t>(0, int32Field(g, "initialFlags", 0)));
+            if ( const Json* sc = g.find("secret"); sc && sc->type == Json::Type::Bool ) spec.secret = sc->boolean;
+            req.goals.push_back(std::move(spec));
+        }
+        auto uni = loadUni();
+        const auto rec = sed::level::authorMissionGoalsWithStrings(edited, uni, req);
+        if ( !rec.ok ) failCoded(kExitRefusal, rec.errorCode.empty() ? "missionGoalsFailed" : rec.errorCode, rec.error);
+        maybeWriteAssistantCog(request, rec.scriptFileName, rec.scriptSource, writtenAssets);
+        maybeSaveUni(uni);
+        out.set("cogIndex", Json::makeNumber(static_cast<double>(rec.cogIndex)));
+        out.set("mandatoryGoalMask", Json::makeNumber(static_cast<double>(rec.mandatoryGoalMask)));
+        out.set("scriptFileName", Json::makeString(rec.scriptFileName));
+        out.set("scriptSource", Json::makeString(rec.scriptSource));
+        Json keys = Json::makeArray();
+        for ( const auto& k : rec.upsertedUniKeys ) keys.array.push_back(Json::makeString(k));
+        out.set("upsertedUniKeys", std::move(keys));
+    }
+    else if ( op == "actor-patrol" || op == "actorpatrol" )
+    {
+        sed::level::ActorPatrolRequest req{};
+        req.actorThing = int32Field(request, "actorThing", 0);
+        const Json* wJson = request.find("waypoints");
+        if ( !wJson || wJson->type != Json::Type::Array || wJson->array.size() < 2 )
+            fail(kExitUsage, "actor-patrol requires 'waypoints' array with >= 2 entries");
+        for ( const Json& w : wJson->array )
+        {
+            if ( !w.isObject() ) fail(kExitUsage, "waypoint entries must be objects");
+            sed::level::PatrolWaypointNode node{};
+            node.ghostThing = int32Field(w, "ghostThing", 0);
+            if ( w.find("dwellSeconds") ) node.dwellSeconds = numberField(w, "dwellSeconds", 0);
+            req.waypoints.push_back(node);
+        }
+        if ( const Json* m = request.find("mode"); m && m->type == Json::Type::String )
+        {
+            const std::string ms = lower(m->str);
+            if ( ms == "loop" ) req.mode = sed::level::PatrolRouteMode::Loop;
+            else if ( ms == "ping-pong" || ms == "pingpong" ) req.mode = sed::level::PatrolRouteMode::PingPong;
+            else if ( ms == "one-shot" || ms == "oneshot" ) req.mode = sed::level::PatrolRouteMode::OneShot;
+            else fail(kExitUsage, "actor-patrol 'mode' must be loop, ping-pong, or one-shot");
+        }
+        if ( request.find("moveSpeed") ) req.moveSpeed = numberField(request, "moveSpeed", 0);
+        if ( request.find("arrivalRadius") ) req.arrivalRadius = numberField(request, "arrivalRadius", 0);
+        if ( request.find("resumeAfterCombatSeconds") ) req.resumeAfterCombatSeconds = numberField(request, "resumeAfterCombatSeconds", 0);
+        if ( const Json* s = request.find("scriptFileName"); s && s->type == Json::Type::String && !s->str.empty() )
+            req.scriptFileName = s->str;
+
+        const bool hasTpls = request.find("templateSource") != nullptr;
+        sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
+        sed::level::PatrolScriptOutput scriptOut{};
+        const auto res = sed::level::levelActorPatrolAssistant(edited, hasTpls ? &templates : nullptr, req, &scriptOut);
+        if ( !res.ok() ) failCoded(kExitRefusal, "actorPatrolFailed", res.failure ? res.failure->message : "Actor patrol refused");
+        maybeWriteAssistantCog(request, scriptOut.scriptFileName, scriptOut.scriptSource, writtenAssets);
+        out.set("cogIndex", Json::makeNumber(static_cast<double>(res.cog)));
+        out.set("scriptFileName", Json::makeString(scriptOut.scriptFileName));
+        out.set("scriptSource", Json::makeString(scriptOut.scriptSource));
+    }
+    else if ( op == "timeline-cutscene" || op == "timelinecutscene" )
+    {
+        sed::level::TimelineCutsceneRequest req{};
+        const Json* shJson = request.find("shots");
+        if ( !shJson || shJson->type != Json::Type::Array || shJson->array.empty() )
+            fail(kExitUsage, "timeline-cutscene requires non-empty 'shots' array");
+        for ( const Json& sh : shJson->array )
+        {
+            if ( !sh.isObject() ) fail(kExitUsage, "shot entries must be objects");
+            sed::level::CutsceneShot shot{};
+            shot.cameraThing = int32Field(sh, "cameraThing", 0);
+            if ( sh.find("focusThing") ) shot.focusThing = int32Field(sh, "focusThing", 0);
+            if ( sh.find("startFrame") ) shot.startFrame = int32Field(sh, "startFrame", 0);
+            if ( sh.find("endFrame") ) shot.endFrame = int32Field(sh, "endFrame", 0);
+            if ( sh.find("duration") ) shot.duration = numberField(sh, "duration", 0);
+            if ( sh.find("fov") ) shot.fov = numberField(sh, "fov", 0);
+            req.shots.push_back(shot);
+        }
+        if ( const Json* kc = request.find("keyCues"); kc && kc->type == Json::Type::Array )
+            for ( const Json& c : kc->array )
+            {
+                sed::level::ActorKeyCue cue{};
+                cue.time = numberField(c, "time", 0);
+                cue.actorThing = int32Field(c, "actorThing", 0);
+                cue.keyName = requiredString(c, "keyName", "keyCue");
+                if ( c.find("priority") ) cue.priority = int32Field(c, "priority", 0);
+                if ( c.find("flags") ) cue.flags = int32Field(c, "flags", 0);
+                req.keyCues.push_back(std::move(cue));
+            }
+        if ( const Json* ac = request.find("audioCues"); ac && ac->type == Json::Type::Array )
+            for ( const Json& c : ac->array )
+            {
+                sed::level::AudioCue cue{};
+                cue.time = numberField(c, "time", 0);
+                cue.wavName = requiredString(c, "wavName", "audioCue");
+                if ( c.find("worldPos") ) cue.worldPos = pointField(c, "worldPos");
+                if ( c.find("volume") ) cue.volume = numberField(c, "volume", 0);
+                req.audioCues.push_back(std::move(cue));
+            }
+        if ( const Json* sc = request.find("surfaceCelCues"); sc && sc->type == Json::Type::Array )
+            for ( const Json& c : sc->array )
+            {
+                sed::level::SurfaceCelCue cue{};
+                cue.time = numberField(c, "time", 0);
+                cue.surface = parseSurfaceRefObject(*c.find("surface"), "surfaceCelCue 'surface'");
+                if ( c.find("cel") ) cue.cel = int32Field(c, "cel", 0);
+                if ( const Json* a = c.find("applyOnSkip"); a && a->type == Json::Type::Bool ) cue.applyOnSkip = a->boolean;
+                req.surfaceCelCues.push_back(cue);
+            }
+        if ( const Json* stc = request.find("subtitleCues"); stc && stc->type == Json::Type::Array )
+            for ( const Json& c : stc->array )
+            {
+                sed::level::SubtitleCue cue{};
+                cue.time = numberField(c, "time", 0);
+                cue.uniId = int32Field(c, "uniId", 0);
+                cue.text = requiredString(c, "text", "subtitleCue");
+                req.subtitleCues.push_back(std::move(cue));
+            }
+        if ( request.find("triggerSector") ) req.triggerSector = int32Field(request, "triggerSector", 0);
+        if ( const Json* ss = request.find("skipSwitchSurface") ) req.skipSwitchSurface = parseSurfaceRefObject(*ss, "'skipSwitchSurface'");
+        if ( const Json* b = request.find("playOnStartup"); b && b->type == Json::Type::Bool ) req.playOnStartup = b->boolean;
+        if ( const Json* b = request.find("playOnce"); b && b->type == Json::Type::Bool ) req.playOnce = b->boolean;
+        if ( const Json* s = request.find("scriptFileName"); s && s->type == Json::Type::String && !s->str.empty() )
+            req.scriptFileName = s->str;
+
+        auto uni = loadUni();
+        const auto rec = sed::level::levelTimelineCutsceneAssistant(edited, &uni, req);
+        if ( !rec.ok ) failCoded(kExitRefusal, rec.errorCode.empty() ? "timelineCutsceneFailed" : rec.errorCode, rec.error);
+        maybeWriteAssistantCog(request, rec.scriptFileName, rec.scriptSource, writtenAssets);
+        maybeSaveUni(uni);
+        out.set("cogIndex", Json::makeNumber(static_cast<double>(rec.cogIndex)));
+        out.set("scriptFileName", Json::makeString(rec.scriptFileName));
+        out.set("scriptSource", Json::makeString(rec.scriptSource));
+    }
+    else
+    {
+        fail(kExitUsage, "mission-script-assistant 'op' must be goals-uni, actor-patrol, or timeline-cutscene");
+    }
+
+    const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+    out.set("writtenAssets", std::move(writtenAssets));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputSha256", Json::makeString(outSha));
+    return out;
+}
+
+Json cmdRetailPortalHygiene(const std::vector<std::string>& args)
+{
+    if ( args.size() < 1 || args.size() > 3 )
+        fail(kExitUsage, "retail-portal-hygiene requires <level> [request.json|-] [new-output]");
+    const fs::path inputPath = levelPath(args[0]);
+    Json request = Json::makeObject();
+    fs::path outputPath{};
+    if ( args.size() >= 2 )
+    {
+        request = readRequest(args[1]);
+        if ( !request.isObject() ) fail(kExitUsage, "retail-portal-hygiene request must be a JSON object");
+        checkSchemaVersion(request);
+    }
+    if ( args.size() == 3 ) outputPath = levelPath(args[2]);
+
+    const auto doc = openDocument(inputPath);
+    sed::Level edited = doc.level;
+    bool hasLocator = false;
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+
+    const double maxUseReach = request.find("maxUseReach") ? numberField(request, "maxUseReach", 0) : 0.165;
+    const double eyeHeight = request.find("eyeHeightAboveFloor") ? numberField(request, "eyeHeightAboveFloor", 0) : 0.102;
+
+    std::size_t liftedAmbients = 0;
+    sed::level::HiddenAdjoinMaterialPurgeResult purgeRes{};
+    std::size_t skyUpdated = 0;
+    bool mutated = false;
+
+    if ( const Json* b = request.find("liftZeroAmbients"); b && b->type == Json::Type::Bool && b->boolean )
+    {
+        liftedAmbients = sed::level::levelLiftZeroSectorAmbientsToCornerFloor(edited);
+        mutated = true;
+    }
+    if ( const Json* b = request.find("purgeHiddenAdjoinMaterials"); b && b->type == Json::Type::Bool && b->boolean )
+    {
+        bool preserveCog = true;
+        if ( const Json* p = request.find("preserveCogReferenced"); p && p->type == Json::Type::Bool ) preserveCog = p->boolean;
+        purgeRes = sed::level::levelPurgeHiddenAdjoinMaterials(edited, preserveCog);
+        mutated = true;
+    }
+    if ( const Json* skySurfs = request.find("applySkySurfaces") )
+    {
+        const auto refs = parseSurfaceRefArray(*skySurfs, "'applySkySurfaces'");
+        sed::level::SkySurfaceKind kind = sed::level::SkySurfaceKind::Horizon;
+        if ( const Json* k = request.find("skyKind"); k && k->type == Json::Type::String )
+        {
+            const std::string ks = lower(k->str);
+            if ( ks == "horizon" ) kind = sed::level::SkySurfaceKind::Horizon;
+            else if ( ks == "ceiling" ) kind = sed::level::SkySurfaceKind::Ceiling;
+            else if ( ks == "clear" ) kind = sed::level::SkySurfaceKind::ClearSky;
+            else fail(kExitUsage, "'skyKind' must be horizon, ceiling, or clear");
+        }
+        skyUpdated = sed::level::levelApplySkySurfaceProfile(edited, refs, kind);
+        mutated = true;
+    }
+
+    const auto unreachable = sed::level::lintUnreachableActivatedSurfaces(edited, maxUseReach, eyeHeight, hasLocator ? &locator : nullptr);
+    const auto zeroAmbients = sed::level::lintZeroAmbientPlayableSectors(edited);
+    const auto portalReport = sed::level::auditPortalAndSkyHygiene(edited);
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("retail-portal-hygiene"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("unreachableSwitchCount", Json::makeNumber(static_cast<double>(unreachable.size())));
+    out.set("zeroAmbientSectorCount", Json::makeNumber(static_cast<double>(zeroAmbients.size())));
+    out.set("portalFindingCount", Json::makeNumber(static_cast<double>(portalReport.findings.size())));
+    out.set("portalHasErrors", Json::makeBool(portalReport.hasErrors()));
+    out.set("liftedAmbients", Json::makeNumber(static_cast<double>(liftedAmbients)));
+    out.set("purgedHiddenAdjoinMaterials", Json::makeNumber(static_cast<double>(purgeRes.purgedSurfaceCount)));
+    out.set("skySurfacesUpdated", Json::makeNumber(static_cast<double>(skyUpdated)));
+
+    if ( const Json* cp = request.find("cogPath"); cp && cp->type == Json::Type::String && !cp->str.empty() )
+    {
+        const fs::path cogFile(cp->str);
+        const std::string text = readFileBytes(cogFile, 4u << 20);
+        auto target = sed::assets::CogPreflightTarget::jk;
+        if ( const Json* t = request.find("cogTarget"); t && t->type == Json::Type::String && lower(t->str) == "mots" )
+            target = sed::assets::CogPreflightTarget::mots;
+        const auto cogIssues = sed::level::lintCogBytecodeAndPerfHazards(cogFile.filename().string(), text, target);
+        Json arr = Json::makeArray();
+        for ( const auto& ci : cogIssues )
+        {
+            Json r = Json::makeObject();
+            r.set("code", Json::makeString(ci.code));
+            r.set("line", Json::makeNumber(static_cast<double>(ci.line)));
+            r.set("symbolOrLabel", Json::makeString(ci.symbolOrLabel));
+            r.set("message", Json::makeString(ci.message));
+            arr.array.push_back(std::move(r));
+        }
+        out.set("cogPerfIssueCount", Json::makeNumber(static_cast<double>(cogIssues.size())));
+        out.set("cogPerfIssues", std::move(arr));
+    }
+    if ( hasLocator )
+    {
+        const auto motsPal = sed::level::lintMotsHighPaletteInJkMats(edited, locator);
+        out.set("motsHighPaletteMatCount", Json::makeNumber(static_cast<double>(motsPal.size())));
+    }
+
+    if ( mutated )
+    {
+        if ( outputPath.empty() ) fail(kExitUsage, "retail-portal-hygiene mutations require <new-output>");
+        const std::string outSha = writeEditedLevelAndHash(doc, edited, inputPath, outputPath);
+        out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+        out.set("outputSha256", Json::makeString(outSha));
+    }
+    return out;
+}
+
+Json cmdModelArticulationOp(const std::vector<std::string>& args)
+{
+    if ( args.size() < 2 || args.size() > 3 )
+        fail(kExitUsage, "model-articulation-op requires <input.3do> <request.json|-> [new-output]");
+    const fs::path inputPath = args[0];
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "model-articulation-op request must be a JSON object");
+    checkSchemaVersion(request);
+    const std::string op = lower(requiredString(request, "op", "model-articulation-op"));
+
+    const std::string modelBytes = readFileBytes(inputPath, 32u << 20);
+    sed::assets::Model3do model{};
+    try
+    {
+        model = sed::assets::loadFrom3DO(std::as_bytes(std::span(modelBytes.data(), modelBytes.size())),
+            { .lod = 0, .applyHierarchyTransforms = false });
+    }
+    catch ( const std::exception& e )
+    {
+        fail(kExitInput, std::string("cannot parse 3DO: ") + e.what());
+    }
+
+    std::vector<sed::assets::NamedKeyFile> namedKeys;
+    if ( const Json* kp = request.find("keyPaths") )
+    {
+        if ( kp->type != Json::Type::Array ) fail(kExitUsage, "'keyPaths' must be an array of paths");
+        for ( const Json& k : kp->array )
+        {
+            if ( k.type != Json::Type::String || k.str.empty() ) fail(kExitUsage, "'keyPaths' entries must be non-empty strings");
+            const fs::path p(k.str);
+            namedKeys.push_back(sed::assets::NamedKeyFile{ p.filename().string(), sed::assets::loadFromKEY(p) });
+        }
+    }
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("model-articulation-op"));
+    out.set("op", Json::makeString(op));
+
+    if ( op == "audit-seams" || op == "auditseams" )
+    {
+        sed::assets::JointSeamAuditOptions opts{};
+        if ( request.find("azimuthalRayCount") ) opts.azimuthalRayCount = int32Field(request, "azimuthalRayCount", 0);
+        if ( request.find("axialSampleCount") ) opts.axialSampleCount = int32Field(request, "axialSampleCount", 0);
+        if ( request.find("lateralColumnCount") ) opts.lateralColumnCount = int32Field(request, "lateralColumnCount", 0);
+        if ( request.find("frameStep") ) opts.frameStep = numberField(request, "frameStep", 0);
+        if ( const Json* b = request.find("toEnd"); b && b->type == Json::Type::Bool ) opts.toEnd = b->boolean;
+        if ( const Json* b = request.find("includeBindPose"); b && b->type == Json::Type::Bool ) opts.includeBindPose = b->boolean;
+        if ( request.find("minGapWidth") ) opts.minGapWidth = numberField(request, "minGapWidth", 0);
+
+        const auto report = sed::assets::auditModelJointSeams(model, namedKeys, opts);
+        const auto links = sed::assets::auditModel3doHierarchyLinks(model);
+        out.set("jointsInspected", Json::makeNumber(static_cast<double>(report.jointsInspected)));
+        out.set("posesEvaluated", Json::makeNumber(static_cast<double>(report.posesEvaluated)));
+        out.set("hasGaps", Json::makeBool(report.hasGaps()));
+        out.set("seamFindingCount", Json::makeNumber(static_cast<double>(report.findings.size())));
+        out.set("hierarchyLinkIssueCount", Json::makeNumber(static_cast<double>(links.size())));
+        return out;
+    }
+
+    if ( args.size() != 3 )
+        fail(kExitUsage, "model-articulation-op op='" + op + "' requires <new-output>");
+    const fs::path outputPath = args[2];
+
+    if ( op == "insert-plug" || op == "insertplug" )
+    {
+        const std::int32_t parentNode = int32Field(request, "parentNode", 0);
+        const std::int32_t childNode = int32Field(request, "childNode", 0);
+        sed::assets::JointPlugOptions opts{};
+        if ( request.find("sides") ) opts.sides = int32Field(request, "sides", 0);
+        if ( request.find("radius") ) opts.radius = numberField(request, "radius", 0);
+        if ( request.find("halfDepth") ) opts.halfDepth = numberField(request, "halfDepth", 0);
+        if ( request.find("materialIndex") ) opts.materialIndex = int32Field(request, "materialIndex", 0);
+        const auto rec = sed::assets::insertJointSeatFillerPlug(model, parentNode, childNode, opts);
+        if ( !rec ) failCoded(kExitRefusal, "insertJointPlugFailed", rec.error());
+        std::string text;
+        try { text = sed::assets::saveTo3DO(model); }
+        catch ( const std::exception& e ) { failCoded(kExitRefusal, "insertJointPlugSaveFailed", e.what()); }
+        checkNewOutputTarget(inputPath, outputPath, false);
+        writeNewFileAtomic(outputPath, text);
+        out.set("addedVertices", Json::makeNumber(static_cast<double>(rec->addedVertices)));
+        out.set("addedFaces", Json::makeNumber(static_cast<double>(rec->addedFaces)));
+        out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+        out.set("outputSha256", Json::makeString(sha256Hex(text)));
+        return out;
+    }
+    if ( op == "stance-reanchor" || op == "stancereanchor" )
+    {
+        const double standHeight = numberField(request, "standHeight", 0);
+        std::vector<sed::assets::KeyFile> keyFiles;
+        keyFiles.reserve(namedKeys.size());
+        for ( const auto& nk : namedKeys ) keyFiles.push_back(nk.key);
+        const auto rec = sed::assets::reanchorActorOriginToFloor(model, keyFiles, standHeight);
+        if ( !rec ) failCoded(kExitRefusal, "stanceReanchorFailed", rec.error());
+        std::string text;
+        try { text = sed::assets::saveTo3DO(model); }
+        catch ( const std::exception& e ) { failCoded(kExitRefusal, "stanceReanchorSaveFailed", e.what()); }
+        checkNewOutputTarget(inputPath, outputPath, false);
+        writeNewFileAtomic(outputPath, text);
+        out.set("previousInsertOffsetZ", Json::makeNumber(rec->previousInsertOffsetZ));
+        out.set("newInsertOffsetZ", Json::makeNumber(rec->newInsertOffsetZ));
+        out.set("rootShiftZ", Json::makeNumber(rec->rootShiftZ));
+        out.set("shiftedRootNodes", Json::makeNumber(static_cast<double>(rec->shiftedRootNodes)));
+        out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+        out.set("outputSha256", Json::makeString(sha256Hex(text)));
+        return out;
+    }
+    if ( op == "companion-split" || op == "companionsplit" )
+    {
+        std::optional<sed::assets::PupFile> pup;
+        if ( const Json* pp = request.find("pupPath"); pp && pp->type == Json::Type::String && !pp->str.empty() )
+            pup = sed::assets::loadFromPUP(fs::path(pp->str));
+        sed::assets::CompanionSplitOptions opts{};
+        if ( request.find("maxNodesPerPart") ) opts.maxNodesPerPart = static_cast<std::size_t>(std::max<std::int32_t>(4, int32Field(request, "maxNodesPerPart", 0)));
+        if ( const Json* s = request.find("baseName"); s && s->type == Json::Type::String && !s->str.empty() ) opts.baseName = s->str;
+        if ( const Json* b = request.find("stabilizeGimbalLock"); b && b->type == Json::Type::Bool ) opts.stabilizeGimbalLock = b->boolean;
+        const auto bundle = sed::assets::splitCompanionModel3do(model, pup ? &*pup : nullptr, namedKeys, opts);
+        if ( !bundle ) failCoded(kExitRefusal, "companionSplitFailed", bundle.error());
+
+        std::error_code ec;
+        fs::create_directories(outputPath, ec);
+        Json written = Json::makeArray();
+        auto writePart = [&](const sed::assets::CompanionModelPart& part) {
+            const fs::path dst3do = outputPath / part.modelName;
+            checkNewOutputTarget(dst3do, dst3do, false);
+            writeNewFileAtomic(dst3do, part.model3doText);
+            written.array.push_back(Json::makeString(pathForDiagnostic(dst3do)));
+            if ( !part.pupName.empty() && !part.pupText.empty() )
+            {
+                const fs::path dstPup = outputPath / part.pupName;
+                checkNewOutputTarget(dstPup, dstPup, false);
+                writeNewFileAtomic(dstPup, part.pupText);
+                written.array.push_back(Json::makeString(pathForDiagnostic(dstPup)));
+            }
+            for ( const auto& k : part.keys )
+            {
+                const fs::path dstKey = outputPath / k.name;
+                checkNewOutputTarget(dstKey, dstKey, false);
+                writeNewFileAtomic(dstKey, k.keyText);
+                written.array.push_back(Json::makeString(pathForDiagnostic(dstKey)));
+            }
+        };
+        writePart(bundle->primary);
+        for ( const auto& comp : bundle->companions ) writePart(comp);
+        if ( !bundle->syncCogName.empty() && !bundle->syncCogText.empty() )
+        {
+            const fs::path dstCog = outputPath / bundle->syncCogName;
+            checkNewOutputTarget(dstCog, dstCog, false);
+            writeNewFileAtomic(dstCog, bundle->syncCogText);
+            written.array.push_back(Json::makeString(pathForDiagnostic(dstCog)));
+        }
+        out.set("companionCount", Json::makeNumber(static_cast<double>(bundle->companions.size())));
+        out.set("syncCogName", Json::makeString(bundle->syncCogName));
+        out.set("writtenFiles", std::move(written));
+        return out;
+    }
+    fail(kExitUsage, "model-articulation-op 'op' must be audit-seams, insert-plug, stance-reanchor, or companion-split");
+}
+
+Json cmdSkyPanoramaOp(const std::vector<std::string>& args)
+{
+    if ( args.size() < 1 || args.size() > 3 )
+        fail(kExitUsage, "sky-panorama-op requires [level] <request.json|-> [new-output]");
+    fs::path levelArg{};
+    Json request{};
+    fs::path outputPath{};
+    if ( args.size() == 1 )
+    {
+        request = readRequest(args[0]);
+    }
+    else if ( args.size() == 2 )
+    {
+        // Either <request.json|-> <new-output> OR <level> <request.json|->
+        const std::string ext0 = lower(fs::path(args[0]).extension().string());
+        if ( ext0 == ".jkl" || ext0 == ".ndy" || ext0 == ".sed" || ext0 == ".jed" )
+        {
+            levelArg = levelPath(args[0]);
+            request = readRequest(args[1]);
+        }
+        else
+        {
+            request = readRequest(args[0]);
+            outputPath = args[1];
+        }
+    }
+    else
+    {
+        levelArg = levelPath(args[0]);
+        request = readRequest(args[1]);
+        outputPath = args[2];
+    }
+    if ( !request.isObject() ) fail(kExitUsage, "sky-panorama-op request must be a JSON object");
+    checkSchemaVersion(request);
+    if ( levelArg.empty() )
+        if ( const Json* lp = request.find("levelPath"); lp && lp->type == Json::Type::String && !lp->str.empty() )
+            levelArg = levelPath(lp->str);
+
+    const std::string op = lower(requiredString(request, "op", "sky-panorama-op"));
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("sky-panorama-op"));
+    out.set("op", Json::makeString(op));
+
+    if ( op == "validate" )
+    {
+        if ( levelArg.empty() ) fail(kExitUsage, "sky-panorama-op op='validate' requires a level path");
+        const auto doc = openDocument(levelArg);
+        bool hasLocator = false;
+        sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+        const auto issues = sed::level::levelValidateSkyConfiguration(doc.level, hasLocator ? &locator : nullptr);
+        Json arr = Json::makeArray();
+        for ( const auto& iss : issues )
+        {
+            Json r = Json::makeObject();
+            r.set("severity", Json::makeString(
+                iss.severity == sed::level::SkyIssueSeverity::Error ? "error"
+                : iss.severity == sed::level::SkyIssueSeverity::Warning ? "warning" : "info"));
+            r.set("code", Json::makeString(iss.code));
+            r.set("message", Json::makeString(iss.message));
+            arr.array.push_back(std::move(r));
+        }
+        out.set("issueCount", Json::makeNumber(static_cast<double>(issues.size())));
+        out.set("issues", std::move(arr));
+        return out;
+    }
+    if ( op == "preview" )
+    {
+        if ( levelArg.empty() || outputPath.empty() )
+            fail(kExitUsage, "sky-panorama-op op='preview' requires <level> and <new-output.png>");
+        const auto doc = openDocument(levelArg);
+        sed::render::SoftwareSnapshotOptions opts{};
+        opts.width = request.find("width") ? int32Field(request, "width", 0) : 256;
+        opts.height = request.find("height") ? int32Field(request, "height", 0) : 192;
+        if ( request.find("cameraPos") ) opts.camera.position = pointField(request, "cameraPos");
+        if ( request.find("cameraTarget") ) opts.camera.target = pointField(request, "cameraTarget");
+        else opts.camera.target = opts.camera.position + sed::TVector{ 0.0, 1.0, 0.0 };
+        if ( request.find("fovDeg") ) opts.camera.fieldOfViewDegrees = numberField(request, "fovDeg", 0);
+        const sed::render::SnapshotMaterialResolver emptyResolver = [](std::string_view) -> const sed::render::SnapshotMaterial* { return nullptr; };
+        const auto rendered = sed::level::renderSkyPreviewImage(doc.level, emptyResolver, opts);
+        if ( rendered.png.empty() ) failCoded(kExitRefusal, "skyPreviewFailed", "Sky preview produced empty PNG");
+        const std::string_view pngView(reinterpret_cast<const char*>(rendered.png.data()), rendered.png.size());
+        checkNewOutputTarget(levelArg, outputPath, false);
+        writeNewFileAtomic(outputPath, pngView);
+        out.set("surfacesDrawn", Json::makeNumber(static_cast<double>(rendered.surfacesDrawn)));
+        out.set("skySurfacesProjected", Json::makeNumber(static_cast<double>(rendered.skySurfacesProjected)));
+        out.set("skyPixelsShaded", Json::makeNumber(static_cast<double>(rendered.skyPixelsShaded)));
+        out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+        out.set("outputSha256", Json::makeString(sha256Hex(pngView)));
+        return out;
+    }
+    if ( op == "resample" )
+    {
+        if ( outputPath.empty() ) fail(kExitUsage, "sky-panorama-op op='resample' requires <new-output.mat>");
+        sed::Rgba8Image src{};
+        if ( const Json* ip = request.find("imagePath"); ip && ip->type == Json::Type::String && !ip->str.empty() )
+        {
+            const std::string bytes = readFileBytes(fs::path(ip->str), 32u << 20);
+            const auto span = std::as_bytes(std::span(bytes.data(), bytes.size()));
+            const bool isJpeg = bytes.size() >= 2
+                && static_cast<unsigned char>(bytes[0]) == 0xFFu
+                && static_cast<unsigned char>(bytes[1]) == 0xD8u;
+            const auto dec = isJpeg ? sed::assets::decodeJpeg(span) : sed::assets::decodePng(span);
+            src.width = dec.width;
+            src.height = dec.height;
+            src.rgba = dec.rgba;
+        }
+        else if ( const Json* rgb = request.find("solidRgb") )
+        {
+            const auto c = parseRgbArray(*rgb, "'solidRgb'");
+            const std::int32_t sz = request.find("sourceSize") ? int32Field(request, "sourceSize", 0) : 64;
+            const auto solid = makeSolidRgbaImage(sz, sz, { c[0], c[1], c[2], 255 });
+            src.width = solid.width;
+            src.height = solid.height;
+            src.rgba = solid.rgba;
+        }
+        else
+        {
+            fail(kExitUsage, "sky-panorama-op op='resample' requires 'imagePath' or 'solidRgb'");
+        }
+        const std::int32_t targetSize = request.find("targetSize") ? int32Field(request, "targetSize", 0) : 256;
+        std::optional<sed::assets::CmpFile> cmp;
+        if ( const Json* cp = request.find("cmpPath"); cp && cp->type == Json::Type::String && !cp->str.empty() )
+        {
+            const std::string cbytes = readFileBytes(fs::path(cp->str), 1u << 20);
+            cmp = sed::assets::parseCmp(std::as_bytes(std::span(cbytes.data(), cbytes.size())));
+        }
+        const auto pair = sed::level::resampleHorizonSkyPanorama(src, targetSize, cmp ? &*cmp : nullptr);
+        if ( !pair ) failCoded(kExitRefusal, "skyResampleFailed", pair.error());
+        const std::string_view matView(reinterpret_cast<const char*>(pair->rgb565MatBytes.data()), pair->rgb565MatBytes.size());
+        checkNewOutputTarget(outputPath, outputPath, false);
+        writeNewFileAtomic(outputPath, matView);
+        out.set("targetSize", Json::makeNumber(static_cast<double>(targetSize)));
+        out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+        out.set("outputBytes", Json::makeNumber(static_cast<double>(pair->rgb565MatBytes.size())));
+        out.set("outputSha256", Json::makeString(sha256Hex(matView)));
+        if ( pair->indexed8BitMatBytes )
+        {
+            if ( const Json* io = request.find("indexedOutputPath"); io && io->type == Json::Type::String && !io->str.empty() )
+            {
+                const std::string_view iView(reinterpret_cast<const char*>(pair->indexed8BitMatBytes->data()), pair->indexed8BitMatBytes->size());
+                const fs::path dst(io->str);
+                checkNewOutputTarget(dst, dst, false);
+                writeNewFileAtomic(dst, iView);
+                out.set("indexedOutput", Json::makeString(pathForDiagnostic(dst)));
+            }
+        }
+        return out;
+    }
+    fail(kExitUsage, "sky-panorama-op 'op' must be validate, preview, or resample");
+}
+
+Json cmdGameplaySightJump(const std::vector<std::string>& args)
+{
+    if ( args.size() != 2 )
+        fail(kExitUsage, "gameplay-sight-jump requires <level> <request.json|->");
+    const fs::path inputPath = levelPath(args[0]);
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "gameplay-sight-jump request must be a JSON object");
+    checkSchemaVersion(request);
+
+    const std::string op = lower(requiredString(request, "op", "gameplay-sight-jump"));
+    const auto doc = openDocument(inputPath);
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("gameplay-sight-jump"));
+    out.set("op", Json::makeString(op));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+
+    if ( op == "ai-sight" || op == "aisight" )
+    {
+        const std::int32_t aiThing = int32Field(request, "aiThingIndex", 0);
+        const Json* tpJson = request.find("targetPath");
+        if ( !tpJson || tpJson->type != Json::Type::Array || tpJson->array.empty() )
+            fail(kExitUsage, "ai-sight requires non-empty 'targetPath' array of [x,y,z] points");
+        std::vector<sed::TVector> path;
+        for ( const Json& p : tpJson->array )
+        {
+            if ( p.type != Json::Type::Array || p.array.size() != 3 )
+                fail(kExitUsage, "'targetPath' entries must be [x,y,z]");
+            path.push_back(sed::TVector{ p.array[0].number, p.array[1].number, p.array[2].number });
+        }
+        sed::level::AiSightOptions opts{};
+        if ( request.find("defaultSightDist") ) opts.defaultSightDist = numberField(request, "defaultSightDist", 0);
+        if ( request.find("defaultFovCos") ) opts.defaultFovCos = numberField(request, "defaultFovCos", 0);
+        if ( request.find("overrideSightDist") ) opts.overrideSightDist = numberField(request, "overrideSightDist", 0);
+        if ( request.find("overrideFovCos") ) opts.overrideFovCos = numberField(request, "overrideFovCos", 0);
+        if ( request.find("overrideFovDegrees") ) opts.overrideFovDegrees = numberField(request, "overrideFovDegrees", 0);
+        if ( const Json* b = request.find("targetStationary"); b && b->type == Json::Type::Bool ) opts.targetStationary = b->boolean;
+        if ( const Json* b = request.find("aiInactive"); b && b->type == Json::Type::Bool ) opts.aiInactive = b->boolean;
+        const bool hasTpls = request.find("templateSource") != nullptr;
+        sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
+        bool hasLocator = false;
+        sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+
+        const auto rep = sed::level::evaluateAiSightAlongSamples(
+            doc.level, hasTpls ? &templates : nullptr, hasLocator ? &locator : nullptr, aiThing, path, opts);
+        out.set("validAiThing", Json::makeBool(rep.validAiThing));
+        out.set("visibleSampleCount", Json::makeNumber(static_cast<double>(rep.visibleSampleCount)));
+        out.set("floorLipOccludedCount", Json::makeNumber(static_cast<double>(rep.floorLipOccludedCount)));
+        out.set("effectiveSightDist", Json::makeNumber(rep.effectiveSightDist));
+        return out;
+    }
+    if ( op == "jump-arc" || op == "jumparc" )
+    {
+        sed::level::JumpArcRequest req{};
+        req.startPos = pointField(request, "startPos");
+        if ( request.find("horizontalDir") ) req.horizontalDir = pointField(request, "horizontalDir");
+        if ( request.find("startSector") ) req.startSector = int32Field(request, "startSector", 0);
+        if ( const Json* p = request.find("preset"); p && p->type == Json::Type::String )
+        {
+            const std::string ps = lower(p->str);
+            if ( ps == "walk-jump" || ps == "walkjump" ) req.preset = sed::level::JumpPreset::WalkJump;
+            else if ( ps == "run-jump" || ps == "runjump" ) req.preset = sed::level::JumpPreset::RunJump;
+            else if ( ps == "force-jump-1" || ps == "forcejump1" ) req.preset = sed::level::JumpPreset::ForceJump1;
+            else if ( ps == "force-jump-2" || ps == "forcejump2" ) req.preset = sed::level::JumpPreset::ForceJump2;
+            else if ( ps == "force-jump-3" || ps == "forcejump3" ) req.preset = sed::level::JumpPreset::ForceJump3;
+            else if ( ps == "force-jump-4" || ps == "forcejump4" ) req.preset = sed::level::JumpPreset::ForceJump4;
+            else if ( ps == "kell-leap" || ps == "kellleap" ) req.preset = sed::level::JumpPreset::KellLeap;
+            else if ( ps == "custom" ) req.preset = sed::level::JumpPreset::Custom;
+            else fail(kExitUsage, "unknown jump preset '" + p->str + "'");
+        }
+        if ( request.find("customSpeedXY") ) req.customSpeedXY = numberField(request, "customSpeedXY", 0);
+        if ( request.find("customVelZ") ) req.customVelZ = numberField(request, "customVelZ", 0);
+        if ( request.find("actorRadius") ) req.actorRadius = numberField(request, "actorRadius", 0);
+        if ( request.find("gravityOverride") ) req.gravityOverride = numberField(request, "gravityOverride", 0);
+        if ( request.find("maxDuration") ) req.maxDuration = numberField(request, "maxDuration", 0);
+
+        const auto res = sed::level::traceBallisticJumpArc(doc.level, req);
+        out.set("landed", Json::makeBool(res.landed));
+        out.set("clippedCeiling", Json::makeBool(res.clippedCeiling));
+        out.set("walkableLanding", Json::makeBool(res.walkableLanding));
+        out.set("slideOffHazard", Json::makeBool(res.slideOffHazard));
+        out.set("apexPos", vec3ToJson(res.apexPos));
+        out.set("apexTime", Json::makeNumber(res.apexTime));
+        out.set("landingPos", vec3ToJson(res.landingPos));
+        out.set("landingSector", Json::makeNumber(static_cast<double>(res.landingSector)));
+        out.set("flightTime", Json::makeNumber(res.flightTime));
+        out.set("impactSpeed", Json::makeNumber(res.impactSpeed));
+        out.set("landingFallDamage", Json::makeNumber(res.landingFallDamage));
+        return out;
+    }
+    if ( op == "water-optical-ray" || op == "wateropticalray" )
+    {
+        const std::int32_t startSector = int32Field(request, "startSector", 0);
+        const sed::TVector origin = pointField(request, "origin");
+        const sed::TVector direction = pointField(request, "direction");
+        const double maxDist = request.find("maxDistance") ? numberField(request, "maxDistance", 0) : 100.0;
+        bool refract = true;
+        if ( const Json* b = request.find("refractWater"); b && b->type == Json::Type::Bool ) refract = b->boolean;
+        const auto res = sed::level::traceWaterOpticalRay(doc.level, startSector, origin, direction, maxDist, refract);
+        out.set("hitSolid", Json::makeBool(res.hitSolid));
+        out.set("refracted", Json::makeBool(res.refracted));
+        out.set("totalInternalReflection", Json::makeBool(res.totalInternalReflection));
+        out.set("finalSector", Json::makeNumber(static_cast<double>(res.finalSector)));
+        out.set("hitPos", vec3ToJson(res.hitPos));
+        out.set("finalDirection", vec3ToJson(res.finalDirection));
+        out.set("totalDistance", Json::makeNumber(res.totalDistance));
+        out.set("underwaterDistance", Json::makeNumber(res.underwaterDistance));
+        return out;
+    }
+    if ( op == "static-levelgeo-blockers" || op == "staticlevelgeoblockers" )
+    {
+        sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
+        bool hasLocator = false;
+        sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+        const auto blockers = sed::level::collectStaticLevelGeoBlockers(doc.level, templates, locator);
+        out.set("blockerCount", Json::makeNumber(static_cast<double>(blockers.size())));
+        out.set("triangleCount", Json::makeNumber(static_cast<double>(blockers.size())));
+        return out;
+    }
+    fail(kExitUsage, "gameplay-sight-jump 'op' must be ai-sight, jump-arc, water-optical-ray, or static-levelgeo-blockers");
+}
+
+Json cmdParAudioOp(const std::vector<std::string>& args)
+{
+    if ( args.size() < 1 || args.size() > 3 )
+        fail(kExitUsage, "par-audio-op requires [level] <request.json|-> [new-output]");
+    fs::path levelArg{};
+    Json request{};
+    fs::path outputPath{};
+    if ( args.size() == 1 )
+    {
+        request = readRequest(args[0]);
+    }
+    else if ( args.size() == 2 )
+    {
+        const std::string ext0 = lower(fs::path(args[0]).extension().string());
+        if ( ext0 == ".jkl" || ext0 == ".ndy" || ext0 == ".sed" || ext0 == ".jed" )
+        {
+            levelArg = levelPath(args[0]);
+            request = readRequest(args[1]);
+        }
+        else
+        {
+            request = readRequest(args[0]);
+            outputPath = args[1];
+        }
+    }
+    else
+    {
+        levelArg = levelPath(args[0]);
+        request = readRequest(args[1]);
+        outputPath = args[2];
+    }
+    if ( !request.isObject() ) fail(kExitUsage, "par-audio-op request must be a JSON object");
+    checkSchemaVersion(request);
+    if ( levelArg.empty() )
+        if ( const Json* lp = request.find("levelPath"); lp && lp->type == Json::Type::String && !lp->str.empty() )
+            levelArg = levelPath(lp->str);
+
+    const std::string op = lower(requiredString(request, "op", "par-audio-op"));
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("par-audio-op"));
+    out.set("op", Json::makeString(op));
+
+    if ( op == "par-build" || op == "parbuild" )
+    {
+        std::vector<sed::TVector> worldPoints;
+        if ( const Json* wp = request.find("worldPoints"); wp && wp->type == Json::Type::Array )
+            for ( const Json& p : wp->array )
+            {
+                if ( p.type != Json::Type::Array || p.array.size() != 3 ) fail(kExitUsage, "'worldPoints' entries must be [x,y,z]");
+                worldPoints.push_back(sed::TVector{ p.array[0].number, p.array[1].number, p.array[2].number });
+            }
+        sed::assets::ParCloudBuildOptions opts{};
+        if ( const Json* s = request.find("assetStem"); s && s->type == Json::Type::String && !s->str.empty() ) opts.assetStem = s->str;
+        if ( const Json* s = request.find("material"); s && s->type == Json::Type::String && !s->str.empty() ) opts.material = s->str;
+        if ( request.find("particleSize") ) opts.particleSize = numberField(request, "particleSize", 0);
+        if ( request.find("insertOffset") ) opts.insertOffset = pointField(request, "insertOffset");
+        if ( request.find("customPivot") ) opts.customPivot = pointField(request, "customPivot");
+        if ( const Json* sh = request.find("shape"); sh && sh->type == Json::Type::String )
+        {
+            const std::string ss = lower(sh->str);
+            if ( ss == "vertex-set" || ss == "vertexset" ) opts.shape = sed::assets::ParCloudShape::VertexSet;
+            else if ( ss == "sphere" ) opts.shape = sed::assets::ParCloudShape::Sphere;
+            else if ( ss == "ring" ) opts.shape = sed::assets::ParCloudShape::Ring;
+            else if ( ss == "cone" ) opts.shape = sed::assets::ParCloudShape::Cone;
+            else fail(kExitUsage, "'shape' must be vertex-set, sphere, ring, or cone");
+        }
+        if ( request.find("generatedCount") ) opts.generatedCount = static_cast<std::size_t>(std::max<std::int32_t>(1, int32Field(request, "generatedCount", 0)));
+        if ( request.find("shapeRadius") ) opts.shapeRadius = numberField(request, "shapeRadius", 0);
+        if ( request.find("coneHeight") ) opts.coneHeight = numberField(request, "coneHeight", 0);
+        if ( request.find("celCount") ) opts.celCount = int32Field(request, "celCount", 0);
+
+        const auto bundle = sed::assets::buildParticleCloudFromPoints(worldPoints, opts);
+        if ( !bundle ) failCoded(kExitRefusal, "parBuildFailed", bundle.error());
+        out.set("parFileName", Json::makeString(bundle->parFileName));
+        out.set("radius", Json::makeNumber(bundle->par.radius));
+        out.set("vertexCount", Json::makeNumber(static_cast<double>(bundle->par.vertices.size())));
+        out.set("parText", Json::makeString(bundle->parText));
+        out.set("templateText", Json::makeString(bundle->templateText));
+        if ( !outputPath.empty() )
+        {
+            checkNewOutputTarget(outputPath, outputPath, false);
+            writeNewFileAtomic(outputPath, bundle->parText);
+            out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+            out.set("outputSha256", Json::makeString(sha256Hex(bundle->parText)));
+        }
+        return out;
+    }
+    if ( op == "audit-sound-reach" || op == "auditsoundreach" )
+    {
+        if ( levelArg.empty() ) fail(kExitUsage, "par-audio-op op='audit-sound-reach' requires a level path");
+        const auto doc = openDocument(levelArg);
+        const bool hasTpls = request.find("templateSource") != nullptr;
+        sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
+        const auto rep = sed::level::auditLevelSoundCoverage(doc.level, hasTpls ? &templates : nullptr);
+        out.set("coveredSectorCount", Json::makeNumber(static_cast<double>(rep.coveredSectorCount)));
+        out.set("silentSectorCount", Json::makeNumber(static_cast<double>(rep.silentSectors.size())));
+        out.set("dryToUnderwaterMissingCount", Json::makeNumber(static_cast<double>(rep.dryToUnderwaterMissingAmbientPortals.size())));
+        out.set("unpreloadedWavCount", Json::makeNumber(static_cast<double>(rep.unpreloadedWavs.size())));
+        out.set("issueCount", Json::makeNumber(static_cast<double>(rep.issues.size())));
+        return out;
+    }
+    if ( op == "spatial-sound-emitter" || op == "spatialsoundemitter" )
+    {
+        if ( levelArg.empty() || outputPath.empty() )
+            fail(kExitUsage, "par-audio-op op='spatial-sound-emitter' requires <level> and <new-output>");
+        const auto doc = openDocument(levelArg);
+        sed::Level edited = doc.level;
+        sed::level::SpatialSoundEmitterRequest req{};
+        if ( request.find("existingEmitterThing") ) req.existingEmitterThing = int32Field(request, "existingEmitterThing", 0);
+        if ( request.find("sector") ) req.sector = int32Field(request, "sector", 0);
+        if ( request.find("position") ) req.position = pointField(request, "position");
+        if ( const Json* s = request.find("wavName"); s && s->type == Json::Type::String && !s->str.empty() ) req.wavName = s->str;
+        if ( request.find("triggerSector") ) req.triggerSector = int32Field(request, "triggerSector", 0);
+        if ( request.find("baseVolume") ) req.baseVolume = numberField(request, "baseVolume", 0);
+        if ( request.find("basePitch") ) req.basePitch = numberField(request, "basePitch", 0);
+        if ( request.find("minDistance") ) req.minDistance = numberField(request, "minDistance", 0);
+        if ( request.find("maxDistance") ) req.maxDistance = numberField(request, "maxDistance", 0);
+        if ( request.find("speedOfSoundJku") ) req.speedOfSoundJku = numberField(request, "speedOfSoundJku", 0);
+        if ( const Json* b = request.find("loopOnStartup"); b && b->type == Json::Type::Bool ) req.loopOnStartup = b->boolean;
+        if ( const Json* b = request.find("ensureWavPreloaded"); b && b->type == Json::Type::Bool ) req.ensureWavPreloaded = b->boolean;
+
+        const auto res = sed::level::levelSpatialSoundEmitterAssistant(edited, req);
+        if ( !res.ok() ) failCoded(kExitRefusal, "spatialSoundEmitterFailed", res.failure ? res.failure->message : "Spatial sound emitter refused");
+        Json writtenAssets = Json::makeArray();
+        maybeWriteAssistantCog(request, std::string(sed::level::kSpatialSoundAssistantScript),
+            std::string(sed::level::spatialSoundAssistantScriptText()), writtenAssets);
+        const std::string outSha = writeEditedLevelAndHash(doc, edited, levelArg, outputPath);
+        out.set("cogIndex", Json::makeNumber(static_cast<double>(res.cog)));
+        out.set("writtenAssets", std::move(writtenAssets));
+        out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+        out.set("outputSha256", Json::makeString(outSha));
+        return out;
+    }
+    fail(kExitUsage, "par-audio-op 'op' must be par-build, audit-sound-reach, or spatial-sound-emitter");
+}
+
+Json cmdLevelStructuralDiff(const std::vector<std::string>& args)
+{
+    if ( args.size() < 2 || args.size() > 3 )
+        fail(kExitUsage, "level-structural-diff requires <before-level> <after-level> [request.json|-]");
+    const fs::path beforePath = levelPath(args[0]);
+    const fs::path afterPath = levelPath(args[1]);
+    Json request = Json::makeObject();
+    if ( args.size() == 3 )
+    {
+        request = readRequest(args[2]);
+        if ( !request.isObject() ) fail(kExitUsage, "level-structural-diff request must be a JSON object");
+        checkSchemaVersion(request);
+    }
+
+    sed::level::StructuralDiffOptions opts{};
+    if ( const Json* b = request.find("preferPersistentEditorIds"); b && b->type == Json::Type::Bool )
+        opts.preferPersistentEditorIds = b->boolean;
+    if ( request.find("minSectorMatchIou") ) opts.minSectorMatchIou = numberField(request, "minSectorMatchIou", 0);
+    if ( request.find("geometryEpsilon") ) opts.geometryEpsilon = numberField(request, "geometryEpsilon", 0);
+    if ( request.find("lightingEpsilon") ) opts.lightingEpsilon = numberField(request, "lightingEpsilon", 0);
+    if ( const Json* b = request.find("suppressCascadedPortalUnlinkOnRemovedSector"); b && b->type == Json::Type::Bool )
+        opts.suppressCascadedPortalUnlinkOnRemovedSector = b->boolean;
+
+    const auto beforeDoc = openDocument(beforePath);
+    const auto afterDoc = openDocument(afterPath);
+    const auto diff = sed::level::computeStructuralLevelDiff(beforeDoc.level, afterDoc.level, opts);
+
+    Json records = Json::makeArray();
+    for ( const auto& rec : diff.records )
+    {
+        Json r = Json::makeObject();
+        r.set("kind", Json::makeString(std::string(sed::level::structuralDiffKindName(rec.kind))));
+        r.set("beforeIndex", Json::makeNumber(static_cast<double>(rec.beforeIndex)));
+        r.set("afterIndex", Json::makeNumber(static_cast<double>(rec.afterIndex)));
+        if ( rec.beforeSurface ) r.set("beforeSurface", surfaceRefToJson(*rec.beforeSurface));
+        if ( rec.afterSurface ) r.set("afterSurface", surfaceRefToJson(*rec.afterSurface));
+        r.set("summary", Json::makeString(rec.summary));
+        records.array.push_back(std::move(r));
+    }
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("level-structural-diff"));
+    out.set("beforeSha256", Json::makeString(beforeDoc.inputSha256));
+    out.set("afterSha256", Json::makeString(afterDoc.inputSha256));
+    out.set("matchedSectorCount", Json::makeNumber(static_cast<double>(diff.matchedSectorCount)));
+    out.set("recordCount", Json::makeNumber(static_cast<double>(diff.records.size())));
+    out.set("empty", Json::makeBool(diff.empty()));
+    out.set("records", std::move(records));
+    return out;
+}
+
+Json cmdExportLevelGlb(const std::vector<std::string>& args)
+{
+    if ( args.size() < 2 || args.size() > 3 )
+        fail(kExitUsage, "export-level-glb requires <level> [request.json|-] <new-output.glb>");
+    const fs::path inputPath = levelPath(args[0]);
+    Json request = Json::makeObject();
+    fs::path outputPath{};
+    if ( args.size() == 2 )
+    {
+        outputPath = args[1];
+    }
+    else
+    {
+        request = readRequest(args[1]);
+        if ( !request.isObject() ) fail(kExitUsage, "export-level-glb request must be a JSON object");
+        checkSchemaVersion(request);
+        outputPath = args[2];
+    }
+
+    sed::assets::GlbLevelExportOptions opts{};
+    if ( const Json* b = request.find("includePlacedModels"); b && b->type == Json::Type::Bool ) opts.includePlacedModels = b->boolean;
+    if ( const Json* b = request.find("skipHiddenThings"); b && b->type == Json::Type::Bool ) opts.skipHiddenThings = b->boolean;
+    if ( const Json* b = request.find("includePlayerStarts"); b && b->type == Json::Type::Bool ) opts.includePlayerStarts = b->boolean;
+    if ( const Json* b = request.find("includeOverviewCameras"); b && b->type == Json::Type::Bool ) opts.includeOverviewCameras = b->boolean;
+    if ( request.find("cameraViewportWidth") ) opts.cameraViewportWidth = int32Field(request, "cameraViewportWidth", 0);
+    if ( request.find("cameraViewportHeight") ) opts.cameraViewportHeight = int32Field(request, "cameraViewportHeight", 0);
+
+    const auto doc = openDocument(inputPath);
+    const bool hasTpls = request.find("templateSource") != nullptr;
+    sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
+    bool hasLocator = false;
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+
+    const auto glb = sed::assets::exportLevelSceneToGlb(
+        doc.level, hasTpls ? &templates : nullptr, hasLocator ? &locator : nullptr, opts);
+    if ( !glb ) failCoded(kExitRefusal, "exportLevelGlbFailed", glb.error());
+
+    const std::string_view glbView(reinterpret_cast<const char*>(glb->data()), glb->size());
+    checkNewOutputTarget(inputPath, outputPath, false);
+    writeNewFileAtomic(outputPath, glbView);
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("export-level-glb"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
+    out.set("outputBytes", Json::makeNumber(static_cast<double>(glb->size())));
+    out.set("outputSha256", Json::makeString(sha256Hex(glbView)));
+    return out;
+}
+
 Json cmdTerrain3do(const std::vector<std::string>& args)
 {
     if (args.size() < 2)
@@ -15232,6 +16549,18 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "thing-align-surface") return cmdThingAlignSurface(args);
     if (command == "array-sectors") return cmdArraySectors(args);
     if (command == "parity-sector-op") return cmdParitySectorOp(args);
+    if (command == "merge-static-things") return cmdMergeStaticThings(args);
+    if (command == "audit-runtime-headroom") return cmdAuditRuntimeHeadroom(args);
+    if (command == "prepare-dynamic-rgb") return cmdPrepareDynamicRgb(args);
+    if (command == "compile-lighting-states") return cmdCompileLightingStates(args);
+    if (command == "mission-script-assistant") return cmdMissionScriptAssistant(args);
+    if (command == "retail-portal-hygiene") return cmdRetailPortalHygiene(args);
+    if (command == "model-articulation-op") return cmdModelArticulationOp(args);
+    if (command == "sky-panorama-op") return cmdSkyPanoramaOp(args);
+    if (command == "gameplay-sight-jump") return cmdGameplaySightJump(args);
+    if (command == "par-audio-op") return cmdParAudioOp(args);
+    if (command == "level-structural-diff") return cmdLevelStructuralDiff(args);
+    if (command == "export-level-glb") return cmdExportLevelGlb(args);
     if (command == "lower-split-cogs") return cmdLowerSplitCogs(args);
     if (command == "play-from-here") return cmdPlayFromHere(args);
     if (command == "cog-trace-parse") return cmdCogTraceParse(args);

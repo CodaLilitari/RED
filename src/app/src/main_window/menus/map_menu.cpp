@@ -19,6 +19,7 @@
 #include "sed/assets/thing_resize_variant.hpp"
 #include "sed/assets/model_builder_ops.hpp"
 #include "sed/assets/model_uv_projection.hpp"
+#include "sed/assets/gltf_level_export.hpp"
 #include "sed/level/assembly_preset.hpp"
 #include "sed/level/cog_logical_bindings.hpp"
 #include "sed/level/cog_lowering.hpp"
@@ -28,10 +29,14 @@
 #include "sed/level/level_health_metrics.hpp"
 #include "sed/level/lighting_loss_cuts.hpp"
 #include "sed/level/parity_gap_builders.hpp"
+#include "sed/level/retail_and_portal_hygiene.hpp"
 #include "sed/level/scatter_and_arrays.hpp"
 #include "sed/level/seam_conform.hpp"
 #include "sed/level/sector_bevel.hpp"
+#include "sed/level/sky_panorama_tools.hpp"
+#include "sed/level/spatial_audio_tools.hpp"
 #include "sed/level/spline_corridor.hpp"
+#include "sed/level/static_thing_and_headroom.hpp"
 #include "sed/level/statistics.hpp"
 #include "sed/level/surface_shell_tools.hpp"
 #include "sed/level/surface_texture_bake.hpp"
@@ -1848,6 +1853,95 @@ void MainWindow::setupMapMenu(QMenu *mapMenu, QMenu *editMenu) {
     else if ( !err.empty() ) { QMessageBox::warning(this, QStringLiteral("Add Convex Sector"), QString::fromStdString(err)); }
   });
   communityGeomMenu->addAction(addConeSphereAction);
+
+  auto *retailHygieneMenu = mapMenu->addMenu("Retail &Hygiene && Scene Exports");
+  retailHygieneMenu->setObjectName("map.retail_hygiene");
+
+  auto *headroomAuditAction = new QAction("Audit Retail &Thing Pool Headroom...", this);
+  headroomAuditAction->setObjectName("map.audit_runtime_headroom");
+  connect(headroomAuditAction, &QAction::triggered, this, [this]() {
+    level::RuntimeHeadroomOptions opts{};
+    opts.resources = &resources_;
+    const auto rep = level::auditRuntimeThingAndPoolHeadroom(document_.level(), &templates_, opts);
+    QMessageBox::information(this, QStringLiteral("Retail Thing Pool Headroom"),
+        QStringLiteral("Placed Things: %1 (exported WORLD THINGS: %2)\nMax active (E/M/H/MP): %3\nEffective dynamic headroom: %4\nCOG spawner calls: %5\nFindings: %6 (%7)")
+            .arg(rep.placedThingCount).arg(rep.exportedWorldThingsHeader)
+            .arg(rep.maxActiveThings).arg(rep.effectiveDynamicHeadroom)
+            .arg(rep.cogDynamicSpawnerCalls).arg(rep.findings.size())
+            .arg(rep.hasErrors() ? QStringLiteral("ERRORS") : QStringLiteral("OK")));
+  });
+  retailHygieneMenu->addAction(headroomAuditAction);
+
+  auto *portalHygieneAction = new QAction("Audit &Portal / Switch / Sky / Sound Hygiene...", this);
+  portalHygieneAction->setObjectName("map.retail_portal_hygiene");
+  connect(portalHygieneAction, &QAction::triggered, this, [this]() {
+    const auto unreachable = level::lintUnreachableActivatedSurfaces(document_.level(), 0.165, 0.102, &resources_);
+    const auto zeroAmb = level::lintZeroAmbientPlayableSectors(document_.level());
+    const auto portal = level::auditPortalAndSkyHygiene(document_.level());
+    const auto sky = level::levelValidateSkyConfiguration(document_.level(), &resources_);
+    const auto sound = level::auditLevelSoundCoverage(document_.level(), &templates_);
+    QMessageBox::information(this, QStringLiteral("Retail & Portal Hygiene Audit"),
+        QStringLiteral("Unreachable Use switches: %1\nZero-ambient playable sectors: %2\nPortal/HOM/fog findings: %3\nSky configuration issues: %4\nSilent interior sectors: %5")
+            .arg(unreachable.size()).arg(zeroAmb.size()).arg(portal.findings.size())
+            .arg(sky.size()).arg(sound.silentSectors.size()));
+  });
+  retailHygieneMenu->addAction(portalHygieneAction);
+
+  auto *liftZeroAmbientAction = new QAction("&Lift Zero-Ambient Sectors to Baked Corner Floor", this);
+  liftZeroAmbientAction->setObjectName("map.lift_zero_ambients");
+  connect(liftZeroAmbientAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() ) return;
+    std::size_t lifted = 0;
+    const bool applied = document_.applyUndoable(
+        "Hygiene: Lift zero-ambient playable sectors",
+        editor::DocumentDirty::Lights,
+        [&lifted](editor::DocumentState &state) -> bool {
+          lifted = level::levelLiftZeroSectorAmbientsToCornerFloor(state.level);
+          return lifted > 0;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildProperties(); updateEditActions(); }
+    QMessageBox::information(this, QStringLiteral("Lift Zero-Ambient Sectors"),
+        QStringLiteral("Updated ambient floor on %1 sector(s).").arg(lifted));
+  });
+  retailHygieneMenu->addAction(liftZeroAmbientAction);
+
+  auto *purgeHiddenMatsAction = new QAction("&Purge Hidden Adjoin Portal Materials", this);
+  purgeHiddenMatsAction->setObjectName("map.purge_hidden_adjoin_mats");
+  connect(purgeHiddenMatsAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() ) return;
+    level::HiddenAdjoinMaterialPurgeResult res{};
+    const bool applied = document_.applyUndoable(
+        "Hygiene: Purge hidden adjoin materials",
+        editor::DocumentDirty::LevelGeometry,
+        [&res](editor::DocumentState &state) -> bool {
+          res = level::levelPurgeHiddenAdjoinMaterials(state.level, true);
+          return res.purgedSurfaceCount > 0;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildProperties(); updateEditActions(); }
+    QMessageBox::information(this, QStringLiteral("Purge Hidden Adjoin Materials"),
+        QStringLiteral("Purged %1 hidden portal surface(s) (%2 -> %3 materials).")
+            .arg(res.purgedSurfaceCount).arg(res.materialsBefore).arg(res.materialsAfter));
+  });
+  retailHygieneMenu->addAction(purgeHiddenMatsAction);
+
+  auto *exportGlbAction = new QAction("Export Level Scene to Binary &glTF 2.0 (.glb)...", this);
+  exportGlbAction->setObjectName("map.export_level_glb");
+  connect(exportGlbAction, &QAction::triggered, this, [this]() {
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Export Binary glTF 2.0 (.glb)"), {},
+        QStringLiteral("glTF Binary (*.glb);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    const auto glb = assets::exportLevelSceneToGlb(document_.level(), &templates_, &resources_, {});
+    if ( !glb )
+    {
+      QMessageBox::warning(this, QStringLiteral("Export Level GLB"), QString::fromStdString(glb.error()));
+      return;
+    }
+    std::ofstream out(outPath.toStdString(), std::ios::binary);
+    out.write(reinterpret_cast<const char *>(glb->data()), static_cast<std::streamsize>(glb->size()));
+    QMessageBox::information(this, QStringLiteral("Export Level GLB"),
+        QStringLiteral("Exported %1 bytes to %2.").arg(glb->size()).arg(outPath));
+  });
+  retailHygieneMenu->addAction(exportGlbAction);
 
   auto *compileMatRecipeAction = new QAction("Compile MAT &Recipe (.redmat.json)...", this);
   compileMatRecipeAction->setObjectName("map.compile_mat_recipe");

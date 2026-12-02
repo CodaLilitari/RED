@@ -371,6 +371,63 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
             else if (!boundFile(request, "templateSource")) return false;
         }
     }
+    if (tool == "sed_merge_static_things" || tool == "sed_audit_runtime_headroom"
+        || tool == "sed_gameplay_sight_jump" || tool == "sed_export_level_glb")
+    {
+        if (const Json* ts = request.find("templateSource"))
+        {
+            if (ts->type == Json::Type::String) { if (!path(request, "templateSource")) return false; }
+            else if (!boundFile(request, "templateSource")) return false;
+        }
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+        if (tool == "sed_merge_static_things" && request.find("modelOutDir") && !path(request, "modelOutDir", true)) return false;
+    }
+    if (tool == "sed_compile_lighting_states")
+    {
+        if (auto it = request.object.find("states"); it != request.object.end() && it->second.type == Json::Type::Array)
+            for (auto& st : it->second.array)
+                if (st.isObject() && st.find("levelPath") && !path(st, "levelPath")) return false;
+        if (request.find("assetOutputDir") && !path(request, "assetOutputDir", true)) return false;
+    }
+    if (tool == "sed_mission_script_assistant")
+    {
+        if (request.find("uniInputPath") && !path(request, "uniInputPath")) return false;
+        if (request.find("uniOutputPath") && !path(request, "uniOutputPath", true)) return false;
+        if (request.find("assetOutputDir") && !path(request, "assetOutputDir", true)) return false;
+        if (const Json* ts = request.find("templateSource"))
+        {
+            if (ts->type == Json::Type::String) { if (!path(request, "templateSource")) return false; }
+            else if (!boundFile(request, "templateSource")) return false;
+        }
+    }
+    if (tool == "sed_retail_portal_hygiene")
+    {
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+        if (request.find("cogPath") && !path(request, "cogPath")) return false;
+    }
+    if (tool == "sed_model_articulation_op")
+    {
+        if (!stringPaths(request, "keyPaths")) return false;
+        if (request.find("pupPath") && !path(request, "pupPath")) return false;
+    }
+    if (tool == "sed_sky_panorama_op")
+    {
+        if (request.find("levelPath") && !path(request, "levelPath")) return false;
+        if (request.find("imagePath") && !path(request, "imagePath")) return false;
+        if (request.find("cmpPath") && !path(request, "cmpPath")) return false;
+        if (request.find("indexedOutputPath") && !path(request, "indexedOutputPath", true)) return false;
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+    }
+    if (tool == "sed_par_audio_op")
+    {
+        if (request.find("levelPath") && !path(request, "levelPath")) return false;
+        if (request.find("assetOutputDir") && !path(request, "assetOutputDir", true)) return false;
+        if (const Json* ts = request.find("templateSource"))
+        {
+            if (ts->type == Json::Type::String) { if (!path(request, "templateSource")) return false; }
+            else if (!boundFile(request, "templateSource")) return false;
+        }
+    }
     if (tool == "sed_model_lighting_plan" || tool == "sed_model_lighting_apply")
     {
         auto wbIt = request.object.find("worldBake");
@@ -2014,7 +2071,8 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         || name == "sed_surface_shell_op" || name == "sed_uv_stitch_chain"
         || name == "sed_uv_transfer_congruent" || name == "sed_model_uv_project"
         || name == "sed_scatter_things" || name == "sed_thing_align_surface"
-        || name == "sed_array_sectors" || name == "sed_parity_sector_op")
+        || name == "sed_array_sectors" || name == "sed_parity_sector_op"
+        || name == "sed_prepare_dynamic_rgb" || name == "sed_mission_script_assistant")
     {
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
         if (!readOk()) { isError = true; return policyError; }
@@ -2027,6 +2085,121 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         std::string cliCmd = name.substr(4);
         for (char& ch : cliCmd) if (ch == '_') ch = '-';
         return runWrite(name, arguments, cliCmd, { workspaceRelativeArg(path), "-", workspaceRelativeArg(outPath) }, isError, request);
+    }
+    if (name == "sed_merge_static_things" || name == "sed_model_articulation_op")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", name + " requires a 'request' object"); }
+        std::string cliCmd = name.substr(4);
+        for (char& ch : cliCmd) if (ch == '_') ch = '-';
+        if (const Json* outArg = findArg(arguments, "output"))
+        {
+            if (outArg->type != Json::Type::String || outArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", name + " 'output' must be a non-empty path string"); }
+            if (!writeOk(outArg->str)) { isError = true; return policyError; }
+            return runWrite(name, arguments, cliCmd, { workspaceRelativeArg(path), "-", workspaceRelativeArg(outArg->str) }, isError, request);
+        }
+        return runAgent(cliCmd, { workspaceRelativeArg(path), "-" }, isError, request);
+    }
+    if (name == "sed_audit_runtime_headroom" || name == "sed_retail_portal_hygiene")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (request && !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", name + " 'request' must be an object"); }
+        std::string cliCmd = name.substr(4);
+        for (char& ch : cliCmd) if (ch == '_') ch = '-';
+        if (const Json* outArg = findArg(arguments, "output"))
+        {
+            if (outArg->type != Json::Type::String || outArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", name + " 'output' must be a non-empty path string"); }
+            if (!writeOk(outArg->str)) { isError = true; return policyError; }
+            Json emptyReq = Json::makeObject();
+            return runWrite(name, arguments, cliCmd, { workspaceRelativeArg(path), "-", workspaceRelativeArg(outArg->str) }, isError, request ? request : &emptyReq);
+        }
+        if (request) return runAgent(cliCmd, { workspaceRelativeArg(path), "-" }, isError, request);
+        return runAgent(cliCmd, { workspaceRelativeArg(path) }, isError);
+    }
+    if (name == "sed_compile_lighting_states")
+    {
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_compile_lighting_states requires a 'request' object"); }
+        if (const Json* outArg = findArg(arguments, "output"))
+        {
+            if (outArg->type != Json::Type::String || outArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_compile_lighting_states 'output' must be a non-empty path string"); }
+            if (!writeOk(outArg->str)) { isError = true; return policyError; }
+            return runWrite(name, arguments, "compile-lighting-states", { "-", workspaceRelativeArg(outArg->str) }, isError, request);
+        }
+        return runAgent("compile-lighting-states", { "-" }, isError, request);
+    }
+    if (name == "sed_sky_panorama_op" || name == "sed_par_audio_op")
+    {
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", name + " requires a 'request' object"); }
+        std::string cliCmd = name.substr(4);
+        for (char& ch : cliCmd) if (ch == '_') ch = '-';
+        std::vector<std::string> cliArgs;
+        if (const Json* inArg = findArg(arguments, "path"))
+        {
+            if (inArg->type != Json::Type::String || inArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", name + " 'path' must be a non-empty path string"); }
+            if (!checkReadable(inArg->str, policyError)) { isError = true; return policyError; }
+            cliArgs.push_back(workspaceRelativeArg(inArg->str));
+        }
+        cliArgs.push_back("-");
+        if (const Json* outArg = findArg(arguments, "output"))
+        {
+            if (outArg->type != Json::Type::String || outArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", name + " 'output' must be a non-empty path string"); }
+            if (!writeOk(outArg->str)) { isError = true; return policyError; }
+            cliArgs.push_back(workspaceRelativeArg(outArg->str));
+            return runWrite(name, arguments, cliCmd, cliArgs, isError, request);
+        }
+        return runAgent(cliCmd, cliArgs, isError, request);
+    }
+    if (name == "sed_gameplay_sight_jump")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_gameplay_sight_jump requires a 'request' object"); }
+        return runAgent("gameplay-sight-jump", { workspaceRelativeArg(path), "-" }, isError, request);
+    }
+    if (name == "sed_level_structural_diff")
+    {
+        std::string beforePath, afterPath;
+        if (!requiredPathArg(arguments, "before", beforePath)) { isError = true; return missingArg(name.c_str(), "before"); }
+        if (!requiredPathArg(arguments, "after", afterPath)) { isError = true; return missingArg(name.c_str(), "after"); }
+        if (!checkReadable(beforePath, policyError) || !checkReadable(afterPath, policyError)) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (request)
+        {
+            if (!request->isObject()) { isError = true; return policyErrorPayload("invalidArguments", "sed_level_structural_diff 'request' must be an object"); }
+            return runAgent("level-structural-diff", { workspaceRelativeArg(beforePath), workspaceRelativeArg(afterPath), "-" }, isError, request);
+        }
+        return runAgent("level-structural-diff", { workspaceRelativeArg(beforePath), workspaceRelativeArg(afterPath) }, isError);
+    }
+    if (name == "sed_export_level_glb")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        std::string outPath;
+        if (!requiredPathArg(arguments, "output", outPath)) { isError = true; return missingArg(name.c_str(), "output"); }
+        if (!writeOk(outPath)) { isError = true; return policyError; }
+        if (const Json* request = findArg(normalizedArguments, "request"))
+        {
+            if (!request->isObject()) { isError = true; return policyErrorPayload("invalidArguments", "sed_export_level_glb 'request' must be an object"); }
+            return runWrite(name, arguments, "export-level-glb", { workspaceRelativeArg(path), "-", workspaceRelativeArg(outPath) }, isError, request);
+        }
+        return runWrite(name, arguments, "export-level-glb", { workspaceRelativeArg(path), workspaceRelativeArg(outPath) }, isError);
     }
     if (name == "sed_simplify_wall_patches")
     {
@@ -2357,6 +2530,30 @@ Json toolCatalog()
         schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_parity_sector_op", "Run convexity-preserving sector builders and dissolve ops: add-cone, add-sphere, sector-from-points (3D Quickhull), dissolve-vertex, or delete-surface-merge (agent parity-sector-op).",
         schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_merge_static_things", "Plan or apply SAH/k-means merging of static move=none 3DO Things per (sector, collide, thingflags) with schema-typed COG Thing renumbering (agent merge-static-things).",
+        schema({ "path", "request" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_audit_runtime_headroom", "Audit retail 640-slot World-Things ceiling, per-difficulty/MP active Things, dynamic spawn headroom, COG spawners, and template drift; optionally clamp export buffer (agent audit-runtime-headroom).",
+        schema({ "path" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_prepare_dynamic_rgb", "Prepare explicitly selected MotS surfaces for 4N dynamic vertex-color storage (LIGHT-04) via reversible LightingAdjustmentEntry (agent prepare-dynamic-rgb).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_compile_lighting_states", "Compile S>=2 topology-matched level lighting states into symbol-budget-chunked master + SendMessageEx worker crossfade COGs (agent compile-lighting-states).",
+        schema({ "request" }, { "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_mission_script_assistant", "Author mission objectives + cogstrings.uni (goals-uni), AI waypoint patrols (actor-patrol), or multi-camera timed cutscenes with skip handler (timeline-cutscene) (agent mission-script-assistant).",
+        schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_retail_portal_hygiene", "Audit unreachable Use switches, COG label-shadow/int32/pulse perf hazards, zero-ambient playable sectors, MotS palette clashes, and portal/HOM/sky/fog hygiene; optionally repair (agent retail-portal-hygiene).",
+        schema({ "path" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_model_articulation_op", "Run articulated 3DO rigging ops: audit-seams, insert-plug, stance-reanchor, or companion-split (>64-HNode primary + companion bundle) (agent model-articulation-op).",
+        schema({ "path", "request" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_sky_panorama_op", "Validate Sith 0x200/0x400 sky configuration (validate), render per-pixel sky ray preview PNG (preview), or resample a panorama to 256x256 MAT (resample) (agent sky-panorama-op).",
+        schema({ "request" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_gameplay_sight_jump", "Evaluate retail sithAI sightlines (ai-sight), ballistic jump/Force-leap parabolas (jump-arc), Snell/TIR water optical rays (water-optical-ray), or static LEVELGEO blockers (agent gameplay-sight-jump).",
+        schema({ "path", "request" }, { "path", "request" })));
+    tools.array.push_back(tool("sed_par_audio_op", "Build Sith ASCII .par particle clouds (par-build), audit 3D sound coverage (audit-sound-reach), or wire Doppler/underwater muffled spatial sound COG (spatial-sound-emitter) (agent par-audio-op).",
+        schema({ "request" }, { "path", "request", "output", "operationId" })));
+    tools.array.push_back(tool("sed_level_structural_diff", "Compute compaction-immune structural level diff matching sectors by persistent editor ID + 3D AABB/vertex IoU (>= 0.85) (agent level-structural-diff).",
+        schema({ "before", "after" }, { "before", "after", "request" })));
+    tools.array.push_back(tool("sed_export_level_glb", "Export a level to a self-contained binary glTF 2.0 (.glb) scene with Y-up conversion, deduplicated PNG textures, hardware-matched COLOR_0 lighting, 3DO hierarchies, and overview cameras (agent export-level-glb).",
+        schema({ "path", "output" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_model_lint", "Audit selected native 3DO models (including optional deep Parsec checks) and loose MAT dependencies (agent model-lint).",
         schema({ "paths" }, { "paths", "checkMaterials", "parsec" })));
     tools.array.push_back(tool("sed_mat_fullbright", "List which indexed8 MATs draw palette entries a colormap shows at full brightness (agent mat-fullbright).",

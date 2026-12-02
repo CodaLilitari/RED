@@ -317,6 +317,10 @@ void catalogAndDiscovery()
         "sed_water_fill", "sed_model_topology_op", "sed_simplify_wall_patches",
         "sed_surface_shell_op", "sed_uv_stitch_chain", "sed_uv_transfer_congruent", "sed_model_uv_project",
         "sed_scatter_things", "sed_thing_align_surface", "sed_array_sectors", "sed_parity_sector_op",
+        "sed_merge_static_things", "sed_audit_runtime_headroom", "sed_prepare_dynamic_rgb", "sed_compile_lighting_states",
+        "sed_mission_script_assistant", "sed_retail_portal_hygiene",
+        "sed_model_articulation_op", "sed_sky_panorama_op", "sed_gameplay_sight_jump", "sed_par_audio_op",
+        "sed_level_structural_diff", "sed_export_level_glb",
         "sed_lower_split_cogs", "sed_play_from_here", "sed_cog_trace_parse", "sed_model_dissolve",
         "sed_model_transplant_hierarchy", "sed_mat_recipe_compile", "sed_mat_batch_cmp", "sed_mat_fullbright", "sed_terrain_3do_tiles",
         "sed_cutscene_dialogue_script",
@@ -1877,6 +1881,125 @@ void communityParityRoutes()
                 && mcpCone.find("createdSector")->number >= 1
                 && fs::exists(g_workspace / "cone_sector.jkl"),
             "sed_parity_sector_op builds closed convex cone sector");
+
+        // Batch D2 + Batch E1 CLI <-> MCP parity routes
+        const auto mcpHeadroom = call("sed_audit_runtime_headroom", object(R"({"path":"level.jkl"})"));
+        check(mcpHeadroom.find("ok") && mcpHeadroom.find("ok")->boolean
+                && mcpHeadroom.find("placedThingCount") != nullptr
+                && !mcpHeadroom.find("hasErrors")->boolean,
+            "sed_audit_runtime_headroom reports retail slot headroom cleanly");
+
+        const auto mcpMergePlan = call("sed_merge_static_things", object(R"({
+            "path": "level.jkl",
+            "request": { "apply": false }
+        })"));
+        check(mcpMergePlan.find("ok") && mcpMergePlan.find("ok")->boolean
+                && mcpMergePlan.find("clusterCount") != nullptr,
+            "sed_merge_static_things plans static 3DO merging cleanly");
+
+        const auto mcpLStates = call("sed_compile_lighting_states", object(R"({
+            "request": {
+                "states": [
+                    { "name": "normal", "levelPath": "level.jkl", "wallCels": [ { "sector": 0, "surface": 2, "cel": 0 } ] },
+                    { "name": "alert", "levelPath": "level.jkl", "wallCels": [ { "sector": 0, "surface": 2, "cel": 1 } ] }
+                ]
+            }
+        })"));
+        check(mcpLStates.find("ok") && mcpLStates.find("ok")->boolean
+                && mcpLStates.find("stateCount")->number == 2
+                && mcpLStates.find("cogCount")->number >= 1,
+            "sed_compile_lighting_states compiles finite lighting state COGs");
+
+        const auto mcpGoals = call("sed_mission_script_assistant", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "op": "goals-uni",
+                "goalBase": 1000,
+                "goals": [ { "text": "Enter room", "triggerKind": "reach-sector", "targetIndex": 0 } ],
+                "uniOutputPath": "cogstrings.uni"
+            },
+            "output": "mission_goals.jkl"
+        })"));
+        check(mcpGoals.find("ok") && mcpGoals.find("ok")->boolean
+                && fs::exists(g_workspace / "cogstrings.uni")
+                && fs::exists(g_workspace / "mission_goals.jkl"),
+            "sed_mission_script_assistant authors goals COG and cogstrings.uni");
+
+        const auto mcpHygiene = call("sed_retail_portal_hygiene", object(R"({
+            "path": "level.jkl",
+            "request": { "liftZeroAmbients": true, "purgeHiddenAdjoinMaterials": true },
+            "output": "hygiene_repaired.jkl"
+        })"));
+        check(mcpHygiene.find("ok") && mcpHygiene.find("ok")->boolean
+                && fs::exists(g_workspace / "hygiene_repaired.jkl"),
+            "sed_retail_portal_hygiene audits and repairs ambient/portal hygiene");
+
+        const auto mcpArtic = call("sed_model_articulation_op", object(R"({
+            "path": "prim_box.3do",
+            "request": { "op": "audit-seams" }
+        })"));
+        check(mcpArtic.find("ok") && mcpArtic.find("ok")->boolean
+                && mcpArtic.find("jointsInspected") != nullptr
+                && mcpArtic.find("hasGaps") != nullptr && !mcpArtic.find("hasGaps")->boolean,
+            "sed_model_articulation_op audits 3DO seams and hierarchy links");
+
+        const auto mcpSkyVal = call("sed_sky_panorama_op", object(R"({
+            "path": "level.jkl",
+            "request": { "op": "validate" }
+        })"));
+        check(mcpSkyVal.find("ok") && mcpSkyVal.find("ok")->boolean
+                && mcpSkyVal.find("issueCount") != nullptr,
+            "sed_sky_panorama_op validates level sky configuration");
+
+        const auto mcpSkyRes = call("sed_sky_panorama_op", object(R"({
+            "request": { "op": "resample", "solidRgb": [40, 80, 140], "sourceSize": 32, "targetSize": 32 },
+            "output": "sky_resampled.mat"
+        })"));
+        check(mcpSkyRes.find("ok") && mcpSkyRes.find("ok")->boolean
+                && fs::exists(g_workspace / "sky_resampled.mat"),
+            "sed_sky_panorama_op resamples panorama to 16-bit RGB565 MAT");
+
+        const auto mcpJump = call("sed_gameplay_sight_jump", object(R"({
+            "path": "level.jkl",
+            "request": { "op": "jump-arc", "startPos": [0, 0, 0], "horizontalDir": [0, 1, 0], "startSector": 0, "preset": "run-jump" }
+        })"));
+        check(mcpJump.find("ok") && mcpJump.find("ok")->boolean
+                && mcpJump.find("landed")->boolean,
+            "sed_gameplay_sight_jump traces sphere-swept ballistic jump arc");
+
+        const auto mcpPar = call("sed_par_audio_op", object(R"({
+            "request": { "op": "par-build", "shape": "sphere", "generatedCount": 16, "shapeRadius": 0.4, "assetStem": "testcloud" },
+            "output": "testcloud.par"
+        })"));
+        check(mcpPar.find("ok") && mcpPar.find("ok")->boolean
+                && mcpPar.find("vertexCount")->number == 16
+                && fs::exists(g_workspace / "testcloud.par"),
+            "sed_par_audio_op generates Sith ASCII .par particle cloud");
+
+        const auto mcpSound = call("sed_par_audio_op", object(R"({
+            "path": "level.jkl",
+            "request": { "op": "audit-sound-reach" }
+        })"));
+        check(mcpSound.find("ok") && mcpSound.find("ok")->boolean
+                && mcpSound.find("silentSectorCount") != nullptr,
+            "sed_par_audio_op audits 3D sound coverage across sectors");
+
+        const auto mcpDiff = call("sed_level_structural_diff", object(R"({
+            "before": "level.jkl",
+            "after": "cone_sector.jkl"
+        })"));
+        check(mcpDiff.find("ok") && mcpDiff.find("ok")->boolean
+                && mcpDiff.find("recordCount")->number >= 1,
+            "sed_level_structural_diff detects added sector structurally");
+
+        const auto mcpGlb = call("sed_export_level_glb", object(R"({
+            "path": "level.jkl",
+            "output": "scene.glb"
+        })"));
+        check(mcpGlb.find("ok") && mcpGlb.find("ok")->boolean
+                && mcpGlb.find("outputBytes")->number > 32
+                && fs::exists(g_workspace / "scene.glb"),
+            "sed_export_level_glb exports self-contained binary glTF 2.0 (.glb)");
     }
 }
 } // namespace
