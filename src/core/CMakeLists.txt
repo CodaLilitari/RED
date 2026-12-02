@@ -55,6 +55,10 @@ add_library(sed_core
   src/level/extrude_contained_ring.cpp
   src/level/geometry.cpp
   src/level/surface_flag_repair.cpp
+  src/level/surface_validation.cpp
+  src/level/grid_alignment.cpp
+  src/level/uv_edge_align.cpp
+  src/level/sector_carve_tools.cpp
   src/level/sealed_seams.cpp
   src/level/seam_conform.cpp
   src/level/recipes.cpp
@@ -62,10 +66,16 @@ add_library(sed_core
   src/level/model_sector_clip.cpp
   src/level/architectural_relief.cpp
   src/level/prefab.cpp
+  src/level/assembly_preset.cpp
   src/level/linked_prefabs.cpp
   src/level/csg_sectors.cpp
   src/level/workspace_sets.cpp
   src/level/terrain_water_tools.cpp
+  src/level/spline_corridor.cpp
+  src/level/sector_bevel.cpp
+  src/level/enclosed_structure_cuts.cpp
+  src/level/water_fill_solver.cpp
+  src/level/wall_patch_simplify.cpp
   src/level/fall_damage.cpp
   src/level/geometry_accelerators.cpp
   src/level/level_health_metrics.cpp
@@ -80,6 +90,7 @@ add_library(sed_core
   src/level/component_rebuild.cpp
   src/level/door.cpp
   src/level/gameplay_assistants.cpp
+  src/level/geosith_gameplay_assistants.cpp
   src/level/panel_switch.cpp
   src/level/arch_lighting.cpp
   src/level/arch_lighting_clipboard.cpp
@@ -99,6 +110,7 @@ add_library(sed_core
   src/level/recipe_requests.cpp
   src/level/transform.cpp
   src/level/uv.cpp
+  src/level/surface_texture_bake.cpp
   src/editor/uv_promotion.cpp
   src/editor/level_backup.cpp
   src/editor/native_model_session.cpp
@@ -108,6 +120,7 @@ add_library(sed_core
   src/assets/model_lighting.cpp
   src/assets/model_parsec_lint.cpp
   src/assets/model_topology_tools.cpp
+  src/assets/model_builder_ops.cpp
   src/assets/cmp.cpp
   src/assets/asc.cpp
   src/assets/df2jk.cpp
@@ -151,7 +164,29 @@ add_library(sed_core
   src/assets/spr.cpp
   src/assets/string_table.cpp
   src/assets/tpl.cpp
+  src/assets/template_provenance.cpp
+  src/assets/mat_palette_check.cpp
   src/assets/wav.cpp
+  src/assets/model_articulation_tools.cpp
+  src/assets/par_authoring.cpp
+  src/assets/gltf_level_export.cpp
+  src/level/lighting_loss_cuts.cpp
+  src/level/cog_wiring_overlay.cpp
+  src/level/surface_shell_tools.cpp
+  src/level/uv_chain_stitch.cpp
+  src/assets/model_uv_projection.cpp
+  src/level/scatter_and_arrays.cpp
+  src/level/parity_gap_builders.cpp
+  src/level/static_thing_and_headroom.cpp
+  src/level/finite_lighting_states.cpp
+  src/level/mission_script_recipes.cpp
+  src/level/retail_and_portal_hygiene.cpp
+  src/level/sky_panorama_tools.cpp
+  src/level/gameplay_sight_and_water_rays.cpp
+  src/level/spatial_audio_tools.cpp
+  src/level/structural_diff.cpp
+  src/render/floorplan_export.cpp
+  src/assets/thing_resize_variant.cpp
   src/level.cpp
   src/values.cpp
 )
@@ -626,3 +661,163 @@ add_executable(sed_craft_audit_tests tests/level/craft_audit_tests.cpp)
 target_link_libraries(sed_craft_audit_tests PRIVATE sed_core)
 add_test(NAME sed_craft_audit COMMAND sed_craft_audit_tests)
 set_tests_properties(sed_craft_audit PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_goblin_holocron_pack1_2_tests tests/level/goblin_holocron_pack1_2_tests.cpp)
+target_link_libraries(sed_goblin_holocron_pack1_2_tests PRIVATE sed_core)
+add_test(NAME sed_goblin_holocron_pack1_2 COMMAND sed_goblin_holocron_pack1_2_tests)
+set_tests_properties(sed_goblin_holocron_pack1_2 PROPERTIES LABELS "unit;level;assets" TIMEOUT 60)
+
+add_executable(sed_lighting_loss_cuts_tests tests/level/lighting_loss_cuts_tests.cpp)
+target_link_libraries(sed_lighting_loss_cuts_tests PRIVATE sed_core)
+add_test(NAME sed_lighting_loss_cuts COMMAND sed_lighting_loss_cuts_tests)
+set_tests_properties(sed_lighting_loss_cuts PROPERTIES LABELS "unit;level;lighting" TIMEOUT 60)
+
+add_executable(sed_cog_wiring_overlay_tests tests/level/cog_wiring_overlay_tests.cpp)
+target_link_libraries(sed_cog_wiring_overlay_tests PRIVATE sed_core)
+add_test(NAME sed_cog_wiring_overlay COMMAND sed_cog_wiring_overlay_tests)
+set_tests_properties(sed_cog_wiring_overlay PROPERTIES LABELS "unit;level;cog" TIMEOUT 60)
+
+add_executable(sed_template_provenance_tests tests/assets/template_provenance_tests.cpp)
+target_link_libraries(sed_template_provenance_tests PRIVATE sed_core)
+add_test(NAME sed_template_provenance COMMAND sed_template_provenance_tests)
+set_tests_properties(sed_template_provenance PROPERTIES LABELS "unit;assets" TIMEOUT 60)
+
+add_executable(sed_mat_palette_check_tests tests/assets/mat_palette_check_tests.cpp)
+target_link_libraries(sed_mat_palette_check_tests PRIVATE sed_core)
+add_test(NAME sed_mat_palette_check COMMAND sed_mat_palette_check_tests)
+set_tests_properties(sed_mat_palette_check PROPERTIES LABELS "unit;assets" TIMEOUT 60)
+
+add_executable(sed_floorplan_export_tests tests/render/floorplan_export_tests.cpp)
+target_link_libraries(sed_floorplan_export_tests PRIVATE sed_core)
+add_test(NAME sed_floorplan_export COMMAND sed_floorplan_export_tests)
+set_tests_properties(sed_floorplan_export PROPERTIES LABELS "unit;render" TIMEOUT 60)
+
+add_executable(sed_thing_resize_variant_tests tests/assets/thing_resize_variant_tests.cpp)
+target_link_libraries(sed_thing_resize_variant_tests PRIVATE sed_core)
+add_test(NAME sed_thing_resize_variant COMMAND sed_thing_resize_variant_tests)
+set_tests_properties(sed_thing_resize_variant PROPERTIES LABELS "unit;assets" TIMEOUT 60)
+
+add_executable(sed_surface_texture_bake_tests tests/level/surface_texture_bake_tests.cpp)
+target_link_libraries(sed_surface_texture_bake_tests PRIVATE sed_core)
+add_test(NAME sed_surface_texture_bake COMMAND sed_surface_texture_bake_tests)
+set_tests_properties(sed_surface_texture_bake PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_geosith_gameplay_assistants_tests tests/level/geosith_gameplay_assistants_tests.cpp)
+target_link_libraries(sed_geosith_gameplay_assistants_tests PRIVATE sed_core)
+add_test(NAME sed_geosith_gameplay_assistants COMMAND sed_geosith_gameplay_assistants_tests)
+set_tests_properties(sed_geosith_gameplay_assistants PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_assembly_preset_tests tests/level/assembly_preset_tests.cpp)
+target_link_libraries(sed_assembly_preset_tests PRIVATE sed_core)
+add_test(NAME sed_assembly_preset COMMAND sed_assembly_preset_tests)
+set_tests_properties(sed_assembly_preset PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_spline_corridor_tests tests/level/spline_corridor_tests.cpp)
+target_link_libraries(sed_spline_corridor_tests PRIVATE sed_core)
+add_test(NAME sed_spline_corridor COMMAND sed_spline_corridor_tests)
+set_tests_properties(sed_spline_corridor PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_sector_bevel_tests tests/level/sector_bevel_tests.cpp)
+target_link_libraries(sed_sector_bevel_tests PRIVATE sed_core)
+add_test(NAME sed_sector_bevel COMMAND sed_sector_bevel_tests)
+set_tests_properties(sed_sector_bevel PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_enclosed_structure_cuts_tests tests/level/enclosed_structure_cuts_tests.cpp)
+target_link_libraries(sed_enclosed_structure_cuts_tests PRIVATE sed_core)
+add_test(NAME sed_enclosed_structure_cuts COMMAND sed_enclosed_structure_cuts_tests)
+set_tests_properties(sed_enclosed_structure_cuts PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_water_fill_solver_tests tests/level/water_fill_solver_tests.cpp)
+target_link_libraries(sed_water_fill_solver_tests PRIVATE sed_core)
+add_test(NAME sed_water_fill_solver COMMAND sed_water_fill_solver_tests)
+set_tests_properties(sed_water_fill_solver PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_geosith_topology_tests tests/level/geosith_topology_tests.cpp)
+target_link_libraries(sed_geosith_topology_tests PRIVATE sed_core)
+add_test(NAME sed_geosith_topology COMMAND sed_geosith_topology_tests)
+set_tests_properties(sed_geosith_topology PROPERTIES LABELS "unit;level;assets" TIMEOUT 60)
+
+add_executable(sed_surface_shell_tools_tests tests/level/surface_shell_tools_tests.cpp)
+target_link_libraries(sed_surface_shell_tools_tests PRIVATE sed_core)
+add_test(NAME sed_surface_shell_tools COMMAND sed_surface_shell_tools_tests)
+set_tests_properties(sed_surface_shell_tools PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_uv_chain_and_model_uv_tests tests/level/uv_chain_and_model_uv_tests.cpp)
+target_link_libraries(sed_uv_chain_and_model_uv_tests PRIVATE sed_core)
+add_test(NAME sed_uv_chain_and_model_uv COMMAND sed_uv_chain_and_model_uv_tests)
+set_tests_properties(sed_uv_chain_and_model_uv PROPERTIES LABELS "unit;level;assets" TIMEOUT 60)
+
+add_executable(sed_scatter_and_arrays_tests tests/level/scatter_and_arrays_tests.cpp)
+target_link_libraries(sed_scatter_and_arrays_tests PRIVATE sed_core)
+add_test(NAME sed_scatter_and_arrays COMMAND sed_scatter_and_arrays_tests)
+set_tests_properties(sed_scatter_and_arrays PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_parity_gap_builders_tests tests/level/parity_gap_builders_tests.cpp)
+target_link_libraries(sed_parity_gap_builders_tests PRIVATE sed_core)
+add_test(NAME sed_parity_gap_builders COMMAND sed_parity_gap_builders_tests)
+set_tests_properties(sed_parity_gap_builders PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_static_thing_and_headroom_tests tests/level/static_thing_and_headroom_tests.cpp)
+target_link_libraries(sed_static_thing_and_headroom_tests PRIVATE sed_core)
+add_test(NAME sed_static_thing_and_headroom COMMAND sed_static_thing_and_headroom_tests)
+set_tests_properties(sed_static_thing_and_headroom PROPERTIES LABELS "unit;level;assets" TIMEOUT 60)
+
+add_executable(sed_finite_lighting_states_tests tests/level/finite_lighting_states_tests.cpp)
+target_link_libraries(sed_finite_lighting_states_tests PRIVATE sed_core)
+add_test(NAME sed_finite_lighting_states COMMAND sed_finite_lighting_states_tests)
+set_tests_properties(sed_finite_lighting_states PROPERTIES LABELS "unit;level;lighting;cog" TIMEOUT 60)
+
+add_executable(sed_mission_script_recipes_tests tests/level/mission_script_recipes_tests.cpp)
+target_link_libraries(sed_mission_script_recipes_tests PRIVATE sed_core)
+add_test(NAME sed_mission_script_recipes COMMAND sed_mission_script_recipes_tests)
+set_tests_properties(sed_mission_script_recipes PROPERTIES LABELS "unit;level;cog;assets" TIMEOUT 60)
+
+add_executable(sed_retail_and_portal_hygiene_tests tests/level/retail_and_portal_hygiene_tests.cpp)
+target_link_libraries(sed_retail_and_portal_hygiene_tests PRIVATE sed_core)
+add_test(NAME sed_retail_and_portal_hygiene COMMAND sed_retail_and_portal_hygiene_tests)
+set_tests_properties(sed_retail_and_portal_hygiene PROPERTIES LABELS "unit;level;cog;assets" TIMEOUT 60)
+
+add_executable(sed_model_articulation_tools_tests tests/assets/model_articulation_tools_tests.cpp)
+target_link_libraries(sed_model_articulation_tools_tests PRIVATE sed_core)
+add_test(NAME sed_model_articulation_tools COMMAND sed_model_articulation_tools_tests)
+set_tests_properties(sed_model_articulation_tools PROPERTIES LABELS "unit;assets" TIMEOUT 60)
+
+add_executable(sed_sky_panorama_tools_tests tests/level/sky_panorama_tools_tests.cpp)
+target_link_libraries(sed_sky_panorama_tools_tests PRIVATE sed_core)
+add_test(NAME sed_sky_panorama_tools COMMAND sed_sky_panorama_tools_tests)
+set_tests_properties(sed_sky_panorama_tools PROPERTIES LABELS "unit;level;render" TIMEOUT 60)
+
+add_executable(sed_gameplay_sight_and_water_rays_tests tests/level/gameplay_sight_and_water_rays_tests.cpp)
+target_link_libraries(sed_gameplay_sight_and_water_rays_tests PRIVATE sed_core)
+add_test(NAME sed_gameplay_sight_and_water_rays COMMAND sed_gameplay_sight_and_water_rays_tests)
+set_tests_properties(sed_gameplay_sight_and_water_rays PROPERTIES LABELS "unit;level;lighting" TIMEOUT 60)
+
+add_executable(sed_ai_pack_par_audio_diff_glb_tests tests/level/ai_pack_par_audio_diff_glb_tests.cpp)
+target_link_libraries(sed_ai_pack_par_audio_diff_glb_tests PRIVATE sed_core)
+add_test(NAME sed_ai_pack_par_audio_diff_glb COMMAND sed_ai_pack_par_audio_diff_glb_tests)
+set_tests_properties(sed_ai_pack_par_audio_diff_glb PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level;assets"
+  TIMEOUT 60
+  WORKING_DIRECTORY "${SED_REPO_ROOT}"
+)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+  set_source_files_properties(
+    src/assets/model_articulation_tools.cpp
+    src/assets/par_authoring.cpp
+    src/assets/gltf_level_export.cpp
+    src/level/sky_panorama_tools.cpp
+    src/level/gameplay_sight_and_water_rays.cpp
+    src/level/spatial_audio_tools.cpp
+    src/level/structural_diff.cpp
+    PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror"
+  )
+  foreach(ai_pack_test_target IN ITEMS
+      sed_model_articulation_tools_tests
+      sed_sky_panorama_tools_tests
+      sed_gameplay_sight_and_water_rays_tests
+      sed_ai_pack_par_audio_diff_glb_tests)
+    target_compile_options(${ai_pack_test_target} PRIVATE -Wall -Wextra -Werror)
+  endforeach()
+endif()

@@ -2974,6 +2974,30 @@ void MainWindow::updateEditActions()
     {
         uvAutoAlignAction_->setEnabled(editingAllowed && hasSurfaceOnlySelection && !selectionReadOnly);
     }
+    if (uvAlignToBottomEdgeAction_)
+    {
+        uvAlignToBottomEdgeAction_->setEnabled(editingAllowed && hasSurfaceOnlySelection && !selectionReadOnly);
+    }
+    if (uvAlignToEdgeAction_)
+    {
+        bool hasSameSectorVertexPair = false;
+        if (selection.surfaceVertices.size() >= 2)
+        {
+            std::vector<editor::SurfaceVertexRef> verts(
+                selection.surfaceVertices.begin(),
+                selection.surfaceVertices.end());
+            std::sort(verts.begin(), verts.end(), [](const editor::SurfaceVertexRef& a, const editor::SurfaceVertexRef& b)
+            {
+                if (a.surface.sector != b.surface.sector) return a.surface.sector < b.surface.sector;
+                if (a.surface.surface != b.surface.surface) return a.surface.surface < b.surface.surface;
+                return a.localVertex < b.localVertex;
+            });
+            hasSameSectorVertexPair = (verts[0].surface.sector == verts[1].surface.sector);
+        }
+        const bool hasSelectedEdge = glView_ && glView_->activeSelectedEdge().has_value();
+        uvAlignToEdgeAction_->setEnabled(
+            editingAllowed && (hasSelectedEdge || hasSameSectorVertexPair) && !selectionReadOnly);
+    }
     if (uvEditorAction_)
     {
         uvEditorAction_->setEnabled(editingAllowed && hasSurfaceOnlySelection && !selectionReadOnly);
@@ -3380,12 +3404,17 @@ void MainWindow::updateEditActions()
         // reachable in the read-only pipeline.
         viewportMapSettingsButton_->setEnabled(true);
     }
-    for (QAction* action : std::array<QAction*, 5>{
+    for (QAction* action : std::array<QAction*, 10>{
              viewportGridAlignToViewAction_,
              viewportGridOrientToObjectAction_,
              viewportGridOrientToSelectionAction_,
              viewportGridCenterOnSelectionAction_,
-             viewportGridClearCenterAction_ })
+             viewportGridClearCenterAction_,
+             viewportGridAlongWallAction_,
+             viewportGridOnSurfaceAction_,
+             viewportGridAlongEdgeAction_,
+             viewportGridOriginAtSelectionAction_,
+             viewportGridResetWorldAxesAction_ })
     {
         if (action)
         {

@@ -399,7 +399,20 @@ void testDiscovery()
             "level-metrics", "lower-split-cogs", "play-from-here", "cog-trace-parse",
             "model-dissolve", "model-transplant-hierarchy", "mat-recipe-compile",
             "mat-batch-cmp", "mat-fullbright", "terrain-3do-tiles", "cutscene-dialogue-script",
-            "export-sectors-model", "model-clip-sectors", "craft-audit" } )
+            "export-sectors-model", "model-clip-sectors", "craft-audit",
+            "uv-align-edge", "carve-polygon", "hollow-block", "split-oversized-faces",
+            "light-loss-cuts", "cog-wiring-graph", "template-provenance", "mat-convert-16bit", "export-floorplan",
+            "thing-resize", "surface-stamp-decal", "terrain-bake-atlas",
+            "destructible-wall", "slash-grate", "conveyor", "wind-tunnel", "hazard-sector", "teleporter",
+            "preset-capture", "preset-mount",
+            "spline-corridor", "bevel", "cleave-beam", "cut-sector-stairs",
+            "water-fill", "model-topology-op", "simplify-wall-patches",
+            "surface-shell-op", "uv-stitch-chain", "uv-transfer-congruent", "model-uv-project",
+            "scatter-things", "thing-align-surface", "array-sectors", "parity-sector-op",
+            "merge-static-things", "audit-runtime-headroom", "prepare-dynamic-rgb", "compile-lighting-states",
+            "mission-script-assistant", "retail-portal-hygiene",
+            "model-articulation-op", "sky-panorama-op", "gameplay-sight-jump", "par-audio-op",
+            "level-structural-diff", "export-level-glb" } )
     {
         check(inventory.contains(name), std::string("command inventory includes ") + name);
     }

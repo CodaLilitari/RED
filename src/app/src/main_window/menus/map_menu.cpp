@@ -8,23 +8,49 @@
 #include "sed/assets/3do.hpp"
 #include "sed/assets/cmp.hpp"
 #include "sed/assets/gob.hpp"
+#include "sed/assets/mat.hpp"
+#include "sed/assets/mat_palette_check.hpp"
 #include "sed/assets/mat_recipe.hpp"
 #include "sed/assets/model_parsec_lint.hpp"
 #include "sed/assets/model_topology_tools.hpp"
 #include "sed/assets/png.hpp"
 #include "sed/assets/runtime_cog_trace.hpp"
+#include "sed/assets/template_provenance.hpp"
+#include "sed/assets/thing_resize_variant.hpp"
+#include "sed/assets/model_builder_ops.hpp"
+#include "sed/assets/model_uv_projection.hpp"
+#include "sed/assets/gltf_level_export.hpp"
+#include "sed/level/assembly_preset.hpp"
 #include "sed/level/cog_logical_bindings.hpp"
 #include "sed/level/cog_lowering.hpp"
+#include "sed/level/enclosed_structure_cuts.hpp"
 #include "sed/level/gameplay_assistants.hpp"
+#include "sed/level/geosith_gameplay_assistants.hpp"
 #include "sed/level/level_health_metrics.hpp"
+#include "sed/level/lighting_loss_cuts.hpp"
+#include "sed/level/parity_gap_builders.hpp"
+#include "sed/level/retail_and_portal_hygiene.hpp"
+#include "sed/level/scatter_and_arrays.hpp"
 #include "sed/level/seam_conform.hpp"
+#include "sed/level/sector_bevel.hpp"
+#include "sed/level/sky_panorama_tools.hpp"
+#include "sed/level/spatial_audio_tools.hpp"
+#include "sed/level/spline_corridor.hpp"
+#include "sed/level/static_thing_and_headroom.hpp"
 #include "sed/level/statistics.hpp"
+#include "sed/level/surface_shell_tools.hpp"
+#include "sed/level/surface_texture_bake.hpp"
+#include "sed/level/uv_chain_stitch.hpp"
+#include "sed/level/wall_patch_simplify.hpp"
+#include "sed/level/water_fill_solver.hpp"
+#include "sed/render/floorplan_export.hpp"
 #include "ui/assistants/cog_trace_review.hpp"
 #include "ui/audio/app_sound_player.hpp"
 
 #include <QApplication>
 #include <QFileDialog>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
@@ -32,6 +58,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 
+#include <cctype>
 #include <fstream>
 #include <iterator>
 #include <cstring>
@@ -1013,6 +1040,909 @@ void MainWindow::setupMapMenu(QMenu *mapMenu, QMenu *editMenu) {
     }
   });
   mapMenu->addAction(modelTransplantAction);
+
+  auto *lightLossCutsAction = new QAction("Adaptive &Lighting-Loss Cuts...", this);
+  lightLossCutsAction->setObjectName("map.light_loss_cuts");
+  connect(lightLossCutsAction, &QAction::triggered, this, [this]() {
+    const auto lossBefore = level::analyzeSurfaceLightingLoss(document_.level());
+    if ( lossBefore.empty() )
+    {
+      QMessageBox::information(this, QStringLiteral("Adaptive Lighting-Loss Cuts"),
+          QStringLiteral("No Gouraud lighting-loss surfaces found."));
+      return;
+    }
+    bool ok = false;
+    const double threshold = QInputDialog::getDouble(this, QStringLiteral("Adaptive Lighting-Loss Cuts"),
+        QStringLiteral("Worst surface maxError: %1 (across %2 faces).\nSubdivide surfaces above error threshold:")
+            .arg(lossBefore.front().maxError, 0, 'f', 3).arg(lossBefore.size()),
+        0.08, 0.005, 1.0, 3, &ok);
+    if ( !ok ) return;
+    level::LightingDetailCutResult cutResult{};
+    const bool applied = document_.applyUndoable(
+        "Map: Adaptive lighting-loss cuts",
+        editor::DocumentDirty::LevelGeometry,
+        [threshold, &cutResult](editor::DocumentState &state) -> bool {
+          level::LightingDetailCutOptions opts{};
+          opts.errorThreshold = threshold;
+          cutResult = level::levelCutSurfacesForLightingDetail(state.level, opts);
+          return cutResult.ok && cutResult.newSurfacesCreated > 0;
+        });
+    if ( applied )
+    {
+      glView_->notifyLevelGeometryChanged();
+      rebuildOutliner();
+      rebuildProperties();
+      updateEditActions();
+    }
+    QMessageBox::information(this, QStringLiteral("Adaptive Lighting-Loss Cuts"),
+        QStringLiteral("Subdivided %1 surface(s), created %2 new face(s).\nMax error: %3 -> %4")
+            .arg(cutResult.surfacesSubdivided).arg(cutResult.newSurfacesCreated)
+            .arg(cutResult.maxErrorBefore, 0, 'f', 4).arg(cutResult.maxErrorAfter, 0, 'f', 4));
+  });
+  mapMenu->addAction(lightLossCutsAction);
+
+  auto *templateProvenanceAction = new QAction("Template &Provenance Inspector...", this);
+  templateProvenanceAction->setObjectName("map.template_provenance");
+  connect(templateProvenanceAction, &QAction::triggered, this, [this]() {
+    const Thing *selectedThing = nullptr;
+    QString initialName;
+    if ( !document_.selection().things.empty() )
+    {
+      const std::int32_t ti = *document_.selection().things.begin();
+      if ( ti >= 0 && static_cast<std::size_t>(ti) < document_.level().things.size() )
+      {
+        selectedThing = &document_.level().things[static_cast<std::size_t>(ti)];
+        initialName = QString::fromStdString(
+            !selectedThing->templateName.empty() ? selectedThing->templateName : selectedThing->name);
+      }
+    }
+    bool ok = false;
+    const QString tplName = QInputDialog::getText(this, QStringLiteral("Template Provenance Inspector"),
+        QStringLiteral("Template name:"), QLineEdit::Normal, initialName, &ok).trimmed();
+    if ( !ok || tplName.isEmpty() ) return;
+    const auto report = assets::resolveTemplateProvenance(
+        templates_, document_.level().templates, tplName.toStdString(), selectedThing);
+    QStringList chainParts;
+    for ( const std::string &step : report.chain ) chainParts.push_back(QString::fromStdString(step));
+    QString text = QStringLiteral("Chain: %1\n").arg(chainParts.isEmpty() ? QStringLiteral("(unresolved)") : chainParts.join(" -> "));
+    if ( report.missingParent ) text += QStringLiteral("Missing parent: %1\n").arg(QString::fromStdString(*report.missingParent));
+    if ( report.hasCycle ) text += QStringLiteral("Warning: inheritance cycle detected and broken.\n");
+    text += QStringLiteral("\nEffective Fields (%1):").arg(report.fields.size());
+    for ( std::size_t i = 0; i < std::min<std::size_t>(report.fields.size(), 30u); ++i )
+    {
+      const auto &f = report.fields[i];
+      QString line = QStringLiteral("\n  %1 = %2  [%3]")
+          .arg(QString::fromStdString(f.name), QString::fromStdString(f.effectiveValue), QString::fromStdString(f.definingSource));
+      if ( f.overriddenFrom ) line += QStringLiteral(" (was %1)").arg(QString::fromStdString(*f.overriddenFrom));
+      text += line;
+    }
+    QMessageBox::information(this, QStringLiteral("Template Provenance Inspector"), text);
+  });
+  mapMenu->addAction(templateProvenanceAction);
+
+  auto *exportFloorplanAction = new QAction("Export Clean &Floorplan / Heightmap PNG...", this);
+  exportFloorplanAction->setObjectName("map.export_floorplan");
+  connect(exportFloorplanAction, &QAction::triggered, this, [this]() {
+    const QStringList modes = { QStringLiteral("China-Ink Floorplan PNG"), QStringLiteral("16-Bit Floor Heightmap PNG") };
+    bool ok = false;
+    const QString mode = QInputDialog::getItem(this, QStringLiteral("Export Floorplan / Heightmap"),
+        QStringLiteral("Export mode:"), modes, 0, false, &ok);
+    if ( !ok ) return;
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Save Floorplan PNG"), {},
+        QStringLiteral("PNG Image (*.png);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    render::FloorplanExportOptions opts{};
+    opts.width = 1024;
+    opts.height = 1024;
+    const auto res = (mode == modes[1])
+        ? render::renderFloorHeightmap16Png(document_.level(), opts)
+        : render::renderCleanFloorplanPng(document_.level(), opts);
+    if ( res.png.empty() )
+    {
+      QMessageBox::warning(this, QStringLiteral("Export Floorplan"), QStringLiteral("No sectors rendered into floorplan PNG."));
+      return;
+    }
+    std::ofstream out(outPath.toStdString(), std::ios::binary);
+    out.write(reinterpret_cast<const char *>(res.png.data()), static_cast<std::streamsize>(res.png.size()));
+    QMessageBox::information(this, QStringLiteral("Export Floorplan"),
+        QStringLiteral("Exported %1x%2 PNG (%3 sectors, %4 coplanar adjoins suppressed).")
+            .arg(res.width).arg(res.height).arg(res.renderedSectorCount).arg(res.suppressedCoplanarAdjoinCount));
+  });
+  mapMenu->addAction(exportFloorplanAction);
+
+  auto *convertMat16Action = new QAction("Convert Indexed MAT to &16-bit RGB565...", this);
+  convertMat16Action->setObjectName("map.convert_mat_16bit");
+  connect(convertMat16Action, &QAction::triggered, this, [this]() {
+    const QString matPath = QFileDialog::getOpenFileName(this, QStringLiteral("Select Indexed 8-bit MAT"), {},
+        QStringLiteral("MAT Textures (*.mat);;All Files (*)"));
+    if ( matPath.isEmpty() ) return;
+    const QString cmpPath = QFileDialog::getOpenFileName(this, QStringLiteral("Select Source CMP Colormap"), {},
+        QStringLiteral("CMP Colormaps (*.cmp);;All Files (*)"));
+    if ( cmpPath.isEmpty() ) return;
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Save 16-bit RGB565 MAT"), {},
+        QStringLiteral("MAT Textures (*.mat);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    try
+    {
+      std::ifstream minf(matPath.toStdString(), std::ios::binary);
+      const std::string mbytes((std::istreambuf_iterator<char>(minf)), std::istreambuf_iterator<char>());
+      std::ifstream cinf(cmpPath.toStdString(), std::ios::binary);
+      const std::string cbytes((std::istreambuf_iterator<char>(cinf)), std::istreambuf_iterator<char>());
+      const auto cmpOpt = assets::parseCmp(std::as_bytes(std::span(cbytes.data(), cbytes.size())));
+      if ( !cmpOpt )
+      {
+        QMessageBox::warning(this, QStringLiteral("Convert MAT to 16-bit"), QStringLiteral("Invalid CMP colormap file."));
+        return;
+      }
+      std::vector<std::byte> mvec(mbytes.size());
+      if ( !mbytes.empty() ) std::memcpy(mvec.data(), mbytes.data(), mbytes.size());
+      const auto mat = assets::MatFile::parse(std::move(mvec), &cmpOpt->palette);
+      const auto conv = assets::convertIndexedMatToRgb565Bytes(mat, *cmpOpt, true);
+      if ( !conv )
+      {
+        QMessageBox::warning(this, QStringLiteral("Convert MAT to 16-bit"), QString::fromStdString(conv.error()));
+        return;
+      }
+      std::ofstream out(outPath.toStdString(), std::ios::binary);
+      out.write(reinterpret_cast<const char *>(conv->data()), static_cast<std::streamsize>(conv->size()));
+      QMessageBox::information(this, QStringLiteral("Convert MAT to 16-bit"),
+          QStringLiteral("Promoted '%1' (%2 bytes) to 16-bit true-color MAT.").arg(matPath).arg(conv->size()));
+    }
+    catch ( const std::exception &e )
+    {
+      QMessageBox::warning(this, QStringLiteral("Convert MAT to 16-bit"), QString::fromUtf8(e.what()));
+    }
+  });
+  mapMenu->addAction(convertMat16Action);
+
+  auto *thingResizeAction = new QAction("Resize Selected &Thing Family...", this);
+  thingResizeAction->setObjectName("map.thing_resize");
+  connect(thingResizeAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() ) return;
+    if ( document_.selection().things.size() != 1 )
+    {
+      QMessageBox::information(this, QStringLiteral("Resize Thing Family"),
+          QStringLiteral("Select exactly one Thing first."));
+      return;
+    }
+    const std::int32_t thingIdx = *document_.selection().things.begin();
+    bool ok = false;
+    const double scale = QInputDialog::getDouble(this, QStringLiteral("Resize Thing Family"),
+        QStringLiteral("Uniform scale factor (0.1 .. 16.0):"), 1.5, 0.1, 16.0, 3, &ok);
+    if ( !ok ) return;
+    const QString projectDir = QFileDialog::getExistingDirectory(this, QStringLiteral("Select Project Output Directory"));
+    if ( projectDir.isEmpty() ) return;
+    assets::ThingResizeOptions opts{};
+    opts.scale = scale;
+    const auto plan = assets::planScaledThingFamily(document_.level(), templates_, resources_, thingIdx, opts);
+    if ( !plan.ok )
+    {
+      QMessageBox::warning(this, QStringLiteral("Resize Thing Family"), QString::fromStdString(plan.error));
+      return;
+    }
+    assets::ThingResizeReceipt receipt{};
+    const bool applied = document_.applyUndoable(
+        "Map: Resize Thing family",
+        editor::DocumentDirty::Things | editor::DocumentDirty::Structure,
+        [this, &plan, &projectDir, &receipt](editor::DocumentState &state) -> bool {
+          receipt = assets::applyScaledThingFamily(state.level, templates_, plan, std::filesystem::path(projectDir.toStdString()));
+          return receipt.ok;
+        });
+    if ( applied )
+    {
+      glView_->notifyLevelGeometryChanged();
+      rebuildOutliner();
+      rebuildProperties();
+      updateEditActions();
+      QMessageBox::information(this, QStringLiteral("Resize Thing Family"),
+          QStringLiteral("Applied '%1' (%2 derived templates, %3 staged file(s)).")
+              .arg(QString::fromStdString(receipt.appliedTemplateName))
+              .arg(receipt.templatesAdded)
+              .arg(receipt.writtenFiles.size()));
+    }
+    else if ( !receipt.error.empty() )
+    {
+      QMessageBox::warning(this, QStringLiteral("Resize Thing Family"), QString::fromStdString(receipt.error));
+    }
+  });
+  mapMenu->addAction(thingResizeAction);
+
+  auto *geosithMenu = mapMenu->addMenu("GeoSith &Gameplay Assistants");
+  geosithMenu->setObjectName("map.geosith_assistants");
+
+  auto *destructibleWallAction = new QAction("Make &Destructible Wall (Voronoi Shards)...", this);
+  destructibleWallAction->setObjectName("map.geosith_destructible_wall");
+  connect(destructibleWallAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().sectors.empty() )
+    {
+      QMessageBox::information(this, QStringLiteral("Destructible Wall"), QStringLiteral("Select one or more wall sectors first."));
+      return;
+    }
+    bool ok = false;
+    const int shards = QInputDialog::getInt(this, QStringLiteral("Destructible Wall"),
+        QStringLiteral("Voronoi debris shard count (8..64):"), 12, 8, 64, 1, &ok);
+    if ( !ok ) return;
+    std::vector<std::int32_t> secVec(document_.selection().sectors.begin(), document_.selection().sectors.end());
+    level::DestructibleWallResult res{};
+    const bool applied = document_.applyUndoable(
+        "Assistant: Destructible Wall",
+        editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Things | editor::DocumentDirty::Cogs,
+        [&secVec, shards, &res](editor::DocumentState &state) -> bool {
+          level::DestructibleWallOptions opts{};
+          opts.shardCount = shards;
+          res = level::levelMakeDestructibleWall(state.level, secVec, opts);
+          return res.ok;
+        });
+    if ( applied )
+    {
+      glView_->notifyLevelGeometryChanged();
+      rebuildOutliner();
+      rebuildProperties();
+      updateEditActions();
+      QMessageBox::information(this, QStringLiteral("Destructible Wall"),
+          QStringLiteral("Created destructible wall Thing #%1 with %2 Voronoi debris shards (%3).")
+              .arg(res.wallThingIndex).arg(res.shards.size()).arg(QString::fromStdString(res.generatedScriptName)));
+    }
+    else
+    {
+      QMessageBox::warning(this, QStringLiteral("Destructible Wall"), QString::fromStdString(res.error));
+    }
+  });
+  geosithMenu->addAction(destructibleWallAction);
+
+  auto *slashGrateAction = new QAction("Wire &Slashable Grate Adjoin", this);
+  slashGrateAction->setObjectName("map.geosith_slash_grate");
+  connect(slashGrateAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.size() != 1 )
+    {
+      QMessageBox::information(this, QStringLiteral("Slashable Grate"), QStringLiteral("Select one adjoined surface first."));
+      return;
+    }
+    const SurfaceRef ref = *document_.selection().surfaces.begin();
+    level::GeosithAssistantResult res{};
+    const bool applied = document_.applyUndoable(
+        "Assistant: Slashable Grate",
+        editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Cogs,
+        [ref, &res](editor::DocumentState &state) -> bool {
+          res = level::levelSlashGrateAssistant(state.level, ref, {});
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Slashable Grate"), QString::fromStdString(res.error)); }
+  });
+  geosithMenu->addAction(slashGrateAction);
+
+  auto *conveyorAction = new QAction("Wire &Conveyor Belt...", this);
+  conveyorAction->setObjectName("map.geosith_conveyor");
+  connect(conveyorAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.empty() )
+    {
+      QMessageBox::information(this, QStringLiteral("Conveyor Belt"), QStringLiteral("Select one or more belt surfaces first."));
+      return;
+    }
+    bool ok = false;
+    const double speed = QInputDialog::getDouble(this, QStringLiteral("Conveyor Belt"), QStringLiteral("Belt speed (JKU/s):"), 1.5, 0.1, 20.0, 2, &ok);
+    if ( !ok ) return;
+    std::vector<SurfaceRef> refs(document_.selection().surfaces.begin(), document_.selection().surfaces.end());
+    level::GeosithAssistantResult res{};
+    const bool applied = document_.applyUndoable(
+        "Assistant: Conveyor Belt",
+        editor::DocumentDirty::Cogs,
+        [&refs, speed, &res](editor::DocumentState &state) -> bool {
+          level::ConveyorAssistantOptions opts{};
+          opts.speed = speed;
+          res = level::levelConveyorAssistant(state.level, refs, opts);
+          return res.ok;
+        });
+    if ( applied ) { rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Conveyor Belt"), QString::fromStdString(res.error)); }
+  });
+  geosithMenu->addAction(conveyorAction);
+
+  auto *windTunnelAction = new QAction("Wire &Wind Tunnel...", this);
+  windTunnelAction->setObjectName("map.geosith_wind_tunnel");
+  connect(windTunnelAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().sectors.empty() )
+    {
+      QMessageBox::information(this, QStringLiteral("Wind Tunnel"), QStringLiteral("Select one or more sectors first."));
+      return;
+    }
+    bool ok = false;
+    const double speed = QInputDialog::getDouble(this, QStringLiteral("Wind Tunnel"), QStringLiteral("Updraft speed (0.25..100):"), 4.0, 0.25, 100.0, 2, &ok);
+    if ( !ok ) return;
+    std::vector<std::int32_t> secVec(document_.selection().sectors.begin(), document_.selection().sectors.end());
+    level::GeosithAssistantResult res{};
+    const bool applied = document_.applyUndoable(
+        "Assistant: Wind Tunnel",
+        editor::DocumentDirty::Structure | editor::DocumentDirty::Cogs,
+        [&secVec, speed, &res](editor::DocumentState &state) -> bool {
+          level::WindTunnelOptions opts{};
+          opts.speed = speed;
+          res = level::levelWindTunnelAssistant(state.level, secVec, opts);
+          return res.ok;
+        });
+    if ( applied ) { rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Wind Tunnel"), QString::fromStdString(res.error)); }
+  });
+  geosithMenu->addAction(windTunnelAction);
+
+  auto *hazardSectorAction = new QAction("Wire &Hazard Sector (Lava/Acid/Electricity)...", this);
+  hazardSectorAction->setObjectName("map.geosith_hazard_sector");
+  connect(hazardSectorAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().sectors.empty() )
+    {
+      QMessageBox::information(this, QStringLiteral("Hazard Sector"), QStringLiteral("Select one or more sectors first."));
+      return;
+    }
+    const QStringList kinds = { QStringLiteral("Lava"), QStringLiteral("Acid"), QStringLiteral("Electricity") };
+    bool ok = false;
+    const QString picked = QInputDialog::getItem(this, QStringLiteral("Hazard Sector"), QStringLiteral("Hazard type:"), kinds, 0, false, &ok);
+    if ( !ok ) return;
+    level::HazardSectorOptions opts{};
+    if ( picked == kinds[1] ) opts.kind = level::HazardKind::Acid;
+    else if ( picked == kinds[2] ) opts.kind = level::HazardKind::Electricity;
+    std::vector<std::int32_t> secVec(document_.selection().sectors.begin(), document_.selection().sectors.end());
+    level::GeosithAssistantResult res{};
+    const bool applied = document_.applyUndoable(
+        "Assistant: Hazard Sector",
+        editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Cogs,
+        [&secVec, opts, &res](editor::DocumentState &state) -> bool {
+          res = level::levelHazardSectorAssistant(state.level, secVec, opts);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Hazard Sector"), QString::fromStdString(res.error)); }
+  });
+  geosithMenu->addAction(hazardSectorAction);
+
+  auto *teleporterAction = new QAction("Wire &Teleporter Pair (Selected Ghost Things)", this);
+  teleporterAction->setObjectName("map.geosith_teleporter");
+  connect(teleporterAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().things.size() != 2 )
+    {
+      QMessageBox::information(this, QStringLiteral("Teleporter Pair"), QStringLiteral("Select exactly two Things (>= 0.5 JKU apart) first."));
+      return;
+    }
+    auto it = document_.selection().things.begin();
+    level::TeleporterAssistantOptions opts{};
+    opts.padAThing = *it++;
+    opts.padBThing = *it;
+    level::GeosithAssistantResult res{};
+    const bool applied = document_.applyUndoable(
+        "Assistant: Teleporter Pair",
+        editor::DocumentDirty::Cogs,
+        [opts, &res](editor::DocumentState &state) -> bool {
+          res = level::levelTeleporterAssistant(state.level, opts);
+          return res.ok;
+        });
+    if ( applied ) { rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Teleporter Pair"), QString::fromStdString(res.error)); }
+  });
+  geosithMenu->addAction(teleporterAction);
+
+  auto *presetCaptureAction = new QAction("Capture .&redpreset Assembly...", this);
+  presetCaptureAction->setObjectName("map.preset_capture");
+  connect(presetCaptureAction, &QAction::triggered, this, [this]() {
+    if ( document_.selection().sectors.empty() || document_.selection().surfaces.size() != 1 )
+    {
+      QMessageBox::information(this, QStringLiteral("Capture .redpreset Assembly"),
+          QStringLiteral("Select the assembly's sectors AND exactly one mounting-face surface."));
+      return;
+    }
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Save .redpreset Assembly"), {},
+        QStringLiteral("RED Assembly Preset (*.redpreset);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    std::vector<std::int32_t> secs(document_.selection().sectors.begin(), document_.selection().sectors.end());
+    std::vector<std::int32_t> ths(document_.selection().things.begin(), document_.selection().things.end());
+    const SurfaceRef mountFace = *document_.selection().surfaces.begin();
+    level::AssemblyCaptureOptions opts{};
+    opts.name = std::filesystem::path(outPath.toStdString()).stem().string();
+    const auto cap = level::captureAssemblyPreset(document_.level(), &resources_, secs, mountFace, ths, opts);
+    if ( !cap.ok )
+    {
+      QMessageBox::warning(this, QStringLiteral("Capture .redpreset Assembly"), QString::fromStdString(cap.error));
+      return;
+    }
+    const std::string json = level::serializeAssemblyPresetJson(cap.preset);
+    std::ofstream out(outPath.toStdString(), std::ios::binary);
+    out.write(json.data(), static_cast<std::streamsize>(json.size()));
+    QMessageBox::information(this, QStringLiteral("Capture .redpreset Assembly"),
+        QStringLiteral("Captured '%1' (%2 sector(s), %3 Thing(s), %4 COG(s)).")
+            .arg(QString::fromStdString(cap.preset.name))
+            .arg(cap.preset.sectors.size())
+            .arg(cap.preset.things.size())
+            .arg(cap.preset.cogs.size()));
+  });
+  mapMenu->addAction(presetCaptureAction);
+
+  auto *presetMountAction = new QAction("&Mount .redpreset Assembly on Selected Surface...", this);
+  presetMountAction->setObjectName("map.preset_mount");
+  connect(presetMountAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.size() != 1 )
+    {
+      QMessageBox::information(this, QStringLiteral("Mount .redpreset Assembly"),
+          QStringLiteral("Select one target wall surface first."));
+      return;
+    }
+    const QString inPath = QFileDialog::getOpenFileName(this, QStringLiteral("Open .redpreset Assembly"), {},
+        QStringLiteral("RED Assembly Preset (*.redpreset);;All Files (*)"));
+    if ( inPath.isEmpty() ) return;
+    std::ifstream in(inPath.toStdString(), std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::size_t ws = 0;
+    while ( ws < bytes.size() && std::isspace(static_cast<unsigned char>(bytes[ws])) ) ++ws;
+    const auto parsed = (ws < bytes.size() && bytes[ws] == '{')
+        ? level::deserializeAssemblyPresetJson(bytes)
+        : level::deserializeAssemblyPresetBinary(std::as_bytes(std::span(bytes.data(), bytes.size())));
+    if ( !parsed.ok )
+    {
+      QMessageBox::warning(this, QStringLiteral("Mount .redpreset Assembly"), QString::fromStdString(parsed.error));
+      return;
+    }
+    const SurfaceRef targetWall = *document_.selection().surfaces.begin();
+    level::AssemblyMountReceipt receipt{};
+    const bool applied = document_.applyUndoable(
+        "Map: Mount .redpreset assembly",
+        editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Things | editor::DocumentDirty::Cogs,
+        [this, &parsed, targetWall, &receipt](editor::DocumentState &state) -> bool {
+          level::AssemblyMountOptions opts{};
+          if ( !currentPath_.empty() ) opts.projectDir = currentPath_.parent_path();
+          receipt = level::mountAssemblyPresetOnSurface(state.level, templates_, parsed.preset, targetWall, {}, opts);
+          return receipt.ok;
+        });
+    if ( applied )
+    {
+      glView_->notifyLevelGeometryChanged();
+      rebuildOutliner();
+      rebuildProperties();
+      updateEditActions();
+      QMessageBox::information(this, QStringLiteral("Mount .redpreset Assembly"),
+          QStringLiteral("Mounted '%1' (%2 sector(s), %3 Thing(s), %4 COG(s)).")
+              .arg(QString::fromStdString(parsed.preset.name))
+              .arg(receipt.mountedSectors.size())
+              .arg(receipt.mountedThings.size())
+              .arg(receipt.mountedCogs.size()));
+    }
+    else
+    {
+      QMessageBox::warning(this, QStringLiteral("Mount .redpreset Assembly"), QString::fromStdString(receipt.error));
+    }
+  });
+  mapMenu->addAction(presetMountAction);
+
+  auto *geosithGeomMenu = mapMenu->addMenu("GeoSith Ge&ometry && Topology");
+  geosithGeomMenu->setObjectName("map.geosith_geometry");
+
+  auto *bevelPortalsAction = new QAction("&Bevel Selected Adjoin Opening(s)...", this);
+  bevelPortalsAction->setObjectName("map.bevel_portals");
+  connect(bevelPortalsAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.empty() )
+    {
+      QMessageBox::information(this, QStringLiteral("Bevel Adjoin Openings"), QStringLiteral("Select one or more adjoined portal surfaces first."));
+      return;
+    }
+    bool ok = false;
+    const double width = QInputDialog::getDouble(this, QStringLiteral("Bevel Adjoin Openings"), QStringLiteral("Bevel splay width (JKU):"), 0.15, 0.01, 4.0, 3, &ok);
+    if ( !ok ) return;
+    const double depth = QInputDialog::getDouble(this, QStringLiteral("Bevel Adjoin Openings"), QStringLiteral("Collar depth (JKU):"), 0.15, 0.01, 4.0, 3, &ok);
+    if ( !ok ) return;
+    std::vector<SurfaceRef> portals(document_.selection().surfaces.begin(), document_.selection().surfaces.end());
+    level::SectorBevelResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Bevel adjoin openings",
+        editor::DocumentDirty::LevelGeometry,
+        [&portals, width, depth, &res](editor::DocumentState &state) -> bool {
+          res = level::levelBevelAdjoinOpenings(state.level, portals, width, depth);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Bevel Adjoin Openings"), QString::fromStdString(res.error)); }
+  });
+  geosithGeomMenu->addAction(bevelPortalsAction);
+
+  auto *cleaveBeamAction = new QAction("Cleave Enclosed &Beam Between 2 Surfaces...", this);
+  cleaveBeamAction->setObjectName("map.cleave_beam");
+  connect(cleaveBeamAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.size() != 2 )
+    {
+      QMessageBox::information(this, QStringLiteral("Cleave Enclosed Beam"), QStringLiteral("Select exactly two opposing faces in the same sector."));
+      return;
+    }
+    auto it = document_.selection().surfaces.begin();
+    const SurfaceRef a = *it++;
+    const SurfaceRef b = *it;
+    const auto choice = QMessageBox::question(this, QStringLiteral("Cleave Enclosed Beam"),
+        QStringLiteral("Remove beam interior to create a solid pillar/brace? (No = keep hollow adjoined duct)"),
+        QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+    if ( choice == QMessageBox::Cancel ) return;
+    const bool removeInterior = (choice == QMessageBox::Yes);
+    level::EnclosedBeamResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Cleave enclosed beam",
+        editor::DocumentDirty::LevelGeometry,
+        [a, b, removeInterior, &res](editor::DocumentState &state) -> bool {
+          res = level::levelCleaveEnclosedBeam(state.level, a, b, removeInterior);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Cleave Enclosed Beam"), QString::fromStdString(res.error)); }
+  });
+  geosithGeomMenu->addAction(cleaveBeamAction);
+
+  auto *waterFillAction = new QAction("&Water Fill Flood Solver...", this);
+  waterFillAction->setObjectName("map.water_fill");
+  connect(waterFillAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().sectors.size() != 1 )
+    {
+      QMessageBox::information(this, QStringLiteral("Water Fill Solver"), QStringLiteral("Select one seed sector first."));
+      return;
+    }
+    const std::int32_t seedSector = *document_.selection().sectors.begin();
+    bool ok = false;
+    const double targetZ = QInputDialog::getDouble(this, QStringLiteral("Water Fill Solver"), QStringLiteral("Target water surface Z (JKU):"), 0.0, -1000.0, 1000.0, 3, &ok);
+    if ( !ok ) return;
+    level::WaterFillSolveResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Water fill flood solve",
+        editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Cogs,
+        [seedSector, targetZ, &res](editor::DocumentState &state) -> bool {
+          level::WaterFillSolveOptions opts{};
+          opts.sourceSector = seedSector;
+          opts.targetSurfaceZ = targetZ;
+          res = level::levelSolveAndBakeWaterFill(state.level, opts);
+          return res.ok;
+        });
+    if ( applied )
+    {
+      glView_->notifyLevelGeometryChanged();
+      rebuildOutliner();
+      rebuildProperties();
+      updateEditActions();
+      QMessageBox::information(this, QStringLiteral("Water Fill Solver"),
+          QStringLiteral("Submerged %1 sector(s), cleaved %2 sector(s), created %3 water surface(s).")
+              .arg(res.submergedSectors.size()).arg(res.sectorsCleaved).arg(res.waterSurfaces.size()));
+    }
+    else
+    {
+      QMessageBox::warning(this, QStringLiteral("Water Fill Solver"), QString::fromStdString(res.error));
+    }
+  });
+  geosithGeomMenu->addAction(waterFillAction);
+
+  auto *simplifyWallsAction = new QAction("&Simplify Coplanar Wall Patches", this);
+  simplifyWallsAction->setObjectName("map.simplify_wall_patches");
+  connect(simplifyWallsAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() ) return;
+    std::vector<std::int32_t> secs(document_.selection().sectors.begin(), document_.selection().sectors.end());
+    level::WallPatchSimplifyResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Simplify coplanar wall patches",
+        editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Cogs,
+        [&secs, &res](editor::DocumentState &state) -> bool {
+          res = level::levelSimplifyCoplanarWallPatches(state.level, secs, {});
+          return res.ok && res.surfacesAfter < res.surfacesBefore;
+        });
+    if ( applied )
+    {
+      glView_->notifyLevelGeometryChanged();
+      rebuildOutliner();
+      rebuildProperties();
+      updateEditActions();
+    }
+    QMessageBox::information(this, QStringLiteral("Simplify Coplanar Wall Patches"),
+        QStringLiteral("Processed %1 sector(s): %2 -> %3 surfaces (%4 wall plane(s) simplified).")
+            .arg(res.sectorsProcessed).arg(res.surfacesBefore).arg(res.surfacesAfter).arg(res.wallPlanesSimplified));
+  });
+  geosithGeomMenu->addAction(simplifyWallsAction);
+
+  auto *createPrimitive3doAction = new QAction("Create Multi-LOD &Primitive 3DO...", this);
+  createPrimitive3doAction->setObjectName("map.create_primitive_3do");
+  connect(createPrimitive3doAction, &QAction::triggered, this, [this]() {
+    const QStringList kinds = { QStringLiteral("Box"), QStringLiteral("Cylinder"), QStringLiteral("Sphere"), QStringLiteral("Pyramid") };
+    bool ok = false;
+    const QString picked = QInputDialog::getItem(this, QStringLiteral("Create Primitive 3DO"), QStringLiteral("Primitive kind:"), kinds, 0, false, &ok);
+    if ( !ok ) return;
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Save Primitive 3DO"), {},
+        QStringLiteral("3DO Models (*.3do);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    assets::Model3do model{};
+    assets::PrimitiveMesh3doOptions opts{};
+    if ( picked == kinds[1] ) opts.kind = assets::PrimitiveMesh3doKind::Cylinder;
+    else if ( picked == kinds[2] ) opts.kind = assets::PrimitiveMesh3doKind::Sphere;
+    else if ( picked == kinds[3] ) opts.kind = assets::PrimitiveMesh3doKind::Pyramid;
+    opts.lodCount = 2;
+    const auto res = assets::appendPrimitiveMesh3do(model, opts);
+    if ( !res.ok ) { QMessageBox::warning(this, QStringLiteral("Create Primitive 3DO"), QString::fromStdString(res.error)); return; }
+    const std::string text = !res.serialized3doText.empty() ? res.serialized3doText : assets::saveTo3DO(model);
+    std::ofstream out(outPath.toStdString(), std::ios::binary);
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    QMessageBox::information(this, QStringLiteral("Create Primitive 3DO"),
+        QStringLiteral("Saved %1 primitive (%2 LOD tier(s)) to %3.").arg(picked).arg(res.lodModels.size()).arg(outPath));
+  });
+  geosithGeomMenu->addAction(createPrimitive3doAction);
+
+  auto *communityGeomMenu = mapMenu->addMenu("Community Geometry && &UV Tools");
+  communityGeomMenu->setObjectName("map.community_geom_uv");
+
+  auto *insetSurfaceAction = new QAction("&Inset Selected Surface In-Plane...", this);
+  insetSurfaceAction->setObjectName("map.surface_inset_plane");
+  connect(insetSurfaceAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.size() != 1 )
+    {
+      QMessageBox::information(this, QStringLiteral("In-Plane Surface Inset"), QStringLiteral("Select one surface first."));
+      return;
+    }
+    bool ok = false;
+    const double setback = QInputDialog::getDouble(this, QStringLiteral("In-Plane Surface Inset"), QStringLiteral("Perpendicular edge setback (JKU):"), 0.1, 0.005, 8.0, 3, &ok);
+    if ( !ok ) return;
+    const SurfaceRef target = *document_.selection().surfaces.begin();
+    level::InPlaneInsetResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: In-plane surface inset",
+        editor::DocumentDirty::LevelGeometry,
+        [target, setback, &res](editor::DocumentState &state) -> bool {
+          level::InPlaneInsetOptions opts{};
+          opts.setback = setback;
+          opts.insetAdjoinPair = true;
+          res = level::levelInsetSurfaceInPlane(state.level, target, opts);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("In-Plane Surface Inset"), QString::fromStdString(res.error)); }
+  });
+  communityGeomMenu->addAction(insetSurfaceAction);
+
+  auto *extrudePointAction = new QAction("Extrude Surface to &Point (Pyramid/Spire)...", this);
+  extrudePointAction->setObjectName("map.surface_extrude_point");
+  connect(extrudePointAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.size() != 1 )
+    {
+      QMessageBox::information(this, QStringLiteral("Point Extruder"), QStringLiteral("Select one unadjoined surface first."));
+      return;
+    }
+    bool ok = false;
+    const double len = QInputDialog::getDouble(this, QStringLiteral("Point Extruder"), QStringLiteral("Extrusion apex height (JKU):"), 1.0, 0.02, 64.0, 3, &ok);
+    if ( !ok ) return;
+    const SurfaceRef src = *document_.selection().surfaces.begin();
+    level::PointExtrudeResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Extrude surface to point",
+        editor::DocumentDirty::LevelGeometry,
+        [src, len, &res](editor::DocumentState &state) -> bool {
+          level::PointExtrudeOptions opts{};
+          opts.length = len;
+          res = level::levelExtrudeSurfaceToPoint(state.level, src, opts);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Point Extruder"), QString::fromStdString(res.error)); }
+  });
+  communityGeomMenu->addAction(extrudePointAction);
+
+  auto *buildShellAction = new QAction("Build Transsectoral &Shell...", this);
+  buildShellAction->setObjectName("map.build_shell");
+  connect(buildShellAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().sectors.empty() )
+    {
+      QMessageBox::information(this, QStringLiteral("Transsectoral Shell"), QStringLiteral("Select one or more sectors first."));
+      return;
+    }
+    bool ok = false;
+    const double thick = QInputDialog::getDouble(this, QStringLiteral("Transsectoral Shell"), QStringLiteral("Outward shell thickness (JKU):"), 0.15, 0.01, 4.0, 3, &ok);
+    if ( !ok ) return;
+    std::vector<std::int32_t> secs(document_.selection().sectors.begin(), document_.selection().sectors.end());
+    level::TranssectoralShellResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Build transsectoral shell",
+        editor::DocumentDirty::LevelGeometry,
+        [&secs, thick, &res](editor::DocumentState &state) -> bool {
+          level::TranssectoralShellOptions opts{};
+          opts.thickness = thick;
+          res = level::levelBuildTranssectoralShell(state.level, secs, opts);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Transsectoral Shell"), QString::fromStdString(res.error)); }
+  });
+  communityGeomMenu->addAction(buildShellAction);
+
+  auto *uvStitchAction = new QAction("UV &Chain Stitch (BFS Across Selected Surfaces)", this);
+  uvStitchAction->setObjectName("map.uv_stitch_chain");
+  connect(uvStitchAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().surfaces.size() < 2 )
+    {
+      QMessageBox::information(this, QStringLiteral("UV Chain Stitch"), QStringLiteral("Select two or more connected surfaces first."));
+      return;
+    }
+    std::vector<SurfaceRef> surfs(document_.selection().surfaces.begin(), document_.selection().surfaces.end());
+    const SurfaceRef anchor = surfs.front();
+    std::vector<SurfaceRef> targets(surfs.begin() + 1, surfs.end());
+    level::UvStitchChainResult res{};
+    const bool applied = document_.applyUndoable(
+        "UV: BFS chain stitch",
+        editor::DocumentDirty::LevelGeometry,
+        [anchor, &targets, &res](editor::DocumentState &state) -> bool {
+          res = level::levelStitchUvChain(state.level, anchor, targets, {});
+          return res.ok && !res.stitchedSurfaces.empty();
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildProperties(); updateEditActions(); }
+    else if ( !res.error.empty() ) { QMessageBox::warning(this, QStringLiteral("UV Chain Stitch"), QString::fromStdString(res.error)); }
+  });
+  communityGeomMenu->addAction(uvStitchAction);
+
+  auto *alignThingsAction = new QAction("Align Selected Things to Selected &Surface (Rotate2SF)", this);
+  alignThingsAction->setObjectName("map.thing_align_surface");
+  connect(alignThingsAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().things.empty() || document_.selection().surfaces.size() != 1 )
+    {
+      QMessageBox::information(this, QStringLiteral("Align Things to Surface"), QStringLiteral("Select Things and one target surface first."));
+      return;
+    }
+    std::vector<std::int32_t> things(document_.selection().things.begin(), document_.selection().things.end());
+    level::ThingSurfaceAlignTarget tgt{};
+    tgt.mode = level::ThingAlignMode::RotateAndMoveToSurface;
+    tgt.surface = *document_.selection().surfaces.begin();
+    level::ThingAlignResult res{};
+    const bool applied = document_.applyUndoable(
+        "Things: Align to surface",
+        editor::DocumentDirty::Things,
+        [this, &things, tgt, &res](editor::DocumentState &state) -> bool {
+          res = level::levelAlignThingsToSurfaceOrSector(state.level, &templates_, things, tgt);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Align Things to Surface"), QString::fromStdString(res.error)); }
+  });
+  communityGeomMenu->addAction(alignThingsAction);
+
+  auto *arraySectorsAction = new QAction("Pattern &Array Selected Sectors (Linear)...", this);
+  arraySectorsAction->setObjectName("map.array_sectors");
+  connect(arraySectorsAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() || document_.selection().sectors.empty() )
+    {
+      QMessageBox::information(this, QStringLiteral("Sector Pattern Array"), QStringLiteral("Select one or more sectors first."));
+      return;
+    }
+    bool ok = false;
+    const int count = QInputDialog::getInt(this, QStringLiteral("Sector Pattern Array"), QStringLiteral("Total linear array copies (2..32):"), 3, 2, 32, 1, &ok);
+    if ( !ok ) return;
+    const double stepX = QInputDialog::getDouble(this, QStringLiteral("Sector Pattern Array"), QStringLiteral("X step offset (JKU):"), 2.0, -64.0, 64.0, 3, &ok);
+    if ( !ok ) return;
+    std::vector<std::int32_t> secs(document_.selection().sectors.begin(), document_.selection().sectors.end());
+    level::SectorArrayResult res{};
+    const bool applied = document_.applyUndoable(
+        "Geometry: Sector pattern array",
+        editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Things,
+        [&secs, count, stepX, &res](editor::DocumentState &state) -> bool {
+          level::SectorArrayOptions opts{};
+          opts.kind = level::SectorArrayKind::Linear;
+          opts.count = count;
+          opts.step = TVector{ stepX, 0.0, 0.0 };
+          res = level::levelBuildSectorPatternArray(state.level, secs, opts);
+          return res.ok;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else { QMessageBox::warning(this, QStringLiteral("Sector Pattern Array"), QString::fromStdString(res.error)); }
+  });
+  communityGeomMenu->addAction(arraySectorsAction);
+
+  auto *addConeSphereAction = new QAction("Add Convex &Cone / UV-Sphere Sector...", this);
+  addConeSphereAction->setObjectName("map.add_cone_sphere");
+  connect(addConeSphereAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() ) return;
+    const QStringList shapes = { QStringLiteral("Cone Sector"), QStringLiteral("UV-Sphere Sector") };
+    bool ok = false;
+    const QString picked = QInputDialog::getItem(this, QStringLiteral("Add Convex Primitive Sector"), QStringLiteral("Shape:"), shapes, 0, false, &ok);
+    if ( !ok ) return;
+    const bool isSphere = (picked == shapes[1]);
+    std::string err;
+    const bool applied = document_.applyUndoable(
+        isSphere ? "Geometry: Add UV-sphere sector" : "Geometry: Add cone sector",
+        editor::DocumentDirty::LevelGeometry,
+        [isSphere, &err](editor::DocumentState &state) -> bool {
+          if ( isSphere )
+          {
+            const auto r = level::levelBuildSphereSector(state.level, {});
+            if ( !r ) { err = r.error(); return false; }
+            return true;
+          }
+          const auto r = level::levelBuildConeSector(state.level, {});
+          if ( !r ) { err = r.error(); return false; }
+          return true;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildOutliner(); rebuildProperties(); updateEditActions(); }
+    else if ( !err.empty() ) { QMessageBox::warning(this, QStringLiteral("Add Convex Sector"), QString::fromStdString(err)); }
+  });
+  communityGeomMenu->addAction(addConeSphereAction);
+
+  auto *retailHygieneMenu = mapMenu->addMenu("Retail &Hygiene && Scene Exports");
+  retailHygieneMenu->setObjectName("map.retail_hygiene");
+
+  auto *headroomAuditAction = new QAction("Audit Retail &Thing Pool Headroom...", this);
+  headroomAuditAction->setObjectName("map.audit_runtime_headroom");
+  connect(headroomAuditAction, &QAction::triggered, this, [this]() {
+    level::RuntimeHeadroomOptions opts{};
+    opts.resources = &resources_;
+    const auto rep = level::auditRuntimeThingAndPoolHeadroom(document_.level(), &templates_, opts);
+    QMessageBox::information(this, QStringLiteral("Retail Thing Pool Headroom"),
+        QStringLiteral("Placed Things: %1 (exported WORLD THINGS: %2)\nMax active (E/M/H/MP): %3\nEffective dynamic headroom: %4\nCOG spawner calls: %5\nFindings: %6 (%7)")
+            .arg(rep.placedThingCount).arg(rep.exportedWorldThingsHeader)
+            .arg(rep.maxActiveThings).arg(rep.effectiveDynamicHeadroom)
+            .arg(rep.cogDynamicSpawnerCalls).arg(rep.findings.size())
+            .arg(rep.hasErrors() ? QStringLiteral("ERRORS") : QStringLiteral("OK")));
+  });
+  retailHygieneMenu->addAction(headroomAuditAction);
+
+  auto *portalHygieneAction = new QAction("Audit &Portal / Switch / Sky / Sound Hygiene...", this);
+  portalHygieneAction->setObjectName("map.retail_portal_hygiene");
+  connect(portalHygieneAction, &QAction::triggered, this, [this]() {
+    const auto unreachable = level::lintUnreachableActivatedSurfaces(document_.level(), 0.165, 0.102, &resources_);
+    const auto zeroAmb = level::lintZeroAmbientPlayableSectors(document_.level());
+    const auto portal = level::auditPortalAndSkyHygiene(document_.level());
+    const auto sky = level::levelValidateSkyConfiguration(document_.level(), &resources_);
+    const auto sound = level::auditLevelSoundCoverage(document_.level(), &templates_);
+    QMessageBox::information(this, QStringLiteral("Retail & Portal Hygiene Audit"),
+        QStringLiteral("Unreachable Use switches: %1\nZero-ambient playable sectors: %2\nPortal/HOM/fog findings: %3\nSky configuration issues: %4\nSilent interior sectors: %5")
+            .arg(unreachable.size()).arg(zeroAmb.size()).arg(portal.findings.size())
+            .arg(sky.size()).arg(sound.silentSectors.size()));
+  });
+  retailHygieneMenu->addAction(portalHygieneAction);
+
+  auto *liftZeroAmbientAction = new QAction("&Lift Zero-Ambient Sectors to Baked Corner Floor", this);
+  liftZeroAmbientAction->setObjectName("map.lift_zero_ambients");
+  connect(liftZeroAmbientAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() ) return;
+    std::size_t lifted = 0;
+    const bool applied = document_.applyUndoable(
+        "Hygiene: Lift zero-ambient playable sectors",
+        editor::DocumentDirty::Lights,
+        [&lifted](editor::DocumentState &state) -> bool {
+          lifted = level::levelLiftZeroSectorAmbientsToCornerFloor(state.level);
+          return lifted > 0;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildProperties(); updateEditActions(); }
+    QMessageBox::information(this, QStringLiteral("Lift Zero-Ambient Sectors"),
+        QStringLiteral("Updated ambient floor on %1 sector(s).").arg(lifted));
+  });
+  retailHygieneMenu->addAction(liftZeroAmbientAction);
+
+  auto *purgeHiddenMatsAction = new QAction("&Purge Hidden Adjoin Portal Materials", this);
+  purgeHiddenMatsAction->setObjectName("map.purge_hidden_adjoin_mats");
+  connect(purgeHiddenMatsAction, &QAction::triggered, this, [this]() {
+    if ( !documentEditingAllowed() ) return;
+    level::HiddenAdjoinMaterialPurgeResult res{};
+    const bool applied = document_.applyUndoable(
+        "Hygiene: Purge hidden adjoin materials",
+        editor::DocumentDirty::LevelGeometry,
+        [&res](editor::DocumentState &state) -> bool {
+          res = level::levelPurgeHiddenAdjoinMaterials(state.level, true);
+          return res.purgedSurfaceCount > 0;
+        });
+    if ( applied ) { glView_->notifyLevelGeometryChanged(); rebuildProperties(); updateEditActions(); }
+    QMessageBox::information(this, QStringLiteral("Purge Hidden Adjoin Materials"),
+        QStringLiteral("Purged %1 hidden portal surface(s) (%2 -> %3 materials).")
+            .arg(res.purgedSurfaceCount).arg(res.materialsBefore).arg(res.materialsAfter));
+  });
+  retailHygieneMenu->addAction(purgeHiddenMatsAction);
+
+  auto *exportGlbAction = new QAction("Export Level Scene to Binary &glTF 2.0 (.glb)...", this);
+  exportGlbAction->setObjectName("map.export_level_glb");
+  connect(exportGlbAction, &QAction::triggered, this, [this]() {
+    const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Export Binary glTF 2.0 (.glb)"), {},
+        QStringLiteral("glTF Binary (*.glb);;All Files (*)"));
+    if ( outPath.isEmpty() ) return;
+    const auto glb = assets::exportLevelSceneToGlb(document_.level(), &templates_, &resources_, {});
+    if ( !glb )
+    {
+      QMessageBox::warning(this, QStringLiteral("Export Level GLB"), QString::fromStdString(glb.error()));
+      return;
+    }
+    std::ofstream out(outPath.toStdString(), std::ios::binary);
+    out.write(reinterpret_cast<const char *>(glb->data()), static_cast<std::streamsize>(glb->size()));
+    QMessageBox::information(this, QStringLiteral("Export Level GLB"),
+        QStringLiteral("Exported %1 bytes to %2.").arg(glb->size()).arg(outPath));
+  });
+  retailHygieneMenu->addAction(exportGlbAction);
 
   auto *compileMatRecipeAction = new QAction("Compile MAT &Recipe (.redmat.json)...", this);
   compileMatRecipeAction->setObjectName("map.compile_mat_recipe");

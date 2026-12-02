@@ -5,12 +5,15 @@
 
 #include "../../../src/core/tests/assets/raven_bsp_fixture.hpp"
 #include "sed/assets/cog_template_library.hpp"
+#include "sed/assets/cmp.hpp"
 #include "sed/assets/jkl.hpp"
 #include "sed/assets/gob.hpp"
+#include "sed/assets/mat_write.hpp"
 #include "sed/assets/sed.hpp"
 #include "sed/values.hpp"
 
 #include <chrono>
+#include <cstring>
 #include <utility>
 #include <cstdint>
 #include <set>
@@ -305,6 +308,19 @@ void catalogAndDiscovery()
 {
     const std::set<std::string> expected{
         "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_model_lint",
+        "sed_uv_align_edge", "sed_carve_polygon", "sed_hollow_block", "sed_split_oversized_faces",
+        "sed_light_loss_cuts", "sed_cog_wiring_graph", "sed_template_provenance", "sed_mat_convert_16bit", "sed_export_floorplan",
+        "sed_thing_resize", "sed_surface_stamp_decal", "sed_terrain_bake_atlas",
+        "sed_destructible_wall", "sed_slash_grate", "sed_conveyor", "sed_wind_tunnel", "sed_hazard_sector", "sed_teleporter",
+        "sed_preset_capture", "sed_preset_mount",
+        "sed_spline_corridor", "sed_bevel", "sed_cleave_beam", "sed_cut_sector_stairs",
+        "sed_water_fill", "sed_model_topology_op", "sed_simplify_wall_patches",
+        "sed_surface_shell_op", "sed_uv_stitch_chain", "sed_uv_transfer_congruent", "sed_model_uv_project",
+        "sed_scatter_things", "sed_thing_align_surface", "sed_array_sectors", "sed_parity_sector_op",
+        "sed_merge_static_things", "sed_audit_runtime_headroom", "sed_prepare_dynamic_rgb", "sed_compile_lighting_states",
+        "sed_mission_script_assistant", "sed_retail_portal_hygiene",
+        "sed_model_articulation_op", "sed_sky_panorama_op", "sed_gameplay_sight_jump", "sed_par_audio_op",
+        "sed_level_structural_diff", "sed_export_level_glb",
         "sed_lower_split_cogs", "sed_play_from_here", "sed_cog_trace_parse", "sed_model_dissolve",
         "sed_model_transplant_hierarchy", "sed_mat_recipe_compile", "sed_mat_batch_cmp", "sed_mat_fullbright", "sed_terrain_3do_tiles",
         "sed_cutscene_dialogue_script",
@@ -1468,6 +1484,522 @@ void communityParityRoutes()
         check(sed_agent::toJsonString(mcpCraft) == sed_agent::toJsonString(cliCraft)
                 && mcpCraft.find("craftScore") != nullptr && mcpCraft.find("grade") != nullptr,
             "sed_craft_audit matches CLI craft-audit output byte-for-byte");
+
+        // Batch A + Batch B CLI <-> MCP parity routes
+        const auto mcpCogWiring = call("sed_cog_wiring_graph", object(R"({"path":"level.jkl"})"));
+        const auto cliCogWiring = sed_agent::runCommand("cog-wiring-graph", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpCogWiring) == sed_agent::toJsonString(cliCogWiring)
+                && mcpCogWiring.find("nodes") != nullptr && mcpCogWiring.find("tethers") != nullptr,
+            "sed_cog_wiring_graph matches CLI cog-wiring-graph byte-for-byte");
+
+        const auto mcpLightLoss = call("sed_light_loss_cuts", object(R"({"path":"level.jkl"})"));
+        const auto cliLightLoss = sed_agent::runCommand("light-loss-cuts", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpLightLoss) == sed_agent::toJsonString(cliLightLoss)
+                && mcpLightLoss.find("analyzedCount") != nullptr,
+            "sed_light_loss_cuts read-only analysis matches CLI light-loss-cuts byte-for-byte");
+
+        const auto mcpUvAlign = call("sed_uv_align_edge", object(R"({
+            "path": "level.jkl",
+            "request": { "mode": "bottom", "texelsPerUnit": 64.0 },
+            "output": "uv_aligned.jkl"
+        })"));
+        check(mcpUvAlign.find("ok") && mcpUvAlign.find("ok")->boolean
+                && mcpUvAlign.find("surfacesAligned")->number >= 6 && fs::exists(g_workspace / "uv_aligned.jkl"),
+            "sed_uv_align_edge aligns surfaces and writes output level");
+
+        const auto mcpSplitFaces = call("sed_split_oversized_faces", object(R"({
+            "path": "level.jkl",
+            "request": { "maxCorners": 24 },
+            "output": "split_faces.jkl"
+        })"));
+        check(mcpSplitFaces.find("ok") && mcpSplitFaces.find("ok")->boolean
+                && fs::exists(g_workspace / "split_faces.jkl"),
+            "sed_split_oversized_faces runs cleanly and writes output level");
+
+        const auto mcpCarve = call("sed_carve_polygon", object(R"({
+            "path": "level.jkl",
+            "request": { "center": [0.0, 0.0], "radius": 0.4, "sides": 4, "zMin": -1.0, "zMax": 1.0, "wallMaterial": "dflt.mat" },
+            "output": "carved.jkl"
+        })"));
+        check(mcpCarve.find("ok") && mcpCarve.find("ok")->boolean
+                && mcpCarve.find("interiorPiecesDeleted")->number >= 1
+                && fs::exists(g_workspace / "carved.jkl"),
+            "sed_carve_polygon carves convex prism atomically");
+
+        const auto mcpFloorplan = call("sed_export_floorplan", object(R"({
+            "path": "level.jkl",
+            "request": { "mode": "floorplan", "width": 128, "height": 128, "theme": "black-on-white" },
+            "output": "floorplan.png"
+        })"));
+        check(mcpFloorplan.find("ok") && mcpFloorplan.find("ok")->boolean
+                && mcpFloorplan.find("renderedSectorCount")->number >= 1
+                && fs::exists(g_workspace / "floorplan.png"),
+            "sed_export_floorplan renders China-ink floorplan PNG");
+
+        const auto mcpHeightmap = call("sed_export_floorplan", object(R"({
+            "path": "level.jkl",
+            "request": { "mode": "heightmap16", "width": 128, "height": 128 },
+            "output": "heightmap16.png"
+        })"));
+        check(mcpHeightmap.find("ok") && mcpHeightmap.find("ok")->boolean
+                && fs::exists(g_workspace / "heightmap16.png"),
+            "sed_export_floorplan renders 16-bit heightmap PNG");
+
+        writeFile(g_workspace / "prov.tpl", "none none\n_base none size=0.5\nchild _base size=1.0 health=50\n");
+        const auto mcpProv = call("sed_template_provenance", object(R"({
+            "path": "level.jkl",
+            "request": { "templateName": "child", "templateSource": "prov.tpl" }
+        })"));
+        check(mcpProv.find("ok") && mcpProv.find("ok")->boolean
+                && mcpProv.find("chain")->array.size() == 2
+                && mcpProv.find("fieldCount")->number >= 2,
+            "sed_template_provenance resolves root-to-leaf inheritance chain");
+
+        // Create minimal valid indexed8 MAT + CMP fixture to verify sed_mat_convert_16bit
+        sed::assets::CmpPalette pal{};
+        pal[0] = { 0, 0, 0 };
+        pal[1] = { 240, 80, 40 };
+        std::string cmpBytes(832 + 64 * 256, '\0');
+        std::memcpy(cmpBytes.data(), "CMP ", 4);
+        cmpBytes[4] = 30;
+        for ( std::size_t i = 0; i < 256; ++i )
+        {
+            cmpBytes[64 + i * 3 + 0] = static_cast<char>(pal[i].r);
+            cmpBytes[64 + i * 3 + 1] = static_cast<char>(pal[i].g);
+            cmpBytes[64 + i * 3 + 2] = static_cast<char>(pal[i].b);
+        }
+        writeFile(g_workspace / "test_conv.cmp", cmpBytes);
+        sed::assets::RgbaImage img{};
+        img.width = 8;
+        img.height = 8;
+        img.rgba.resize(8u * 8u * 4u);
+        for ( std::size_t p = 0; p < 64; ++p )
+        {
+            img.rgba[p * 4 + 0] = 240;
+            img.rgba[p * 4 + 1] = 80;
+            img.rgba[p * 4 + 2] = 40;
+            img.rgba[p * 4 + 3] = 255;
+        }
+        sed::assets::IndexedMatOptions mbo{};
+        mbo.mipmaps = 1;
+        mbo.dither = false;
+        const auto builtMat = sed::assets::buildIndexedMat({ img }, pal, mbo);
+        writeFile(g_workspace / "test_idx8.mat",
+            std::string(reinterpret_cast<const char*>(builtMat.bytes.data()), builtMat.bytes.size()));
+
+        const auto mcpMat16 = call("sed_mat_convert_16bit", object(R"({
+            "request": { "matPath": "test_idx8.mat", "cmpPath": "test_conv.cmp", "levelCmpPath": "test_conv.cmp" },
+            "output": "test_rgb565.mat"
+        })"));
+        check(mcpMat16.find("ok") && mcpMat16.find("ok")->boolean
+                && mcpMat16.find("paletteMismatch") != nullptr
+                && !mcpMat16.find("paletteMismatch")->find("mismatchWarning")->boolean
+                && fs::exists(g_workspace / "test_rgb565.mat"),
+            "sed_mat_convert_16bit assesses palette mismatch and promotes indexed8 MAT to 16-bit RGB565");
+
+        // Batch C2 CLI <-> MCP parity routes
+        const auto mcpDecal = call("sed_surface_stamp_decal", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "sector": 0, "surface": 0,
+                "overrideWidth": 32, "overrideHeight": 32, "mipmaps": 2,
+                "matOutputPath": "baked_decal.mat",
+                "strokes": [ { "worldCenter": [0.0, 0.0, 0.0], "radiusJku": 0.4, "rgb": [220, 40, 30], "strength": 1.0 } ]
+            },
+            "output": "decal_stamped.jkl"
+        })"));
+        check(mcpDecal.find("ok") && mcpDecal.find("ok")->boolean
+                && fs::exists(g_workspace / "baked_decal.mat")
+                && fs::exists(g_workspace / "decal_stamped.jkl"),
+            "sed_surface_stamp_decal bakes deduplicated 16-bit MAT and updates surface UVs");
+
+        const auto mcpAtlas = call("sed_terrain_bake_atlas", object(R"({
+            "request": {
+                "origin": [0, 0, 0], "cellSize": 1.0, "headroom": 2.0,
+                "columns": 1, "rows": 1, "heights": [0],
+                "resolution": 64,
+                "layers": [
+                    { "name": "grass", "solidRgb": [40, 160, 40], "vertexWeights": [1, 1, 0, 0] },
+                    { "name": "rock", "solidRgb": [120, 110, 100], "vertexWeights": [0, 0, 1, 1] }
+                ]
+            },
+            "output": "terrain_atlas.mat"
+        })"));
+        check(mcpAtlas.find("ok") && mcpAtlas.find("ok")->boolean
+                && mcpAtlas.find("width")->number == 64
+                && fs::exists(g_workspace / "terrain_atlas.mat"),
+            "sed_terrain_bake_atlas bakes multi-layer RGB565 terrain MAT");
+
+        const auto mcpConveyor = call("sed_conveyor", object(R"({
+            "path": "level.jkl",
+            "request": { "surfaces": [ {"sector": 0, "surface": 0} ], "worldDirection": [1, 0, 0], "speed": 1.5 },
+            "output": "conveyor.jkl"
+        })"));
+        check(mcpConveyor.find("ok") && mcpConveyor.find("ok")->boolean
+                && fs::exists(g_workspace / "conveyor.jkl"),
+            "sed_conveyor wires 00_conveyor.cog on target surface");
+
+        const auto mcpWind = call("sed_wind_tunnel", object(R"({
+            "path": "level.jkl",
+            "request": { "sectors": [0], "direction": [0, 0, 1], "speed": 4.0 },
+            "output": "wind.jkl"
+        })"));
+        check(mcpWind.find("ok") && mcpWind.find("ok")->boolean
+                && fs::exists(g_workspace / "wind.jkl"),
+            "sed_wind_tunnel wires red_wind.cog and SectorThrust");
+
+        const auto mcpHazard = call("sed_hazard_sector", object(R"({
+            "path": "level.jkl",
+            "request": { "sectors": [0], "kind": "lava", "damagePerTick": 12.0, "tickIntervalSec": 0.5 },
+            "output": "hazard.jkl"
+        })"));
+        check(mcpHazard.find("ok") && mcpHazard.find("ok")->boolean
+                && fs::exists(g_workspace / "hazard.jkl"),
+            "sed_hazard_sector configures lava hazard sector and red_hazard.cog");
+
+        const auto mcpTeleport = call("sed_teleporter", object(R"({
+            "path": "level.jkl",
+            "request": { "sectorA": 0, "sectorB": 0, "positionA": [-0.3, 0, 0], "positionB": [0.3, 0, 0], "twoWay": true },
+            "output": "teleporter.jkl"
+        })"));
+        check(mcpTeleport.find("ok") && mcpTeleport.find("ok")->boolean
+                && mcpTeleport.find("padAThing")->number >= 0
+                && mcpTeleport.find("padBThing")->number >= 0
+                && fs::exists(g_workspace / "teleporter.jkl"),
+            "sed_teleporter spawns ghost pads and wires red_teleport.cog");
+
+        writeFile(g_workspace / "resize.tpl", "none none\nghost none size=0.1 movesize=0.1 height=0.2\n");
+        const auto mcpResize = call("sed_thing_resize", object(R"({
+            "path": "teleporter.jkl",
+            "request": { "thing": 0, "scale": 1.5, "templateSource": "resize.tpl" }
+        })"));
+        check(mcpResize.find("ok") && mcpResize.find("ok")->boolean
+                && stringField(mcpResize, "sourceTemplateName") == "ghost"
+                && !stringField(mcpResize, "derivedTemplateName").empty(),
+            "sed_thing_resize plans deep scaled variant for Thing 0");
+
+        const auto mcpPresetCap = call("sed_preset_capture", object(R"({
+            "path": "level.jkl",
+            "request": { "sectors": [0], "mountingFace": {"sector": 0, "surface": 2}, "name": "test_room", "format": "json" },
+            "output": "test_room.redpreset"
+        })"));
+        check(mcpPresetCap.find("ok") && mcpPresetCap.find("ok")->boolean
+                && !stringField(mcpPresetCap, "manifestSha256Hex").empty()
+                && fs::exists(g_workspace / "test_room.redpreset"),
+            "sed_preset_capture writes SHA-256-verified .redpreset JSON assembly");
+
+        // Batch C1 CLI <-> MCP parity routes
+        const auto mcpSpline = call("sed_spline_corridor", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "mode": "sector",
+                "knots": [ { "position": [4, 0, 0] }, { "position": [8, 2, 0] }, { "position": [12, 0, 0] } ],
+                "segments": 6, "crossSectionSides": 6, "width": 0.8, "height": 0.8
+            },
+            "output": "spline_corridor.jkl"
+        })"));
+        check(mcpSpline.find("ok") && mcpSpline.find("ok")->boolean
+                && mcpSpline.find("createdSectorCount")->number == 6
+                && fs::exists(g_workspace / "spline_corridor.jkl"),
+            "sed_spline_corridor sweeps Bishop-frame convex corridor sectors");
+
+        const auto mcpBevel = call("sed_bevel", object(R"({
+            "path": "level.jkl",
+            "request": { "mode": "edges", "edges": [ { "sector": 0, "surface": 0, "edge": 0 } ], "width": 0.1 },
+            "output": "beveled.jkl"
+        })"));
+        check(mcpBevel.find("ok") && mcpBevel.find("ok")->boolean
+                && mcpBevel.find("edgesBeveled")->number == 1
+                && fs::exists(g_workspace / "beveled.jkl"),
+            "sed_bevel chamfers solid sector edges symmetrically");
+
+        const auto mcpSpiral = call("sed_cut_sector_stairs", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "mode": "spiral",
+                "center": [5, 5, 0], "innerRadius": 0.3, "outerRadius": 1.2,
+                "steps": 6, "rise": 0.12, "headroom": 1.2, "solidCenterPost": true
+            },
+            "output": "spiral_stairs.jkl"
+        })"));
+        check(mcpSpiral.find("ok") && mcpSpiral.find("ok")->boolean
+                && mcpSpiral.find("stepSectorCount")->number == 6
+                && fs::exists(g_workspace / "spiral_stairs.jkl"),
+            "sed_cut_sector_stairs builds enclosed spiral stairs");
+
+        const auto mcpWater = call("sed_water_fill", object(R"({
+            "path": "level.jkl",
+            "request": { "sourceSector": 0, "targetSurfaceZ": -0.2 },
+            "output": "water_filled.jkl"
+        })"));
+        check(mcpWater.find("ok") && mcpWater.find("ok")->boolean
+                && mcpWater.find("submergedSectorCount")->number >= 1
+                && fs::exists(g_workspace / "water_filled.jkl"),
+            "sed_water_fill solves hydrostatic pool and bakes underwater sector");
+
+        const auto mcpPrimLod2 = call("sed_model_topology_op", object(R"({
+            "request": { "op": "appendPrimitive", "kind": "box", "meshName": "crate_lod", "extents": [1, 1, 1], "lodCount": 2 },
+            "output": "prim_box_lod2.3do"
+        })"));
+        check(mcpPrimLod2.find("ok") && mcpPrimLod2.find("ok")->boolean
+                && mcpPrimLod2.find("lodCount")->number == 2
+                && fs::exists(g_workspace / "prim_box_lod2.3do"),
+            "sed_model_topology_op creates multi-LOD primitive 3DO");
+
+        const auto mcpPrim3do = call("sed_model_topology_op", object(R"({
+            "request": { "op": "appendPrimitive", "kind": "box", "meshName": "crate", "extents": [1, 1, 1], "lodCount": 1 },
+            "output": "prim_box.3do"
+        })"));
+        check(mcpPrim3do.find("ok") && mcpPrim3do.find("ok")->boolean
+                && fs::exists(g_workspace / "prim_box.3do"),
+            "sed_model_topology_op creates single-LOD primitive 3DO");
+
+        const auto mcpMirror3do = call("sed_model_topology_op", object(R"({
+            "path": "prim_box.3do",
+            "request": { "op": "mirror", "axis": "x" },
+            "output": "prim_box_mirrored.3do"
+        })"));
+        check(mcpMirror3do.find("ok") && mcpMirror3do.find("ok")->boolean
+                && fs::exists(g_workspace / "prim_box_mirrored.3do"),
+            "sed_model_topology_op mirrors 3DO with outward winding");
+
+        const auto mcpSimp = call("sed_simplify_wall_patches", object(R"({
+            "path": "level.jkl",
+            "request": { "sectors": [0] },
+            "output": "simplified_walls.jkl"
+        })"));
+        check(mcpSimp.find("ok") && mcpSimp.find("ok")->boolean
+                && fs::exists(g_workspace / "simplified_walls.jkl"),
+            "sed_simplify_wall_patches simplifies coplanar wall patches cleanly");
+
+        // Batch D1 CLI <-> MCP parity routes
+        const auto mcpInset = call("sed_surface_shell_op", object(R"({
+            "path": "level.jkl",
+            "request": { "op": "inset-plane", "target": {"sector": 0, "surface": 2}, "setback": 0.1 },
+            "output": "inset_plane.jkl"
+        })"));
+        check(mcpInset.find("ok") && mcpInset.find("ok")->boolean
+                && mcpInset.find("borderQuadCount")->number == 4
+                && fs::exists(g_workspace / "inset_plane.jkl"),
+            "sed_surface_shell_op inset-plane creates 4 convex border quads");
+
+        const auto mcpSpire = call("sed_surface_shell_op", object(R"({
+            "path": "level.jkl",
+            "request": { "op": "extrude-to-point", "source": {"sector": 0, "surface": 0}, "length": 1.0 },
+            "output": "spire.jkl"
+        })"));
+        check(mcpSpire.find("ok") && mcpSpire.find("ok")->boolean
+                && mcpSpire.find("createdSector")->number >= 1
+                && fs::exists(g_workspace / "spire.jkl"),
+            "sed_surface_shell_op extrude-to-point creates convex adjoined pyramid sector");
+
+        const auto mcpStitch = call("sed_uv_stitch_chain", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "anchor": {"sector": 0, "surface": 2},
+                "targets": [ {"sector": 0, "surface": 3}, {"sector": 0, "surface": 4}, {"sector": 0, "surface": 5} ]
+            },
+            "output": "uv_stitched.jkl"
+        })"));
+        check(mcpStitch.find("ok") && mcpStitch.find("ok")->boolean
+                && mcpStitch.find("stitchedCount")->number >= 2
+                && fs::exists(g_workspace / "uv_stitched.jkl"),
+            "sed_uv_stitch_chain unfolds multi-hop BFS UV chain seamlessly");
+
+        const auto mcpTransfer = call("sed_uv_transfer_congruent", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "source": {"sector": 0, "surface": 2},
+                "targets": [ {"sector": 0, "surface": 3} ],
+                "copyFields": ["uvScale"]
+            },
+            "output": "uv_transferred.jkl"
+        })"));
+        check(mcpTransfer.find("ok") && mcpTransfer.find("ok")->boolean
+                && mcpTransfer.find("transferredCount")->number == 1
+                && fs::exists(g_workspace / "uv_transferred.jkl"),
+            "sed_uv_transfer_congruent matches congruent N-gon and transfers UVs");
+
+        const auto mcpModelUv = call("sed_model_uv_project", object(R"({
+            "path": "prim_box.3do",
+            "request": { "mode": "box-auto", "space": "mesh-local", "texelsPerUnit": 64.0 },
+            "output": "prim_box_uv.3do"
+        })"));
+        check(mcpModelUv.find("ok") && mcpModelUv.find("ok")->boolean
+                && mcpModelUv.find("facesProjected")->number >= 6
+                && fs::exists(g_workspace / "prim_box_uv.3do"),
+            "sed_model_uv_project runs ForceRemap BoxAuto projection on 3DO");
+
+        const auto mcpScatter = call("sed_scatter_things", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "seed": 42,
+                "surfaces": [ {"sector": 0, "surface": 1}, {"sector": 0, "surface": 0} ],
+                "templateNames": ["ghost"],
+                "targetCount": 4,
+                "minSpacing": 0.1,
+                "wallMargin": 0.05,
+                "maxSlopeDegrees": 90.0
+            },
+            "output": "scattered.jkl"
+        })"));
+        check(mcpScatter.find("ok") && mcpScatter.find("ok")->boolean
+                && mcpScatter.find("placedCount")->number >= 1
+                && fs::exists(g_workspace / "scattered.jkl"),
+            "sed_scatter_things places deterministic Poisson-spaced Things");
+
+        const auto mcpAlign = call("sed_thing_align_surface", object(R"({
+            "path": "teleporter.jkl",
+            "request": {
+                "things": [0],
+                "mode": "move2sc",
+                "sectorIndex": 0
+            },
+            "output": "aligned_thing.jkl"
+        })"));
+        check(mcpAlign.find("ok") && mcpAlign.find("ok")->boolean
+                && mcpAlign.find("alignedCount")->number == 1
+                && fs::exists(g_workspace / "aligned_thing.jkl"),
+            "sed_thing_align_surface aligns Thing to sector center");
+
+        const auto mcpArray = call("sed_array_sectors", object(R"({
+            "path": "level.jkl",
+            "request": { "mode": "linear", "sectors": [0], "count": 3, "step": [2.0, 0.0, 0.0] },
+            "output": "array_sectors.jkl"
+        })"));
+        check(mcpArray.find("ok") && mcpArray.find("ok")->boolean
+                && mcpArray.find("createdSectorCount")->number == 2
+                && fs::exists(g_workspace / "array_sectors.jkl"),
+            "sed_array_sectors builds linear multi-sector pattern array");
+
+        const auto mcpCone = call("sed_parity_sector_op", object(R"({
+            "path": "level.jkl",
+            "request": { "op": "add-cone", "baseCenter": [5, 0, 0], "baseRadius": 1.0, "height": 2.0, "sides": 6 },
+            "output": "cone_sector.jkl"
+        })"));
+        check(mcpCone.find("ok") && mcpCone.find("ok")->boolean
+                && mcpCone.find("createdSector")->number >= 1
+                && fs::exists(g_workspace / "cone_sector.jkl"),
+            "sed_parity_sector_op builds closed convex cone sector");
+
+        // Batch D2 + Batch E1 CLI <-> MCP parity routes
+        const auto mcpHeadroom = call("sed_audit_runtime_headroom", object(R"({"path":"level.jkl"})"));
+        check(mcpHeadroom.find("ok") && mcpHeadroom.find("ok")->boolean
+                && mcpHeadroom.find("placedThingCount") != nullptr
+                && !mcpHeadroom.find("hasErrors")->boolean,
+            "sed_audit_runtime_headroom reports retail slot headroom cleanly");
+
+        const auto mcpMergePlan = call("sed_merge_static_things", object(R"({
+            "path": "level.jkl",
+            "request": { "apply": false }
+        })"));
+        check(mcpMergePlan.find("ok") && mcpMergePlan.find("ok")->boolean
+                && mcpMergePlan.find("clusterCount") != nullptr,
+            "sed_merge_static_things plans static 3DO merging cleanly");
+
+        const auto mcpLStates = call("sed_compile_lighting_states", object(R"({
+            "request": {
+                "states": [
+                    { "name": "normal", "levelPath": "level.jkl", "wallCels": [ { "sector": 0, "surface": 2, "cel": 0 } ] },
+                    { "name": "alert", "levelPath": "level.jkl", "wallCels": [ { "sector": 0, "surface": 2, "cel": 1 } ] }
+                ]
+            }
+        })"));
+        check(mcpLStates.find("ok") && mcpLStates.find("ok")->boolean
+                && mcpLStates.find("stateCount")->number == 2
+                && mcpLStates.find("cogCount")->number >= 1,
+            "sed_compile_lighting_states compiles finite lighting state COGs");
+
+        const auto mcpGoals = call("sed_mission_script_assistant", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "op": "goals-uni",
+                "goalBase": 1000,
+                "goals": [ { "text": "Enter room", "triggerKind": "reach-sector", "targetIndex": 0 } ],
+                "uniOutputPath": "cogstrings.uni"
+            },
+            "output": "mission_goals.jkl"
+        })"));
+        check(mcpGoals.find("ok") && mcpGoals.find("ok")->boolean
+                && fs::exists(g_workspace / "cogstrings.uni")
+                && fs::exists(g_workspace / "mission_goals.jkl"),
+            "sed_mission_script_assistant authors goals COG and cogstrings.uni");
+
+        const auto mcpHygiene = call("sed_retail_portal_hygiene", object(R"({
+            "path": "level.jkl",
+            "request": { "liftZeroAmbients": true, "purgeHiddenAdjoinMaterials": true },
+            "output": "hygiene_repaired.jkl"
+        })"));
+        check(mcpHygiene.find("ok") && mcpHygiene.find("ok")->boolean
+                && fs::exists(g_workspace / "hygiene_repaired.jkl"),
+            "sed_retail_portal_hygiene audits and repairs ambient/portal hygiene");
+
+        const auto mcpArtic = call("sed_model_articulation_op", object(R"({
+            "path": "prim_box.3do",
+            "request": { "op": "audit-seams" }
+        })"));
+        check(mcpArtic.find("ok") && mcpArtic.find("ok")->boolean
+                && mcpArtic.find("jointsInspected") != nullptr
+                && mcpArtic.find("hasGaps") != nullptr && !mcpArtic.find("hasGaps")->boolean,
+            "sed_model_articulation_op audits 3DO seams and hierarchy links");
+
+        const auto mcpSkyVal = call("sed_sky_panorama_op", object(R"({
+            "path": "level.jkl",
+            "request": { "op": "validate" }
+        })"));
+        check(mcpSkyVal.find("ok") && mcpSkyVal.find("ok")->boolean
+                && mcpSkyVal.find("issueCount") != nullptr,
+            "sed_sky_panorama_op validates level sky configuration");
+
+        const auto mcpSkyRes = call("sed_sky_panorama_op", object(R"({
+            "request": { "op": "resample", "solidRgb": [40, 80, 140], "sourceSize": 32, "targetSize": 32 },
+            "output": "sky_resampled.mat"
+        })"));
+        check(mcpSkyRes.find("ok") && mcpSkyRes.find("ok")->boolean
+                && fs::exists(g_workspace / "sky_resampled.mat"),
+            "sed_sky_panorama_op resamples panorama to 16-bit RGB565 MAT");
+
+        const auto mcpJump = call("sed_gameplay_sight_jump", object(R"({
+            "path": "level.jkl",
+            "request": { "op": "jump-arc", "startPos": [0, 0, 0], "horizontalDir": [0, 1, 0], "startSector": 0, "preset": "run-jump" }
+        })"));
+        check(mcpJump.find("ok") && mcpJump.find("ok")->boolean
+                && mcpJump.find("landed")->boolean,
+            "sed_gameplay_sight_jump traces sphere-swept ballistic jump arc");
+
+        const auto mcpPar = call("sed_par_audio_op", object(R"({
+            "request": { "op": "par-build", "shape": "sphere", "generatedCount": 16, "shapeRadius": 0.4, "assetStem": "testcloud" },
+            "output": "testcloud.par"
+        })"));
+        check(mcpPar.find("ok") && mcpPar.find("ok")->boolean
+                && mcpPar.find("vertexCount")->number == 16
+                && fs::exists(g_workspace / "testcloud.par"),
+            "sed_par_audio_op generates Sith ASCII .par particle cloud");
+
+        const auto mcpSound = call("sed_par_audio_op", object(R"({
+            "path": "level.jkl",
+            "request": { "op": "audit-sound-reach" }
+        })"));
+        check(mcpSound.find("ok") && mcpSound.find("ok")->boolean
+                && mcpSound.find("silentSectorCount") != nullptr,
+            "sed_par_audio_op audits 3D sound coverage across sectors");
+
+        const auto mcpDiff = call("sed_level_structural_diff", object(R"({
+            "before": "level.jkl",
+            "after": "cone_sector.jkl"
+        })"));
+        check(mcpDiff.find("ok") && mcpDiff.find("ok")->boolean
+                && mcpDiff.find("recordCount")->number >= 1,
+            "sed_level_structural_diff detects added sector structurally");
+
+        const auto mcpGlb = call("sed_export_level_glb", object(R"({
+            "path": "level.jkl",
+            "output": "scene.glb"
+        })"));
+        check(mcpGlb.find("ok") && mcpGlb.find("ok")->boolean
+                && mcpGlb.find("outputBytes")->number > 32
+                && fs::exists(g_workspace / "scene.glb"),
+            "sed_export_level_glb exports self-contained binary glTF 2.0 (.glb)");
     }
 }
 } // namespace

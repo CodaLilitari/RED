@@ -1,13 +1,16 @@
 #include "sed/assets/model_parsec_lint.hpp"
 
+#include "sed/geometry.hpp"
 #include "sed/text.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iomanip>
 #include <map>
 #include <numbers>
 #include <set>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,6 +24,63 @@ constexpr std::size_t kRetailMax3doMeshes = 256u;
 constexpr std::size_t kRetailMax3doNodes = 256u;
 constexpr std::size_t kRetailMax3doMeshFaces = 512u;
 constexpr std::size_t kRetailMax3doMeshVertices = 512u;
+constexpr double kRadiusReachTolerance = 1e-4;
+
+bool isFinitePoint3(const double x, const double y, const double z) noexcept
+{
+    return std::isfinite(x) && std::isfinite(y) && std::isfinite(z);
+}
+
+bool isFiniteVec3(const TVector& v) noexcept
+{
+    return isFinitePoint3(v.x, v.y, v.z);
+}
+
+TVector transformVertexThroughNodeHierarchy(
+    const Model3doVertex& v,
+    const Model3doNode& node,
+    const std::vector<Model3doNode>& nodes) noexcept
+{
+    TVector p{ v.x + node.pivot.x, v.y + node.pivot.y, v.z + node.pivot.z };
+    p = TMatrix43::CreateRotate(node.rotation).TransformVector(p);
+    p = p + node.position;
+
+    std::int32_t parent = node.parent;
+    std::size_t depth = 0;
+    while ( parent != -1
+        && parent >= 0
+        && static_cast<std::size_t>(parent) < nodes.size()
+        && depth < nodes.size() )
+    {
+        const Model3doNode& parentNode = nodes[static_cast<std::size_t>(parent)];
+        p = TMatrix43::CreateRotate(parentNode.rotation).TransformVector(p);
+        p = p + parentNode.position;
+        parent = parentNode.parent;
+        ++depth;
+    }
+    return p;
+}
+
+double declaredModelBoundingRadius(const Model3do& model) noexcept
+{
+    if ( model.authoredModelRadius.has_value() )
+    {
+        const double authored = *model.authoredModelRadius;
+        if ( std::isfinite(model.radius) && model.radius > 0.0 && std::isfinite(authored) )
+        {
+            return std::min(authored, model.radius);
+        }
+        return authored;
+    }
+    return model.radius;
+}
+
+std::string formatRadiusValue(const double value)
+{
+    std::ostringstream oss;
+    oss << std::fixed << std::setprecision(6) << value;
+    return oss.str();
+}
 
 TVector computeNewellNormal(const Model3doMesh& mesh, const Model3doFace& face) noexcept
 {
@@ -51,6 +111,143 @@ TVector computeNewellNormal(const Model3doMesh& mesh, const Model3doFace& face) 
 
 } // namespace
 
+double computeModel3doVertexReach(
+    const Model3do& model,
+    const std::int32_t geosetIndex) noexcept
+{
+    (void)geosetIndex;
+    double maxReachSq = 0.0;
+
+    if ( model.hierarchyTransformsApplied )
+    {
+        for ( const Model3doMesh& mesh : model.meshes )
+        {
+            for ( const Model3doVertex& v : mesh.vertices )
+            {
+                if ( !isFinitePoint3(v.x, v.y, v.z) )
+                {
+                    continue;
+                }
+                const double distSq = v.x * v.x + v.y * v.y + v.z * v.z;
+                if ( std::isfinite(distSq) && distSq > maxReachSq )
+                {
+                    maxReachSq = distSq;
+                }
+            }
+        }
+        return std::sqrt(maxReachSq);
+    }
+
+    std::vector<bool> meshVisited(model.meshes.size(), false);
+    for ( const Model3doNode& node : model.nodes )
+    {
+        if ( node.mesh < 0 || static_cast<std::size_t>(node.mesh) >= model.meshes.size() )
+        {
+            continue;
+        }
+        const std::size_t mIdx = static_cast<std::size_t>(node.mesh);
+        meshVisited[mIdx] = true;
+        const Model3doMesh& mesh = model.meshes[mIdx];
+        for ( const Model3doVertex& v : mesh.vertices )
+        {
+            if ( !isFinitePoint3(v.x, v.y, v.z) )
+            {
+                continue;
+            }
+            const TVector world = transformVertexThroughNodeHierarchy(v, node, model.nodes);
+            if ( !isFiniteVec3(world) )
+            {
+                continue;
+            }
+            const double distSq = world.lengthSqr();
+            if ( std::isfinite(distSq) && distSq > maxReachSq )
+            {
+                maxReachSq = distSq;
+            }
+        }
+    }
+
+    for ( std::size_t mIdx = 0; mIdx < model.meshes.size(); ++mIdx )
+    {
+        if ( meshVisited[mIdx] )
+        {
+            continue;
+        }
+        for ( const Model3doVertex& v : model.meshes[mIdx].vertices )
+        {
+            if ( !isFinitePoint3(v.x, v.y, v.z) )
+            {
+                continue;
+            }
+            const double distSq = v.x * v.x + v.y * v.y + v.z * v.z;
+            if ( std::isfinite(distSq) && distSq > maxReachSq )
+            {
+                maxReachSq = distSq;
+            }
+        }
+    }
+
+    return std::sqrt(maxReachSq);
+}
+
+bool repairModel3doBoundingRadius(
+    Model3do& model,
+    const double safetyMargin) noexcept
+{
+    const double margin = (std::isfinite(safetyMargin) && safetyMargin >= 0.0) ? safetyMargin : 0.0;
+    bool changed = false;
+
+    for ( Model3doMesh& mesh : model.meshes )
+    {
+        double meshMaxSq = 0.0;
+        for ( const Model3doVertex& v : mesh.vertices )
+        {
+            if ( !isFinitePoint3(v.x, v.y, v.z) )
+            {
+                continue;
+            }
+            const double d2 = v.x * v.x + v.y * v.y + v.z * v.z;
+            if ( std::isfinite(d2) && d2 > meshMaxSq )
+            {
+                meshMaxSq = d2;
+            }
+        }
+        const double meshReach = std::sqrt(meshMaxSq);
+        if ( meshReach > 0.0 )
+        {
+            const double declaredMesh = (mesh.authoredRadius > 0.0) ? mesh.authoredRadius : mesh.radius;
+            if ( !std::isfinite(declaredMesh) || declaredMesh + 1e-9 < meshReach
+                || !std::isfinite(mesh.radius) || mesh.radius + 1e-9 < meshReach )
+            {
+                const double repaired = std::max(
+                    std::isfinite(mesh.radius) ? mesh.radius : 0.0,
+                    meshReach + margin);
+                mesh.radius = repaired;
+                mesh.authoredRadius = repaired;
+                changed = true;
+            }
+        }
+    }
+
+    const double actualReach = computeModel3doVertexReach(model, 0);
+    if ( actualReach > 0.0 )
+    {
+        const double declared = declaredModelBoundingRadius(model);
+        if ( !std::isfinite(declared) || declared + 1e-9 < actualReach
+            || !std::isfinite(model.radius) || model.radius + 1e-9 < actualReach )
+        {
+            const double repaired = std::max(
+                std::isfinite(model.radius) ? model.radius : 0.0,
+                actualReach + margin);
+            model.radius = repaired;
+            model.authoredModelRadius = repaired;
+            changed = true;
+        }
+    }
+
+    return changed;
+}
+
 ModelParsecReport auditModel3doParsec(
     const Model3do& model,
     const ModelParsecOptions& options,
@@ -78,7 +275,7 @@ ModelParsecReport auditModel3doParsec(
             sev, std::move(code), std::move(msg), geosetIndex, meshIdx, faceIdx, nodeIdx });
     };
 
-    // 1. Model-level retail limits & material audits
+    // 1. Model-level retail limits, bounding RADIUS vs hierarchy reach & material audits
     if ( model.meshes.size() > kRetailMax3doMeshes )
     {
         addIssue(ModelLintSeverity::Error, "retailMeshLimit",
@@ -90,6 +287,17 @@ ModelParsecReport auditModel3doParsec(
         addIssue(ModelLintSeverity::Error, "retailNodeLimit",
             "3DO exceeds retail hierarchy node limit (" + std::to_string(model.nodes.size()) + " > "
             + std::to_string(kRetailMax3doNodes) + ").");
+    }
+
+    const double actualReach = computeModel3doVertexReach(model, geosetIndex);
+    const double declaredRadius = declaredModelBoundingRadius(model);
+    if ( actualReach > 0.0
+        && (!std::isfinite(declaredRadius) || declaredRadius + kRadiusReachTolerance < actualReach) )
+    {
+        addIssue(ModelLintSeverity::Warning, "radius_smaller_than_vertex_reach",
+            "3DO header RADIUS (" + formatRadiusValue(std::isfinite(declaredRadius) ? declaredRadius : 0.0)
+            + ") is smaller than actual hierarchy vertex reach (" + formatRadiusValue(actualReach)
+            + "); retail Sith may clip or cull this model early.");
     }
 
     std::vector<bool> materialUsed(model.materials.size(), false);

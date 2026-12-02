@@ -2178,6 +2178,25 @@ if(WIN32)
     "QT_SCREEN_SCALE_FACTORS=2" "QT_SCALE_FACTOR_ROUNDING_POLICY=PassThrough" "SED_TEST_EXPECTED_DPR=2")
 endif()
 
+add_executable(sed_app_goblin_holocron_ui_tests
+  tests/goblin_holocron_ui_tests.cpp
+  src/render/grid/viewport_grid_utils.cpp
+  src/ui/checks/level_check_utils.cpp
+  src/ui/components/ui_decimal_format.cpp
+  ${_sed_package_decimal_moc}
+)
+target_include_directories(sed_app_goblin_holocron_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(sed_app_goblin_holocron_ui_tests PRIVATE
+  sed_core
+  Qt${QT_VERSION_MAJOR}::Widgets
+)
+add_test(NAME sed_app_goblin_holocron_ui COMMAND sed_app_goblin_holocron_ui_tests)
+set_tests_properties(sed_app_goblin_holocron_ui PROPERTIES
+  ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+  LABELS "unit;module;qt;offscreen"
+  RESOURCE_LOCK sed_gui_settings
+  TIMEOUT 60)
+
 add_test(NAME sed_app_editing_rejection COMMAND sed_app_main_window_tests --editing-rejection)
 set_tests_properties(sed_app_editing_rejection PROPERTIES
   ENVIRONMENT "QT_QPA_PLATFORM=offscreen" LABELS "module;integration;qt;offscreen"

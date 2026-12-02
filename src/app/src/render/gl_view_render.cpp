@@ -8258,6 +8258,7 @@ void GlView::paintGL()
     drawArchitecturalLightingOwnerGizmos(mvp);
     drawSelectedLightRange(mvp);
     drawSectorThrustGizmos(mvp, eye);
+    drawCogWiringOverlay(mvp);
     drawTransformGizmo(proj, view, eye, target);
 
     // Thing-frame/path edit overlay: draw frame points/segments for the active thing.

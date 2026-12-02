@@ -22,9 +22,46 @@ with the agent's equivalent where there is one.
 | Save / Save As (.sed, .jkl, .ndy, .jed) | `apply` (format kept, or `outputFormat: "jed"`), `convert`, `new` | covered |
 | Export Level as DXF / Import DXF | `export-dxf`, `dxf-inspect`, `dxf-import` | covered |
 | Export Sectors as 3DO / OBJ | `export-sectors-model` (`.3do` and `.obj`, Qt-free in `sed_core`) | covered |
+| Export Clean Floorplan / 16-bit Heightmap PNG | `export-floorplan` (`sed_export_floorplan`: China-ink floorplan + 16-bit heightmap PNG) | covered |
+| Deep Thing Resize Family (`thing_resize_variant`) | `thing-resize` (`sed_thing_resize`: template + 3DO + PUP/KEY + SND/WAV + AI + projectile/explosion scale) | covered |
+| Zero-Z-Fight Surface Decal & Brush Bake | `surface-stamp-decal` (`sed_surface_stamp_decal`: RGB565 MAT composite + UV backup) | covered |
+| Multi-Layer Terrain Splat Atlas Bake | `terrain-bake-atlas` (`sed_terrain_bake_atlas`: barycentric K-layer RGB565 MAT bake) | covered |
+| GeoSith Gameplay Assistants (Destructible Wall, Slash Grate, Conveyor, Wind, Hazard, Teleporter) | `destructible-wall` / `slash-grate` / `conveyor` / `wind-tunnel` / `hazard-sector` / `teleporter` (`sed_destructible_wall` .. `sed_teleporter`) | covered |
+| Wall-Mounted `.redpreset` Assemblies | `preset-capture`, `preset-mount` (`sed_preset_capture`, `sed_preset_mount`: SHA-256 verified capture & wall-aligned portal mount) | covered |
+| 3D Bishop-Frame Spline Corridors, Prefab Bend & Walkstruct Tubes | `spline-corridor` (`sed_spline_corridor`: open/closed convex sectors, bent chains, clipped 3DO tubes) | covered |
+| Sector Edge Chamfer & Tapered Portal Collar Bevel | `bevel` (`sed_bevel`: symmetric dihedral edge chamfer + flush-aware tapered frustum portal collars) | covered |
+| Enclosed 3D Beam/Pillar/Duct Cleave | `cleave-beam` (`sed_cleave_beam`: Oriented Bounding Prism lateral shielding + convex hull beam cleave) | covered |
+| Smooth Ramp Sector Stairs & Enclosed Spiral Stairs | `cut-sector-stairs` (`sed_cut_sector_stairs`: non-snagging invisible ramp stairs + riser-gap spiral stairs) | covered |
+| Hydrostatic & Sloped Spillway Water Fill Solver | `water-fill` (`sed_water_fill`: flood-solved pools/spillways, <=1 cleave/sector, 3-band wade footsteps, SectorThrust COG) | covered |
+| Native 3DO Modeling Ops (Primitives, Cleave, Extrude, Dissolve, Mirror) | `model-topology-op` (`sed_model_topology_op`: Box/Cylinder/Sphere/Pyramid LODs, crack-free cleave, extrude, dissolve, mirror) | covered |
+| Coplanar Wall Patch Simplification | `simplify-wall-patches` (`sed_simplify_wall_patches`: minimal convex wall polygons preserving portals, UVs, and PlacedCog bindings) | covered |
+| Surface Inset, Point Extrude, Transsectoral Shell & Profile Lathe | `surface-shell-op` (`sed_surface_shell_op`: `inset-plane`, `extrude-to-point`, `build-shell`, `revolve-profile`) | covered |
+| Multi-Hop BFS UV Chain Stitching | `uv-stitch-chain` (`sed_uv_stitch_chain`: rigid edge-hinge unfolding preserving corner lights + closed-loop seam delta) | covered |
+| Congruent N-gon UV Transfer (`Copy_SF`) | `uv-transfer-congruent` (`sed_uv_transfer_congruent`: cyclic-shift + reflection matching preserving lights) | covered |
+| 3DO UV Projection (`ForceRemap`) | `model-uv-project` (`sed_model_uv_project`: 6-way ortho, BoxAuto, Cylindrical, Spherical within <=768 TVs/mesh) | covered |
+| Deterministic Surface Scatter Brush | `scatter-things` (`sed_scatter_things`: SplitMix64 + Poisson spacing, slope/margin guards, normal alignment) | covered |
+| Thing Surface / Sector Alignment (`Move2SC`/`Move2SF`/`Rotate2SF`) | `thing-align-surface` (`sed_thing_align_surface`: quadrant-safe Sith PYR normal alignment + support clearance) | covered |
+| Multi-Sector Pattern Arrays & Oriented Radial Thing Arrays | `array-sectors` (`sed_array_sectors`: linear/grid/radial sector cloning + portal auto-adjoining, radial Thing arrays) | covered |
+| Parity Sector Builders & Dissolve (`addCone`/`addSphere`/Quickhull/Dissolve) | `parity-sector-op` (`sed_parity_sector_op`: `add-cone`, `add-sphere`, `sector-from-points`, `dissolve-vertex`, `delete-surface-merge`) | covered |
+| Static 3DO Thing Merge & Schema-Typed COG Renumbering | `merge-static-things` (`sed_merge_static_things`: SAH/k-means cluster merge + COG Thing slot remapping) | covered |
+| Retail World-Things Slot & Dynamic Headroom Audit | `audit-runtime-headroom` (`sed_audit_runtime_headroom`: 640-slot ceiling, E/M/H/MP active counts, spawner audit, buffer clamp) | covered |
+| MotS `4N` Dynamic RGB Storage Prep (`LIGHT-04`) | `prepare-dynamic-rgb` (`sed_prepare_dynamic_rgb`: reversible corner-0 `LightingAdjustmentEntry`) | covered |
+| Finite Multi-State Crossfade Lighting Compiler | `compile-lighting-states` (`sed_compile_lighting_states`: symbol-budget-chunked master + worker COGs) | covered |
+| Mission Script Assistants (`Goal!` / `PathFinder` / `CutMaster2`) | `mission-script-assistant` (`sed_mission_script_assistant`: `goals-uni`, `actor-patrol`, `timeline-cutscene`) | covered |
+| Retail & Portal Hygiene (`EWOK` / `Sky Flagger` / COG Perf Lints) | `retail-portal-hygiene` (`sed_retail_portal_hygiene`: Use reach, COG label-shadow/pulse lints, zero-ambient lift, hidden portal MAT purge, sky flags) | covered |
+| Articulated 3DO Rigging & >64-HNode Companion Split | `model-articulation-op` (`sed_model_articulation_op`: `audit-seams`, `insert-plug`, `stance-reanchor`, `companion-split`) | covered |
+| Sky Projection, Validation & `256x256` Panorama Resampler | `sky-panorama-op` (`sed_sky_panorama_op`: `validate`, `preview`, `resample`) | covered |
+| AI Sight, Ballistic Jump Arc, Snell/TIR Water Rays & `LEVELGEO` Blockers | `gameplay-sight-jump` (`sed_gameplay_sight_jump`: `ai-sight`, `jump-arc`, `water-optical-ray`, `static-levelgeo-blockers`) | covered |
+| Sith `.par` Particle Clouds & Doppler/Underwater Spatial Audio | `par-audio-op` (`sed_par_audio_op`: `par-build`, `audit-sound-reach`, `spatial-sound-emitter`) | covered |
+| Compaction-Immune Structural Level Diff | `level-structural-diff` (`sed_level_structural_diff`: persistent ID + 3D AABB/vertex IoU >= 0.85 matcher) | covered |
+| Binary glTF 2.0 (`.glb`) Level Scene Export | `export-level-glb` (`sed_export_level_glb`: Y-up, deduplicated PNGs, `COLOR_0` lighting, 3DO hierarchies, cameras) | covered |
 | Export Heightmap Terrain Model (3DO) | `terrain-3do`, `terrain-3do-tiles` | covered |
 | Mount Archive / Add Resource Root | per request: `resourceArchives`, `resourceRoots`, `gobs` | covered |
 | Level Statistics / Health / Craft Critic | `statistics`, `level-metrics`, `craft-audit` (`sed_craft_audit`) | covered (agent has full Anti-1997 Craft Critic; see `docs/lumen_grade_workflow.md`) |
+| Adaptive Lighting-Loss Cuts & `FULLYLIT` Bounce | `light-loss-cuts` (`sed_light_loss_cuts`) | covered |
+| Spatial COG Wiring Overlay / Reverse Lookup | `cog-wiring-graph` (`sed_cog_wiring_graph`) | covered |
+| Template Provenance & Inheritance Inspector | `template-provenance` (`sed_template_provenance`) | covered |
+| Indexed MAT Palette Check & 16-bit RGB565 Promotion | `mat-convert-16bit` (`sed_mat_convert_16bit`) | covered |
 | Save JKL Test / Game Preview | `launch-plan` plans the launch; `snapshot`/`overview` preview the level | partial: the agent does not start the game |
 | Episode / Campaign Editor | Standalone `package-plan` / `package-apply` build a one-level episode GOB | partial agent campaign-authoring coverage; GUI Project Cockpit separately packages multi-level portable projects |
 
@@ -46,7 +83,8 @@ with the agent's equivalent where there is one.
 | Add Sector (cube) | `addBox` | covered |
 | Add Sector (cone, cylinder, sphere) | `addPrism` for an upright room on a regular polygon, 3 to 24 sides | partial: cone and sphere rooms are a gap |
 | Extrude / Build Surface or Sector | `extrudeSurface` | partial: building a surface or sector from picked vertices is a gap |
-| Cleave | `cleaveSurface`, `cleaveSector`, `cleaveSectorByThreeVertices`, `carveSurfaceRect`, `carveWallFixture` (horizontal-first safe wall carving on axis-aligned and angled walls) | covered |
+| Cleave / Carve / Hollow / Split >24-Corner Faces | `cleaveSurface`, `cleaveSector`, `cleaveSectorByThreeVertices`, `carveSurfaceRect`, `carveWallFixture`, `carve-polygon` (`sed_carve_polygon`), `hollow-block` (`sed_hollow_block`), `split-oversized-faces` (`sed_split_oversized_faces`) | covered |
+| Edge-Pinned Slope & Pipe UV Alignment | `uv-align-edge` (`sed_uv_align_edge`: `mode=bottom` or `mode=edge`) | covered |
 | Adjoin / Connect Surfaces | `adjoinSurfaces`, `connectSurfaces` | covered |
 | Unadjoin | `unadjoinSurfaces` | covered |
 | Fit and Adjoin | `fitAndAdjoin` | covered |

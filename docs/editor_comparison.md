@@ -65,7 +65,7 @@ These sources establish the shared foundation; they should remain credited when 
 | **NJED 0.973** | JED-derived editing with mouse-look/fly controls, WASD movement, grid/sensitivity controls and MAT thumbnails. | RED adds resource provenance, broader integrated content tools, reviewed automation and a JED/NJED workspace preset. The preset is not a measured guarantee of identical muscle memory. |
 | **JKEdit** | Direct textured construction, split/extrude/carve tools, automatic doors and elevators, Test Level, episode and multiple-level editing. | RED combines these familiar production goals with its shared editor/agent core, resource review and preservation contracts. Native JKEdit-project migration and its complete schema remain unverified. |
 | **NED / Smith** | The author identifies NED as a C# transcription of JED. Smith documents JED/ZED integration with bidirectional camera synchronization, engine timings, COG VM diagnostics, physics-frame recordings and portal/BVH inspection. | RED provides a reviewed source/package/scenario/receipt workflow and its own editor/agent tools. Smith's author describes incomplete gameplay compatibility; its diagnostic observations do not qualify retail JK/MotS. |
-| **GeoSith** | In-game OpenJKDF2 editing, F8 edit/play, host-approved multiplayer coediting, Undo/Redo, browsers, spline/terrain and gameplay generators, bounded direct 3DO mesh editing, template/episode tools and GOB saves. | RED supplies a standalone numeric Model Studio and CLI/MCP workflow with preservation and target-evidence contracts. Its native UV/mesh-transform automation retains all admitted source LODs and hierarchy. GeoSith's interactive in-engine mesh authoring and live coediting remain distinct workflows; integration is outside RED's roadmap. |
+| **GeoSith** | In-game OpenJKDF2 editing, F8 edit/play, host-approved multiplayer coediting, Undo/Redo, browsers, spline/terrain and gameplay generators, bounded direct 3DO mesh editing, template/episode tools and GOB saves. | RED now ships standalone shared-core, Qt6, and CLI/MCP counterparts for Bishop-frame spline corridors, edge/portal bevels, enclosed beams/smooth stairs, flood-solved water fill, deep resource-family Thing scaling, zero-z-fighting surface decal & terrain atlas MAT baking, Voronoi destructible walls & gameplay/hazard assistants, `.redpreset` wall-mounted assemblies, and native 3DO primitives/cleave/extrude/dissolve/mirror/ForceRemap UV ops alongside preservation and target-evidence contracts. GeoSith's live in-engine F8 authoring and multiplayer coediting remain distinct complementary workflows. |
 | **Holocron** | JK/MotS editor with integrated OpenJKDF2 playtesting and diagnostics for lighting lost between surface corners. | See the [manual comparison](#holocron) for geometry, palette and model workflows. |
 
 ### Source and implementation notes
@@ -84,22 +84,22 @@ generators or campaign support as new to the entire ecosystem.
 **NED/Smith:** the [author's project page][smith] links the NED source and describes Smith's compatibility;
 the [advanced documentation][smith-advanced] describes the integration and diagnostic tools.
 
-**GeoSith** offers a complementary in-engine authoring workflow. Its source is pinned to [0dbad22][geosith]. Selected implementation checks include
-[accepted/speculative documents, host approval, rejection and rollback][geosith-net], and
-[model editing/import/library operations][geosith-models]. Its README requires matching builds among editing peers.
+**GeoSith** offers a complementary in-engine authoring workflow. Its source baseline is pinned to `v2026.11.21` ([6def8f1][geosith]; earlier comparison snapshot `0dbad22`), adding spline corridors, bevels, Thing ReSize scaling, water-fill, surface decals, gameplay hazard/destructible assistants, and assembly presets alongside [accepted/speculative documents, host approval, rejection and rollback][geosith-net] and [model editing/import/library operations][geosith-models]. Its README requires matching builds among editing peers.
 Its model-import workflow uses static rest-pose geometry without imported animation hierarchy or alternate LODs.
 Source presence and declared tests do not establish executed compatibility or a comparative speed result.
 
 ### Holocron
 
-The [v0.2.1 manual](https://jkjunkie.com/holocron/manual.html) documents these workflows. The [distribution directory](https://jkjunkie.com/holocron/) lists Windows and Linux builds. This comparison did not execute them.
+The [v0.2.1-dev179 manual](https://jkjunkie.com/holocron/manual.html) (`2026-12-01`) documents these workflows. The [distribution directory](https://jkjunkie.com/holocron/) lists Windows and Linux builds. This comparison did not execute them.
 
-| Workflow | Holocron manual | RED counterpart |
+| Workflow | Holocron manual (`v0.2.1-dev179`) | RED counterpart |
 | --- | --- | --- |
-| Lighting | [Find walls that lose interior lighting detail, cut and relight them](https://jkjunkie.com/holocron/manual.html#lights). | [Owned Shadow Cuts and bake diagnostics](lighting.md) record cut families, contributions and interpolation spans. Selecting faces by measured interior lighting loss remains unverified in RED. |
-| Portals | [Join overlapping faces](https://jkjunkie.com/holocron/manual.html#building) while retaining texture continuity around the opening. | [Connect tests](../src/core/tests/level/level_connect_contract_tests.cpp) cover partial portal overlap. |
-| Palettes | [Flag a texture’s palette mismatch](https://jkjunkie.com/holocron/manual.html#textures) and offer a full-color copy, a palette switch or the current colors. | [Material Authoring](material_authoring.md) supports indexed and RGB565 output. A placement-time palette warning remains unverified. |
-| Playtest | [F5 starts at the camera and returns to editing](https://jkjunkie.com/holocron/manual.html#playing). | [Project Cockpit](portable_projects.md) runs a named, reviewed scenario and records its inputs. |
+| Lighting | [Find walls that lose interior lighting detail, cut and relight them](https://jkjunkie.com/holocron/manual.html#lights) and bounce emissive surfaces. | [Owned Shadow Cuts and bake diagnostics](lighting.md) plus `analyzeSurfaceLightingLoss`, adaptive `levelCutSurfacesForLightingDetail` (respecting the 24-corner limit with zero T-junction cracks), and `FULLYLIT` surface area-bounce (`light-loss-cuts` / `sed_light_loss_cuts`, Qt `Map > Adaptive Lighting-Loss Cuts`). |
+| Grid & edge UVs | Contextual grid snapping and edge-aligned slope/pipe texture wrapping. | Contextual grid frames along selected wall, surface plane, edge/vertex pair, selection origin, and world reset (`View > Grid`); edge-pinned 1:1 3D slope & pipe UV alignment (`levelAlignUvToBottomEdge` / `levelAlignUvToEdge`, `uv-align-edge` / `sed_uv_align_edge`); vertex-splitting `Unadjoin` with replaced-wall memory, atomic convex `carve-polygon`, and 3D half-space `hollow-block`. |
+| Portals & retail limits | [Join overlapping faces](https://jkjunkie.com/holocron/manual.html#building) while retaining texture continuity and enforcing classic limits. | [Connect tests](../src/core/tests/level/level_connect_contract_tests.cpp) cover partial portal overlap; `levelValidateSurfaceRetailLimits` + `levelSplitOversizedFaces` (`split-oversized-faces` / `sed_split_oversized_faces`) enforce the 24-corner retail limit, guard against opaque-drawn adjoins (`geo=4` without `FF_Transluent`) and runtime-only flags (`0x800`/`0x8000`), tolerate `0.0002` JKU JED T-junctions, and check 3DO header `RADIUS` against articulated hierarchy vertex reach. |
+| Palettes | [Flag a texture’s palette mismatch](https://jkjunkie.com/holocron/manual.html#textures) and offer a full-color copy, a palette switch or the current colors. | [Material Authoring](material_authoring.md) plus `assessIndexedMatPaletteMismatch` and lossless all-cel/all-mip promotion to 16-bit `RGB565`/`ARGB1555` (`mat-convert-16bit` / `sed_mat_convert_16bit`, Qt `Map > Convert Indexed MAT to 16-bit RGB565`). |
+| Inspection & cartography | COG link visibility, template inheritance clarity, and clean orthographic map exports. | Toggleable 3D X-ray **COG Wiring Links** overlay (`View > Show COG Wiring Links`, `cog-wiring-graph` / `sed_cog_wiring_graph`), root-to-leaf **Template Provenance** (`template-provenance` / `sed_template_provenance`), and China-ink 2D floorplan / 16-bit grayscale heightmap PNG export (`export-floorplan` / `sed_export_floorplan`). |
+| Playtest | [F5 starts at the camera and returns to editing](https://jkjunkie.com/holocron/manual.html#playing). | [Project Cockpit](portable_projects.md) runs a named, reviewed scenario and records its inputs (`play-from-here` / `sed_play_from_here`). |
 | Models | [Drop a 3DO into the scene](https://jkjunkie.com/holocron/manual.html#things) with its materials. The manual establishes placement; direct mesh editing remains unverified. | RED supports [model import](model_import.md), [hierarchy editing](model_hierarchy.md), [numeric Model Studio](native_model_studio.md), and reviewed [native UV/mesh transforms through CLI/MCP](native_model_authoring.md). |
 
 ## Historical and complementary tools
@@ -109,6 +109,7 @@ different jobs.
 
 | Tool or family | Role and evidence | Relationship to RED |
 | --- | --- | --- |
+| **Goblin 1.0** | Yves Borckmans / Cogking multi-game read-only viewer and format specification reference for Sith/Dark Forces archives, levels, 3DOs, MAT/CMP, and templates. | Historical reference viewer and specification touchstone, not an authoring editor; informs RED's retail limit guards (3DO hierarchy `RADIUS` reach, 24-corner face cap, runtime-only flags, opaque adjoin protection) and template/palette inspection diagnostics. |
 | **LEIA** | Internal-editor history and technical-design references; an authenticated runnable baseline is not qualified here. [JK technical-design archive][jk-design]. | Useful design history, with no assertion that RED reproduces every undocumented internal workflow. |
 | **ModelX** | The [DroidWorks developer postmortem][droidworks-postmortem] identifies a separate animation preview/editor alongside LEIA. | Historical asset tooling, not another name for the level editor. RED's DroidWorks support remains experimental. |
 | **Urgon / libim** | [Author's tooling][urgon] includes IJIM CND/NDY conversion, archive/resource manipulation, geometry export and material tools. | Complementary asset/format utilities. RED's NDY editing does not establish CND support or replace the full toolset. |
@@ -169,7 +170,7 @@ not silently become a negative claim.
 [jkedit]: https://www.moddb.com/tutorials/jkedit-official-tutorials
 [smith]: https://smith.bah.wtf/
 [smith-advanced]: https://smith.bah.wtf/advanced.html
-[geosith]: https://github.com/SuperDonRobb/GeoSith/blob/0dbad22c1b6b0c63f89b5c7ae6634552daded8f2/README.md
+[geosith]: https://github.com/SuperDonRobb/GeoSith/blob/6def8f1/README.md
 [geosith-net]: https://github.com/SuperDonRobb/GeoSith/blob/0dbad22c1b6b0c63f89b5c7ae6634552daded8f2/src/Main/jkEditorNet.h
 [geosith-models]: https://github.com/SuperDonRobb/GeoSith/blob/0dbad22c1b6b0c63f89b5c7ae6634552daded8f2/src/Main/jkEditorModels.h
 [jk-design]: https://jkdf2.net/JKBot/JKArchive/JKDF2/JKDF2/Documents%20And%20Development%20Information/Text/96-11_Jedi_Knight_Technical_Design_Document_compressed-1.pdf

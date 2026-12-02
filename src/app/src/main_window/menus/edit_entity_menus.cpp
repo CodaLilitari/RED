@@ -26,6 +26,7 @@
 #include "sed/level/thing_frames.hpp"
 #include "sed/level/surface_flag_repair.hpp"
 #include "sed/level/surface_material_edit.hpp"
+#include "sed/level/sector_carve_tools.hpp"
 #include "ui/resources/resource_picker.hpp"
 #include "sed/text.hpp"
 #include "thing/thing_resource_utils.hpp"
@@ -1947,7 +1948,7 @@ void MainWindow::setupEditEntityMenus(QMenu* editMenu)
                 editor::DocumentDirty::LevelGeometry,
                 [&](editor::DocumentState& state) -> bool
                 {
-                    if (!::sed::level::levelUnadjoinSurface(state.level, surfaceRef))
+                    if (!::sed::level::levelUnadjoinSurfaceRestoringMemory(state.level, surfaceRef, true))
                     {
                         return false;
                     }
