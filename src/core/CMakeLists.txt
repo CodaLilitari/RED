@@ -71,6 +71,11 @@ add_library(sed_core
   src/level/csg_sectors.cpp
   src/level/workspace_sets.cpp
   src/level/terrain_water_tools.cpp
+  src/level/spline_corridor.cpp
+  src/level/sector_bevel.cpp
+  src/level/enclosed_structure_cuts.cpp
+  src/level/water_fill_solver.cpp
+  src/level/wall_patch_simplify.cpp
   src/level/fall_damage.cpp
   src/level/geometry_accelerators.cpp
   src/level/level_health_metrics.cpp
@@ -115,6 +120,7 @@ add_library(sed_core
   src/assets/model_lighting.cpp
   src/assets/model_parsec_lint.cpp
   src/assets/model_topology_tools.cpp
+  src/assets/model_builder_ops.cpp
   src/assets/cmp.cpp
   src/assets/asc.cpp
   src/assets/df2jk.cpp
@@ -689,3 +695,28 @@ add_executable(sed_assembly_preset_tests tests/level/assembly_preset_tests.cpp)
 target_link_libraries(sed_assembly_preset_tests PRIVATE sed_core)
 add_test(NAME sed_assembly_preset COMMAND sed_assembly_preset_tests)
 set_tests_properties(sed_assembly_preset PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_spline_corridor_tests tests/level/spline_corridor_tests.cpp)
+target_link_libraries(sed_spline_corridor_tests PRIVATE sed_core)
+add_test(NAME sed_spline_corridor COMMAND sed_spline_corridor_tests)
+set_tests_properties(sed_spline_corridor PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_sector_bevel_tests tests/level/sector_bevel_tests.cpp)
+target_link_libraries(sed_sector_bevel_tests PRIVATE sed_core)
+add_test(NAME sed_sector_bevel COMMAND sed_sector_bevel_tests)
+set_tests_properties(sed_sector_bevel PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_enclosed_structure_cuts_tests tests/level/enclosed_structure_cuts_tests.cpp)
+target_link_libraries(sed_enclosed_structure_cuts_tests PRIVATE sed_core)
+add_test(NAME sed_enclosed_structure_cuts COMMAND sed_enclosed_structure_cuts_tests)
+set_tests_properties(sed_enclosed_structure_cuts PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_water_fill_solver_tests tests/level/water_fill_solver_tests.cpp)
+target_link_libraries(sed_water_fill_solver_tests PRIVATE sed_core)
+add_test(NAME sed_water_fill_solver COMMAND sed_water_fill_solver_tests)
+set_tests_properties(sed_water_fill_solver PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_geosith_topology_tests tests/level/geosith_topology_tests.cpp)
+target_link_libraries(sed_geosith_topology_tests PRIVATE sed_core)
+add_test(NAME sed_geosith_topology COMMAND sed_geosith_topology_tests)
+set_tests_properties(sed_geosith_topology PROPERTIES LABELS "unit;level;assets" TIMEOUT 60)
