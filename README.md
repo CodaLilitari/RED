@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CodaLilitari/RED/releases/tag/v0.9.0">Download</a> ·
+  <a href="https://github.com/CodaLilitari/RED/releases/tag/v0.10.0">Download</a> ·
   <a href="docs/user_guide.md">Designer guide</a> ·
   <a href="docs/agent_workflow.md">Agent workflow</a> ·
   <a href="docs/editor_comparison.md">Editor comparisons</a> ·
@@ -30,19 +30,19 @@ The [comparison below](#red-and-seds-develop-branch) distinguishes that foundati
 
 ## Download and start
 
-RED 0.9.0 includes the editor, `red-agent` and `red-mcp`. Extract the whole archive before starting the editor.
+RED 0.10.0 includes the editor, `red-agent` and `red-mcp`. Extract the whole archive before starting the editor.
 
 | Platform | Download | Start |
 | --- | --- | --- |
-| Windows 10/11, x64 | [Windows ZIP](https://github.com/CodaLilitari/RED/releases/download/v0.9.0/RED-0.9.0-windows-x64.zip) | `red-editor.exe` |
-| Linux x86_64, glibc 2.39+ | [Linux archive](https://github.com/CodaLilitari/RED/releases/download/v0.9.0/RED-0.9.0-linux-x86_64.tar.gz) | `./red-editor` |
-| macOS 13.3+, Apple silicon preview | [Mac ZIP](https://github.com/CodaLilitari/RED/releases/download/v0.9.0/RED-0.9.0-macos-arm64.zip) | `RED.app` |
+| Windows 10/11, x64 | [Windows ZIP](https://github.com/CodaLilitari/RED/releases/download/v0.10.0/RED-0.10.0-windows-x64.zip) | `red-editor.exe` |
+| Linux x86_64, glibc 2.39+ | [Linux archive](https://github.com/CodaLilitari/RED/releases/download/v0.10.0/RED-0.10.0-linux-x86_64.tar.gz) | `./red-editor` |
+| macOS 13.3+, Apple silicon preview | [Mac ZIP](https://github.com/CodaLilitari/RED/releases/download/v0.10.0/RED-0.10.0-macos-arm64.zip) | `RED.app` |
 
 Use OpenGL 3.3 graphics and your own game assets. On first run, open a level or create a project, then select
 the game installation or resource archives. RED can import an existing `sed.ini`. The Mac preview uses an ad-hoc
 signature. See the included `README-macos.txt` for first-launch instructions.
 
-[SHA-256 checksums](https://github.com/CodaLilitari/RED/releases/download/v0.9.0/SHA256SUMS.txt) · [First project](docs/user_guide.md#1-start-a-project) · [Release notes and platform checks](https://github.com/CodaLilitari/RED/releases/tag/v0.9.0)
+[SHA-256 checksums](https://github.com/CodaLilitari/RED/releases/download/v0.10.0/SHA256SUMS.txt) · [First project](docs/user_guide.md#1-start-a-project) · [Release notes and platform checks](https://github.com/CodaLilitari/RED/releases/tag/v0.10.0)
 
 ## What RED does
 
@@ -51,21 +51,21 @@ entry points; the linked guides describe their exact scope.
 
 | Task | Tools and workflow | Start here |
 | --- | --- | --- |
-| **Build and repair geometry** | Cleave, extrude, join, merge and adjoin sectors; persistent Multi-cut; stairs, domes, corridors, arrays and heightmap recipes; sealed-seam conformance and reviewed adjoin repair. | [Designer guide](docs/user_guide.md) |
-| **Work quickly in the viewport** | JED/NJED workspace preset, searchable commands and keymap, named selections and viewpoints, numerical repeat, layers, snapping and transform gizmos. | [Guide](docs/user_guide.md) · [Saved cameras](docs/saved_cameras.md) |
-| **Texture surfaces** | Docked UV editor with multi-island transforms, Smart UV Project, Follow Active Quads, stitch, pack and fit; scoped batch UV operations. | [Guide](docs/user_guide.md) · [Workbench](docs/workbench.md) |
-| **Light the level** | Compatibility bake with Light Baker sun/multiply conventions, emission, sky, angle shading and water absorption; manual ray bake with up to four diffuse bounces and optional editor GPU compute; MotS RGB/ARCH tools; saved ray recipes and owned Shadow Cuts. | [Lighting](docs/lighting.md) |
-| **Create materials and palettes** | Indexed, keyed-cutout and RGB565 MATs, mipmaps and painted glows; tinted CMPs and master palettes; reusable paint recipes for separate 8-bit/16-bit editions; mirror-floor and lamp-cut recipes. | [Materials](docs/material_authoring.md) · [Lighting](docs/lighting.md) |
-| **Prepare models and animation** | OBJ/GLB-to-3DO import, model lighting and loader-limit checks; hierarchy/pivot editing; KEY creation, timeline editing, delta repair, playback, marker navigation and LOD comparison; explicit export-loss refusal. | [Model import](docs/model_import.md) · [Hierarchy and KEYs](docs/model_hierarchy.md) |
-| **Edit native 3DO assets** | Model Studio edits existing UV rows or scales and translates a whole mesh by source LOD and ordinal. Inspect source UV corners over a captured MAT/CMP swatch, play the unsaved model under a KEY, use local Undo/Redo and save a reviewed new variant. | [Model Studio](docs/native_model_studio.md) · [CLI/MCP authoring](docs/native_model_authoring.md) |
-| **Write and check COGs** | Docked editor, completion, typed resource pickers and a [whole-level placed COG link audit](docs/agent_workflow.md#audit-all-placed-cog-links); JK/MotS compiler with target grammar, verb signatures and table-limit checks; scoped script simulation through CLI/MCP. | [Compiler](docs/cog_compiler.md) · [Runtime](docs/cog_runtime.md) |
-| **Build gameplay systems** | Door, lift, switch, objective, cutscene and pursuit assistants; assistant Try it and message-trace inspection; reusable COG sets for vehicles, creatures and mission systems. | [Assistants](docs/gameplay_assistants.md) · [COG library](docs/cog_templates.md) |
-| **Manage a campaign and its assets** | Project Cockpit, portable profiles, episode progression, ordered mounts, winning/shadowed resources, dependency inspection, typed previews and reviewed resource-family insertion; SPR/SND/UNI authoring. | [Projects and families](docs/portable_projects.md) |
-| **Convert JO/JA scenes** | Raven BSP to JK GOB/MotS GOO; model scenes or eligible native-sector/portal geometry; source light, explicit material mappings and stock footstep classes; collision/PVS inspection, clip choices, attribute-aware optimization and reviewed reimport. | [Conversion guide](docs/jo_ja_import.md) |
-| **Validate and package** | Geometry, reference, seam and corner checks; dependency-aware archive/package creation; per-mesh loader limits and separately labeled retail draw-size warnings; multiplayer material-headroom advisory. | [Validation](docs/headless_validation.md) · [Packaging](docs/package_authoring.md) |
-| **Test the exact result** | Save JKL & Test; named-scenario Test from the open project; captured package/resource identities and engine receipts; external route-performance, two-peer and paired-edition checks. | [Game testing](docs/game_testing.md) · [Capture helpers](tools/engine-capture/README.md) |
-| **Inspect static appearance** | CLI/MCP snapshots and overviews; default RGB preview and an opt-in JK indexed 8-bit world profile using original MAT indices, sector CMP light tables and resource-hash receipts. | [Snapshot workflow](docs/agent_workflow.md) · [Indexed profile](docs/lighting.md#jk-indexed-world-snapshots) |
-| **Automate and review changes** | Schema-described CLI/MCP operations, bounded queries, semantic previews, reviewed plan/apply and create-only outputs; static snapshots/overviews; one live native material-edit review with Undo and draft preservation. | [Agent workflow](docs/agent_workflow.md) · [Semantic review](docs/semantic_preview_design.md) |
+| **Build and repair geometry** | Cleave, extrude, join, merge, carve, hollow, bevel and adjoin sectors; 3D Bishop-frame spline corridors, smooth-ramp stairs, domes, prisms, `Go Rotate` lathes, transsectoral shells, CSG brushes, Quickhull rooms, arrays and `.redpreset` wall-mounted assemblies; >24-corner auto-split, wall-patch simplification, memory-restoring unadjoin and sealed-seam conformance. | [Designer guide](docs/user_guide.md) · [Lumen workflow](docs/lumen_grade_workflow.md) |
+| **Work quickly in the viewport** | JED/NJED and quad 4-pane layouts, searchable commands and keymap, contextual 3D grid alignment along walls/surfaces/edges, 3D COG wiring X-ray overlay, named selections and viewpoints, adjoin-hop isolation, numerical repeat, layers, snapping and transform gizmos. | [Guide](docs/user_guide.md) · [Saved cameras](docs/saved_cameras.md) |
+| **Texture surfaces** | Docked UV editor with multi-island transforms, Smart UV Project, Follow Active Quads, edge-pinned slope/pipe UV alignment, multi-hop BFS chain stitching, congruent `Copy_SF` UV transfer, pack and fit; scoped batch UV operations. | [Guide](docs/user_guide.md) · [Workbench](docs/workbench.md) |
+| **Light the level** | Compatibility bake with Light Baker sun/multiply conventions, emission, sky, angle shading and water absorption; manual ray bake with up to four diffuse bounces, directional spotlights, per-corner lighting adjustments and optional editor GPU compute; adaptive Gouraud light-loss cuts and `FULLYLIT` surface bounce; MotS `4N` RGB/ARCH tools and multi-state crossfade lighting COGs; world-space raytraced 3DO vertex AO and bounce. | [Lighting](docs/lighting.md) · [Model lighting](docs/model_lighting.md) |
+| **Create materials, skies and particles** | Indexed, keyed-cutout and RGB565/ARGB1555 MATs, CMP mismatch audit and lossless 16-bit promotion, `.redmat.json` recipes and batch CMP remapping; zero-z-fight surface decal/brush stamps and multi-layer terrain splat atlases; `0x200`/`0x400` sky projection and `256x256` panorama resampling; `.par` particle cloud authoring; China-ink floorplan and 16-bit heightmap PNG export; binary glTF 2.0 (`.glb`) scene export. | [Materials](docs/material_authoring.md) · [Lighting](docs/lighting.md) |
+| **Prepare models and animation** | OBJ/GLB-to-3DO import, sector-plane 3DO clipping (`model-clip-sectors`), static 3DO SAH batch merging, `0.1..16x` deep Thing resize families, 3-LOD primitives, crack-free 3DO cleave/extrude/dissolve/mirror and `ForceRemap` UV projection; articulated `.key` joint-seam filler plugs, stance reanchoring and `>64`-HNode companion splitting; Parsec reach/radius checks, KEY timeline editing and playback. | [Model import](docs/model_import.md) · [Hierarchy and KEYs](docs/model_hierarchy.md) |
+| **Edit native 3DO assets** | Model Studio edits existing UV rows or scales and translates a whole mesh by source LOD and ordinal, and accepts equal-RGB 2.1 RGBA vertex rows. Inspect source UV corners over a captured MAT/CMP swatch, play the unsaved model under a KEY, use local Undo/Redo and save a reviewed new variant. | [Model Studio](docs/native_model_studio.md) · [CLI/MCP authoring](docs/native_model_authoring.md) |
+| **Write and check COGs** | Docked editor, retail verb autocomplete and Datamaster hover signatures, typed resource pickers, split-safe logical COG bindings and lowering, spatial COG wiring reverse lookup, and a [whole-level placed COG link audit](docs/agent_workflow.md#audit-all-placed-cog-links); JK/MotS compiler with target grammar, label-shadow/pulse lints and table-limit checks; scoped `CogRuntime` script simulation and trace import. | [Compiler](docs/cog_compiler.md) · [Runtime](docs/cog_runtime.md) |
+| **Build gameplay, water and audio systems** | Door, lift, switch, objective, skip-safe dialogue/timeline cutscene, actor patrol (`PathFinder`), `Goal!` `.uni`, Voronoi destructible wall, breakable grate, conveyor, wind tunnel, hazard and teleporter assistants; hydrostatic/spillway water-fill solver and per-sector tangent flowing water; Doppler and `SECF_Underwater` spatial 3D sound emitters and sound-coverage auditing. | [Assistants](docs/gameplay_assistants.md) · [COG library](docs/cog_templates.md) |
+| **Manage a campaign and its assets** | Project Cockpit, portable profiles, episode progression, ordered mounts, mounted GOB browser with inline WAV playback, root-to-leaf template inheritance provenance, dependency inspection, typed previews and reviewed resource-family insertion; SPR/SND/UNI/PAR authoring. | [Projects and families](docs/portable_projects.md) |
+| **Convert JO/JA and Quake scenes** | Raven RBSP and Quake III/Live BSP to JK GOB/MotS GOO; model scenes or native-sector/portal geometry; lightmap-variation triangle refinement and paired JK/MotS colored lightmap atlases; explicit material mappings and stock footstep classes; collision/PVS inspection, clip choices, attribute-aware optimization and reviewed reimport. | [Conversion guide](docs/jo_ja_import.md) · [Quake lightmaps](docs/quake_lightmap_workflow.md) |
+| **Validate, audit craft and package** | Geometry, retail 24-corner, opaque-adjoin, runtime-flag, `EWOK` Use-reach, sky-flag, 640-Thing runtime headroom, `sithAI` sight/ballistic-jump/Snell-water ray and walkway-clearance checks; quantitative Anti-1997 `craft-audit`; dependency-aware archive/package creation. | [Validation](docs/headless_validation.md) · [Lumen craft](docs/lumen_grade_workflow.md) · [Packaging](docs/package_authoring.md) |
+| **Test the exact result** | Save JKL & Test and **Play From Camera Here** (`Ctrl+G`); named-scenario Test from the open project; captured package/resource identities and engine receipts; external route-performance, two-peer and paired-edition checks. | [Game testing](docs/game_testing.md) · [Capture helpers](tools/engine-capture/README.md) |
+| **Inspect static appearance** | CLI/MCP snapshots and overviews with asymmetric-`F` UV diagnostics; default RGB preview (including stored 3DO vertex light) and an opt-in JK indexed 8-bit world profile using original MAT indices, sector CMP light tables and resource-hash receipts. | [Snapshot workflow](docs/agent_workflow.md) · [Indexed profile](docs/lighting.md#jk-indexed-world-snapshots) |
+| **Automate and review changes** | `132` schema-described patch operations, `128` `red-agent` CLI commands and `126` `red-mcp` tools (`100%` CLI↔MCP parity); compaction-immune structural level diffs, semantic previews, reviewed plan/apply and create-only outputs; one live native material-edit review with Undo and draft preservation. | [Agent workflow](docs/agent_workflow.md) · [Agent parity](docs/agent_parity.md) · [Semantic review](docs/semantic_preview_design.md) |
 | **Recover work and reuse tools** | Native workspace, Undo/Redo and autosave recovery; journaled generated gameplay/campaign files; native IJED-compatible plug-ins and Windows architecture bridge; installable agent skills and a JK/MotS knowledge library. | [Native format](docs/sed_format.md) · [Skills](docs/agent_skills/README.md) · [Research](docs/knowledge/README.md) |
 
 General level patches use the reviewed **inspect → plan → apply** workflow; specialized creation commands have their
@@ -110,8 +110,8 @@ These are different workflows within the Sith ecosystem. The comparison credits 
 | **NJED** | JED familiarity with mouse-look/WASD navigation and MAT thumbnail browsing. | RED adds project/resource provenance, content authoring and reviewed automation; it provides a JED/NJED workspace preset. |
 | **JKEdit** | Textured construction, automatic doors/lifts, Test Level and multi-level episode tools. | RED adds its shared editor/agent core and reviewed resource/package workflow. Native JKEdit project migration is unverified. |
 | **NED / Smith** | NED's JED-derived editing; Smith's JED/ZED camera synchronization, engine timing and COG/physics diagnostics. | RED binds source and package revisions to named target-engine scenarios. Smith observations are not retail-game acceptance. |
-| **GeoSith** | Editing inside OpenJKDF2, host-approved multiplayer coediting and bounded direct 3DO mesh authoring. | RED offers a standalone numeric Model Studio and CLI/MCP workflow. Live coediting and interactive in-engine mesh authoring remain distinct GeoSith workflows; integration is outside RED's roadmap. |
-| **Holocron** | Its [JK/MotS manual](https://jkjunkie.com/holocron/manual.html) documents camera-position playtesting and detecting and cutting walls where corner lighting loses a shadow or light pool. | RED offers reviewed engine runs and owned Shadow Cuts. [Workflow comparison](docs/editor_comparison.md#holocron) |
+| **GeoSith** | Editing inside OpenJKDF2, host-approved multiplayer coediting, spline/bevel/water/decal/preset/gameplay builders and bounded direct 3DO mesh authoring. | RED provides shared-core, Qt6 and CLI/MCP counterparts for spline corridors, bevels, enclosed beams/stairs, flood-solved water fill, deep Thing scaling, surface decal/terrain splat baking, gameplay/destructible assistants, `.redpreset` assemblies and 3DO topology/UV ops. Live in-engine F8 coediting remains a distinct GeoSith workflow; integration is outside RED's roadmap. |
+| **Holocron** | Its [JK/MotS manual](https://jkjunkie.com/holocron/manual.html) documents camera-position playtesting, adaptive Gouraud light-loss cuts, contextual grid/edge UV alignment and CMP mismatch checks. | RED provides adaptive light-loss cuts and `FULLYLIT` bounce, contextual 3D grid/edge UV alignment, memory-restoring unadjoin, CMP mismatch/16-bit MAT promotion, 3D COG wiring links and **Play From Camera Here** (`Ctrl+G`) alongside reviewed engine runs. [Workflow comparison](docs/editor_comparison.md#holocron) |
 
 The [full comparison](docs/editor_comparison.md) gives sources and scope for every row, covers historical
 **LEIA/ModelX**, and separates complementary **Urgon, Blender-Sith and specialist tools**.
@@ -138,23 +138,35 @@ Download published builds and their qualification notes from [RED releases](http
 Releases before 0.8.2, earlier branches and pull requests are kept in [RED-archive](https://github.com/CodaLilitari/RED-archive),
 RED's repository before it joined SED's fork network.
 
-Highlights in 0.9.0 include:
+Highlights in 0.10.0 include:
 
-- Import-dialog mesh optimization and JK world-model draw-pass controls; source PVS and player-clip tools.
-- Keyed-material authoring refinements and paired texture-edition checks.
-- Multiplayer material-headroom warnings, sampled whole-route comparisons and ray-bake handling across imported
-  static-world render passes.
-- [Compare Saved Level Snapshots](docs/semantic_review_gui.md) under Tools shows which authored edits survived
-  saving. The same viewer can inspect a recorded agent plan/apply receipt.
-- The model-sector query identifies the drawn vertex farthest outside a placed model's room. Render-budget sweeps
-  report the camera heading with the most translucent faces.
-- The integrated JK/MotS research library.
-- An opt-in indexed JK world snapshot profile through CLI/MCP, with explicit supported modes and resource provenance.
-- [Model Studio](docs/native_model_studio.md) adds numerical mesh and UV editing, material-backed UV inspection,
-  local history, unsaved KEY previews
-  and reviewed variant publication to the Tools menu.
-- [Reviewed native 3DO authoring](docs/native_model_authoring.md) through CLI/MCP: UV edits and whole-mesh positive
-  uniform scale/translation, retaining all LODs and unrelated source bytes. Apply binds both the reviewed request and output.
+- **Lumen Stage AA architecture, 3DO raytraced AO and Anti-1997 Craft Critic:** zero-extra-sector parametric masonry
+  relief (`buildArchitecturalRelief`), horizontal-first `carveWallFixture`, `mirrorFloor`, `remapAxis`, `addPrism`,
+  `stitchConnected`, sector-plane 3DO clipping (`model-clip-sectors`), world-space BVH raytraced 3DO vertex AO and
+  bounce (`model-lighting-apply`), asymmetric-`F` UV diagnostic snapshots, and the quantitative [23-metric `craft-audit`](docs/lumen_grade_workflow.md).
+- **Goblin 1.0 & Holocron `0.2.1-dev179` workflows:** articulated 3DO hierarchy vertex-reach vs header `RADIUS` checks
+  and repair, retail `>24`-vertex convex auto-split, opaque-adjoin & runtime-flag protection, contextual 3D grid
+  alignment, edge-pinned slope/pipe UV alignment, memory-restoring vertex-splitting `Unadjoin`, `carve-polygon` &
+  `hollow-block`, adaptive Gouraud light-loss cuts with `FULLYLIT` surface bounce, 3D X-ray **COG Wiring Links**,
+  root-to-leaf template provenance, indexed MAT CMP mismatch audit & lossless 16-bit promotion, and China-ink floorplan
+  / 16-bit heightmap PNG export.
+- **GeoSith standalone counterparts:** 3D Bishop-frame spline corridors & bent prefabs, dihedral edge & tapered portal
+  collar bevels, enclosed 3D beam cleaving & non-snagging smooth-ramp/spiral stairs, flood-solved hydrostatic &
+  spillway water fill, 3-LOD 3DO primitives & crack-free topology ops, coplanar wall-patch simplification, `0.1..16x`
+  deep Thing resize variants, zero-z-fighting RGB565 surface decal/brush & multi-layer terrain splat bakers, six
+  `CogRuntime`-verified gameplay assistants (including Voronoi destructible walls), and SHA-256-verified `.redpreset`
+  wall-mounted assemblies.
+- **Community, legacy plug-in & AI-log workflows:** `Surface Tools` shell/inset, `Point Extruder`, `Transsectoral`
+  shells & `Go Rotate` lathes; multi-hop BFS UV chain stitching, congruent `Copy_SF` UV transfer & `ForceRemap` 3DO UV
+  projection; Poisson-disk `scatter-things`, `Move2SF` normal alignment, radial/grid sector arrays & Quickhull
+  `sector-from-points`; SAH static 3DO merging & retail `640`-Thing headroom auditing; MotS `4N` dynamic RGB prep &
+  multi-state crossfade lighting COGs; `Goal!`, `PathFinder` & `CutMaster2` mission assistants; `EWOK`/portal/sky/COG
+  hygiene; posed `.key` joint-seam plugs & `>64`-HNode companion splitting; `0x200`/`0x400` sky panorama resampling;
+  `sithAI` sight, ballistic jump & Snell water rays; `.par` particle clouds & Doppler/underwater spatial audio;
+  compaction-immune structural level diff; and binary glTF 2.0 (`.glb`) level scene export.
+- **Split-safe logical COG bindings, `.sed` lighting/workspace layers, Quake III/Live lightmap episodes & full parity:**
+  quad 4-pane viewport, GOB browser with inline WAV preview, **Play From Camera Here** (`Ctrl+G`), and **132 patch
+  operations · 128 `red-agent` CLI commands · 126 `red-mcp` tools** (`100%` CLI↔MCP parity).
 
 Release chronology belongs in the [changelog](CHANGELOG.md). The
 [acceptance matrix](docs/capability_matrix.md) and each release's notes distinguish implementation, structural tests,
@@ -197,7 +209,7 @@ ctest --preset msvc-ninja-release
 not on upstream SED.
 
 RED credits Crt Vavros (smlu), Alexei Novikov and the Code Alliance, upstream contributors, Coda Lilitari,
-Lilitari, Red, Lilivane, Muse Code, Kimi Code, LadyEebs, Wren, and the reverse-engineering and mapping communities.
+Lilitari, Red, Lilivane, Vespera, Muse Code, Kimi Code, LadyEebs, Wren, and the reverse-engineering and mapping communities.
 See [NOTICE-RED.md](NOTICE-RED.md) for the full attribution record.
 
 RED is distributed under the **GNU General Public License version 3**, without warranty.

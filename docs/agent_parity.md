@@ -72,7 +72,7 @@ with the agent's equivalent where there is one.
 | Find / Find Next / Find Previous | `query`, `select`, `workbench-query` | covered |
 | Delete sectors | `deleteSectors` | covered |
 | Delete Things / lights / COGs | `deleteThings`, `deleteLights`, `deleteCogs` | covered |
-| Delete surface / vertex, Force Delete Vertex | none | gap |
+| Delete surface / vertex, Force Delete Vertex | `parity-sector-op` (`sed_parity_sector_op`: `dissolve-vertex`, `delete-surface-merge`) | covered |
 | Copy / Paste Entities, Paste in Place | `prefab-capture` + `insertPrefab` (sectors); `addThing`/`addLight` | partial: no Thing/light clipboard with relative placement |
 | Duplicate Entities | `duplicateSector` (sectors); `addThing`/`addLight` | partial: one sector per operation; no Thing/light duplicate |
 
@@ -81,7 +81,7 @@ with the agent's equivalent where there is one.
 | App | Agent | Status |
 |---|---|---|
 | Add Sector (cube) | `addBox` | covered |
-| Add Sector (cone, cylinder, sphere) | `addPrism` for an upright room on a regular polygon, 3 to 24 sides | partial: cone and sphere rooms are a gap |
+| Add Sector (cone, cylinder, sphere) | `addPrism` (3..24-sided upright rooms), `parity-sector-op` (`add-cone`, `add-sphere`, Quickhull `sector-from-points`) | covered |
 | Extrude / Build Surface or Sector | `extrudeSurface` | partial: building a surface or sector from picked vertices is a gap |
 | Cleave / Carve / Hollow / Split >24-Corner Faces | `cleaveSurface`, `cleaveSector`, `cleaveSectorByThreeVertices`, `carveSurfaceRect`, `carveWallFixture`, `carve-polygon` (`sed_carve_polygon`), `hollow-block` (`sed_hollow_block`), `split-oversized-faces` (`sed_split_oversized_faces`) | covered |
 | Edge-Pinned Slope & Pipe UV Alignment | `uv-align-edge` (`sed_uv_align_edge`: `mode=bottom` or `mode=edge`) | covered |
@@ -131,7 +131,7 @@ with the agent's equivalent where there is one.
 | Make Door | `makeDoor` | covered |
 | Make Underwater / Flowing Water | `makeUnderwater`, `buildFlowingWater` (per-sector tangent flow vectors) | covered |
 | Place Sector Lights | `placeSectorLights` | covered |
-| Make Breakable Glass | none | gap |
+| Make Breakable Glass / Grate | `slash-grate` (`sed_slash_grate`), `destructible-wall` (`sed_destructible_wall`) | covered |
 
 ## Lighting
 

@@ -1,8 +1,9 @@
 name: Release builds
 
-# Linux editor builds for red/main and version tags. macOS is enabled by manual request. The Windows
-# release package needs the maintainer's recorded Qt notice set and is staged
-# with the sed_release_package target instead (docs/README.md).
+# Release package builds:
+# - Pushes to red/main qualify and package Linux x86_64.
+# - Version tags (v*) build and verify Linux x86_64, macOS arm64, and Windows x64 release archives.
+# - Manual workflow_dispatch can select all, linux, macos, or windows (including the 6-shard native Cocoa suite).
 
 on:
   push:
@@ -18,6 +19,7 @@ on:
           - all
           - linux
           - macos
+          - windows
 
 permissions:
   contents: read
@@ -241,7 +243,7 @@ jobs:
           retention-days: 30
 
   macos-build:
-    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos'))
     name: Build macOS arm64
     runs-on: macos-15
     timeout-minutes: 120
@@ -299,12 +301,14 @@ jobs:
           retention-days: 2
 
   macos-tests:
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos')
     needs: macos-build
     name: Cocoa tests ${{ matrix.shard }} of 6
     runs-on: macos-15
     timeout-minutes: 150
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
@@ -518,7 +522,18 @@ jobs:
           compression-level: 0
           retention-days: 2
 
+      - name: Upload tag release Mac archive
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.PACKAGE_NAME }}
+          path: ${{ env.PACKAGE_NAME }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
   macos:
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos')
     needs: [macos-tests, macos-package]
     name: macOS arm64
     runs-on: ubuntu-24.04
@@ -532,6 +547,252 @@ jobs:
         with:
           name: ${{ needs.macos-package.outputs.package_name }}
           path: distribution/${{ needs.macos-package.outputs.package_name }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  windows:
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'windows'))
+    name: Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Qt and redistribution notices
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtmultimedia
+          documentation: true
+          doc-archives: qtcore qtgui qtnetwork qtsvg
+          doc-modules: qtmultimedia
+          source: true
+          src-archives: qt5
+          aqtversion: ==3.3.0
+          py7zrversion: ==1.1.0
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Release helper tests
+        run: python -B -m unittest discover -s tools/release/tests -v
+
+      - name: Prepare Windows release package cache and notices
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+
+          cmake_text = Path("CMakeLists.txt").read_text(encoding="utf-8")
+          m = re.search(r"^  VERSION ([0-9][0-9.]*)$", cmake_text, re.M)
+          assert m, "Could not parse VERSION from CMakeLists.txt"
+          version = m.group(1)
+          qt_ver = os.environ["QT_VERSION"]
+          kit_root = Path(os.environ["QT_ROOT_DIR"]).resolve(strict=True)
+          ver_root = kit_root.parent
+          qt_root = ver_root.parent
+
+          src_licenses = ver_root / "Src" / "LICENSES"
+          if not src_licenses.is_dir():
+              found = list(qt_root.rglob("GPL-3.0-only.txt"))
+              assert found, f"Could not find Qt Src/LICENSES under {qt_root}"
+              src_licenses = found[0].parent
+          qt_license_files = [p.resolve(strict=True) for p in sorted(src_licenses.glob("*.txt"))]
+          for req in ("GPL-2.0-only.txt", "GPL-3.0-only.txt", "LGPL-3.0-only.txt"):
+              assert any(p.name == req for p in qt_license_files), f"Missing {req} in {src_licenses}"
+
+          docs_root = qt_root / "Docs" / f"Qt-{qt_ver}"
+          if not docs_root.is_dir():
+              found_docs = list(qt_root.rglob(f"Qt-{qt_ver}"))
+              assert found_docs, f"Could not find Docs/Qt-{qt_ver} under {qt_root}"
+              docs_root = found_docs[0]
+          for mod in ("qtcore", "qtgui", "qtnetwork", "qtmultimedia", "qtsvg"):
+              attrs = sorted((docs_root / mod).glob("*-attribution-*.html"))
+              assert attrs, f"Missing attribution HTML for {mod} under {docs_root / mod}"
+              qt_license_files.extend(p.resolve(strict=True) for p in attrs)
+
+          qt_sbom_files = []
+          for mod in ("qtbase", "qtmultimedia", "qtsvg"):
+              spdx = (kit_root / "sbom" / f"{mod}-{qt_ver}.spdx.json").resolve(strict=True)
+              assert spdx.stat().st_size > 0, f"Empty SBOM: {spdx}"
+              qt_sbom_files.append(spdx)
+
+          vswhere = Path(os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)") / "Microsoft Visual Studio/Installer/vswhere.exe"
+          vs_out = subprocess.check_output([
+              str(vswhere), "-latest", "-products", "*",
+              "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+              "-property", "installationPath",
+          ], text=True).strip()
+          vs_root = Path(vs_out).resolve(strict=True)
+          msvc_notices = []
+          for notice_name in ("ThirdPartyNotices.txt", "Redist.txt"):
+              preferred = vs_root / "Licenses" / "1033" / notice_name
+              if preferred.is_file() and preferred.stat().st_size > 0:
+                  msvc_notices.append(preferred.resolve(strict=True))
+              else:
+                  matches = [p for p in vs_root.rglob(notice_name) if p.is_file() and p.stat().st_size > 0]
+                  assert matches, f"Missing Visual Studio notice {notice_name} under {vs_root}"
+                  msvc_notices.append(sorted(matches)[0].resolve(strict=True))
+
+          pkg_name = f"RED-{version}-windows-x64"
+          runner_temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          pkg_dir = runner_temp / "win-pkg" / pkg_name
+          sha = os.environ["GITHUB_SHA"].strip().lower()
+
+          def cmake_set(var: str, val: str, kind: str = "STRING") -> str:
+              return f'set({var} [=[{val}]=] CACHE {kind} "" FORCE)\n'
+
+          cache_text = "".join([
+              cmake_set("SED_RELEASE_SOURCE_COMMIT", sha),
+              cmake_set("SED_RELEASE_PACKAGE_OUTPUT_DIR", pkg_dir.as_posix(), "PATH"),
+              cmake_set("SED_RELEASE_QT_LICENSE_FILES", "|".join(p.as_posix() for p in qt_license_files)),
+              cmake_set("SED_RELEASE_QT_SBOM_FILES", "|".join(p.as_posix() for p in qt_sbom_files)),
+              cmake_set("SED_RELEASE_MSVC_NOTICE_FILES", "|".join(p.as_posix() for p in msvc_notices)),
+          ])
+          cache_file = runner_temp / "release-cache.cmake"
+          cache_file.write_text(cache_text, encoding="utf-8")
+
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_out:
+              env_out.write(f"PACKAGE_NAME={pkg_name}\n")
+              env_out.write(f"PACKAGE_VERSION={version}\n")
+              env_out.write(f"PACKAGE_STAGE_DIR={pkg_dir.as_posix()}\n")
+              env_out.write(f"RELEASE_CACHE_FILE={cache_file.as_posix()}\n")
+          print(f"Prepared release cache for {pkg_name} ({len(qt_license_files)} Qt notices, {len(qt_sbom_files)} SBOMs, {len(msvc_notices)} MSVC notices)")
+          PY
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G "Ninja Multi-Config"
+          -C "${{ env.RELEASE_CACHE_FILE }}"
+          -DSED_CPP_STANDARD=23
+          -DSED_QT_ROOT="${{ env.QT_ROOT_DIR }}"
+          -DSED_BUILD_UPDATE=OFF
+          -DSED_BUILD_PLUGIN_BRIDGE=OFF
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Complete headless and offscreen Windows Release CTest gate
+        env:
+          QT_QPA_PLATFORM_PLUGIN_PATH: ${{ env.QT_ROOT_DIR }}/plugins/platforms
+        run: |
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -LE "native" -j 2
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^(sed_app_document_recovery|sed_app_ray_lighting_dialog)$"
+
+      - name: Stage and archive Windows package
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build build --config Release --target sed_release_package
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import zipfile
+
+          pkg_name = os.environ["PACKAGE_NAME"]
+          pkg_dir = Path(os.environ["PACKAGE_STAGE_DIR"]).resolve(strict=True)
+          zip_path = Path(f"{pkg_name}.zip")
+          files = sorted(p for p in pkg_dir.rglob("*") if p.is_file())
+          assert files, f"No staged files found in {pkg_dir}"
+          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=False) as zf:
+              for path in files:
+                  arcname = f"{pkg_name}/{path.relative_to(pkg_dir).as_posix()}"
+                  zf.write(path, arcname)
+          print(f"Created {zip_path} with {len(files)} entries ({zip_path.stat().st_size} bytes)")
+          PY
+
+      - name: Accept extracted package CLI
+        shell: pwsh
+        run: |
+          $archive = "$($env:PACKAGE_NAME).zip"
+          $digest = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          $receipt = Join-Path $env:RUNNER_TEMP 'windows-package-cli.json'
+          python -B tools/release/accept_package_cli.py $archive --archive-sha256 $digest `
+            --version $env:PACKAGE_VERSION --platform windows-x86_64 --commit $env:GITHUB_SHA `
+            --receipt $receipt --scratch-root $env:RUNNER_TEMP --timeout-seconds 600
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Verify extracted Windows editor startup (Mesa OpenGL 3.3)
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP red-mesa
+          $env:CONDA_PKGS_DIRS = Join-Path $env:RUNNER_TEMP red-mesa-pkgs
+          $manager = Join-Path $env:CONDA Scripts/conda.exe
+          $spec = 'mesa-llvmpipe=26.2.6=hca91ad9_0'
+          $options = @('create', '-y', '-p', $prefix, '--override-channels', '-c', 'conda-forge', '--strict-channel-priority')
+          & $manager @options --download-only $spec
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $archive = Join-Path $env:CONDA_PKGS_DIRS 'mesa-llvmpipe-26.2.6-hca91ad9_0.conda'
+          $digest = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -ne '804e4cda73d7f4e9e5353da832c09f045c3bc221fca6d7fb0da4a4ce8dd93f51') { throw "Unexpected Mesa package SHA-256 $digest" }
+          & $manager @options --offline $spec
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $mesaBin = Join-Path $prefix Library/bin
+          Copy-Item (Join-Path $mesaBin opengl32.dll) (Join-Path $mesaBin red-mesa-opengl32sw.dll)
+
+          $pyScript = @'
+          import os, subprocess, sys, time, zipfile
+          from pathlib import Path
+          import importlib.util
+
+          spec = importlib.util.spec_from_file_location('accept_native', 'tools/release/accept_package_native.py')
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+
+          temp = Path(os.environ['RUNNER_TEMP'])
+          extract_dir = temp / 'win-native-extract'
+          with zipfile.ZipFile(os.environ['PACKAGE_NAME'] + '.zip') as zf:
+              zf.extractall(extract_dir)
+          pkg = extract_dir / os.environ['PACKAGE_NAME']
+          exe = (pkg / 'red-editor.exe').resolve(strict=True)
+          report_dir = temp / 'win-native-report'
+          mesa_bin = temp / 'red-mesa' / 'Library' / 'bin'
+
+          env = os.environ.copy()
+          env['QT_OPENGL'] = 'software'
+          env['QT_OPENGL_DLL'] = str(mesa_bin / 'red-mesa-opengl32sw.dll')
+          env['GALLIUM_DRIVER'] = 'llvmpipe'
+          env['PATH'] = str(mesa_bin) + os.pathsep + env.get('PATH', '')
+
+          proc = subprocess.run([str(exe), '--check-installation', '--report-directory', str(report_dir)],
+                                cwd=str(temp), env=env, capture_output=True, timeout=60)
+          if proc.returncode != 0:
+              sys.stderr.write(proc.stdout.decode('utf-8', 'replace') + '\n')
+              sys.stderr.write(proc.stderr.decode('utf-8', 'replace') + '\n')
+          res = {'exitCode': proc.returncode, 'stdout': proc.stdout, 'stderr': proc.stderr}
+          summary = mod.validate_native_report(exe, report_dir, res, os.environ['PACKAGE_VERSION'],
+                                               os.environ['QT_VERSION'], 'windows-x86_64', time.monotonic() + 60)
+          print('Windows native startup verified:', summary)
+          '@
+          $pyScript | python -
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload package acceptance receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-package-cli-receipt
+          path: |
+            ${{ runner.temp }}/windows-package-cli.json
+            ${{ runner.temp }}/win-native-report/installation-report.json
+            ${{ runner.temp }}/win-native-report/frame-*.png
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.PACKAGE_NAME }}
+          path: ${{ env.PACKAGE_NAME }}.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 30

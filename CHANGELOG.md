@@ -2,6 +2,92 @@
 
 ## Unreleased
 
+## 0.10.0
+
+[Download RED 0.10.0 for Windows x64, Linux x86_64 and Apple silicon](https://github.com/CodaLilitari/RED/releases/tag/v0.10.0).
+
+- **132 patch operations, 128 `red-agent` CLI commands and 126 `red-mcp` tools (`100%` CLI↔MCP parity).** Every
+  standalone authoring, asset, lighting, hygiene and inspection command in `red-agent` (including `mots-bake-delta`,
+  `item-placement-check`, `projectile-audit`, `cog-templates` and `cog-template-write`) now has a matching named MCP
+  tool (`sed_*`), alongside corresponding Qt6 `View`, `Edit`, and `Map` menu actions.
+  [Agent parity](docs/agent_parity.md) · [Agent workflow](docs/agent_workflow.md)
+- **Lumen Stage AA architectural toolkit, world-space 3DO raytraced AO and Anti-1997 Craft Critic.**
+  - `buildArchitecturalRelief` adds zero-extra-sector parametric masonry relief (mitred bay corner pilasters with
+    base/corbel/abacus, plinth course, 2-step cornice, chamfered blind arches with imposts/keystones, and doorway
+    surrounds with lit transoms and hoods), paired with horizontal-first `carveWallFixture` (cleaving horizontal bands
+    before vertical cuts to avoid `>24`-corner walls while preserving neighbour UVs and `extraLight`) and `mirrorFloor`.
+  - `export-sectors-model` (`sed_export_sectors_model`) exports sectors to `.3do` or `.obj` directly from portable
+    `sed_core`, and `model-clip-sectors` (`sed_model_clip_sectors`) clips world-space 3DOs cleanly along sector boundary
+    planes, auto-splits meshes within `<= 500v / <= 700uv / <= 500f`, optionally sorts walkable `normal.z > 0.8` top
+    faces first for `collide=3`, syncs template `size`/`movesize >= model.radius`, and places per-sector Things.
+  - `model-lighting-apply` (`sed_model_lighting_apply`) adds world-space BVH raytraced hemisphere vertex AO, scene light
+    and sky/wall bounce baked relative to each owning sector's ambient so 3DO piers, arches and railings carry contact
+    shadows in retail JK/MotS. `NativeModelDocument` (`model-native-plan`/`apply`) also accepts and preserves equal-RGB
+    2.1 RGBA vertex rows emitted by Blender-Sith.
+  - `craft-audit` (`sed_craft_audit`) scores 23 quantitative lighting, texture, topology, verticality and multiplayer
+    pacing checks against empirical Massassi and Lumen Cistern thresholds, and `snapshot` accepts non-destructive
+    `uvDiagnostic: "asymmetric-f"` (128×128 asymmetric `F` + texel graduation overlay).
+    [Lumen-grade workflow](docs/lumen_grade_workflow.md)
+- **Core and lighting fixes from production runs.** The GOB archive reader now honours the header's actual directory
+  offset instead of assuming the entry count starts at byte 12; `buildFlowingWater` reports exact
+  `waterSurfacesConfigured` counts and computes per-sector tangent flow vectors along curved channels; `relightSurfaces`
+  and `relightLayers` reuse the saved `lastLightingBake` profile (or accept explicit bake overrides) instead of resetting
+  to defaults; `mat-batch-cmp --method requantize` separates lit and fullbright CMP entries via the colormap light table
+  so lit texels never land on glowing fullbright indices; and `buildRamp` warns when a walkable slope exceeds
+  `rise/run > 0.72` (`normal.z <= 0.81`, before retail sliding at `0.75`).
+- **Goblin 1.0 & Holocron `0.2.1-dev179` retail guards, grid/UV alignment, light-loss cuts and inspection.**
+  - Retail limit validation and repair: `computeModel3doVertexReach` and `repairModel3doBoundingRadius` check and expand
+    3DO header `RADIUS` against articulated hierarchy vertex reach; `levelValidateSurfaceRetailLimits` and
+    `levelSplitOversizedFaces` (`split-oversized-faces` / `sed_split_oversized_faces`) split `>24`-vertex faces along
+    balanced convex diagonals, flag/repair opaque-drawn adjoins (`geo=4` without `FF_Transluent`) and static runtime
+    scrolling flags (`0x800`/`0x8000`), and tolerate `0.0002` JKU collinear T-junctions on portals.
+  - Contextual 3D grid frames (`View → Grid`: along selected wall, on surface plane, along edge/vertex pair, at
+    selection origin, reset to world), edge-pinned 1:1 3D slope and pipe UV alignment (`uv-align-edge` /
+    `sed_uv_align_edge`, `Edit → Align UVs to Bottom Edge` / `Selected Edge`), vertex-splitting `Unadjoin` with
+    pre-adjoin wall memory restore, atomic convex `carve-polygon` (`sed_carve_polygon`), and 3D half-space
+    `hollow-block` (`sed_hollow_block`).
+  - Adaptive Gouraud light-loss subdivision and `FULLYLIT` surface area-bounce (`light-loss-cuts` /
+    `sed_light_loss_cuts`, `Map → Adaptive Lighting-Loss Cuts`), toggleable 3D X-ray **COG Wiring Links** (`View → Show
+    COG Wiring Links`, `cog-wiring-graph` / `sed_cog_wiring_graph`), root-to-leaf **Template Provenance**
+    (`template-provenance` / `sed_template_provenance`), indexed MAT CMP mismatch detection and lossless all-cel/all-mip
+    16-bit `RGB565`/`ARGB1555` promotion (`mat-convert-16bit` / `sed_mat_convert_16bit`), and China-ink 2D floorplan /
+    16-bit heightmap PNG export (`export-floorplan` / `sed_export_floorplan`).
+- **GeoSith standalone geometry, water, material-baking, gameplay and `.redpreset` workflows.**
+  - 3D Bishop-frame `spline-corridor` (`sed_spline_corridor`: open/closed convex sector tubes, bent sector chains and
+    sector-clipped 3DO walkstructs), dihedral edge chamfer and flush-aware tapered portal collar `bevel` (`sed_bevel`),
+    enclosed 3D prism `cleave-beam` (`sed_cleave_beam`), non-snagging smooth-ramp and spiral `cut-sector-stairs`
+    (`sed_cut_sector_stairs`), and flood-solved hydrostatic/sloped spillway `water-fill` (`sed_water_fill`, `<= 1`
+    cleave per sector, 3-band wade footsteps and `SectorThrust` current COG).
+  - 3-LOD 3DO primitives and crack-free cleave/extrude/dissolve/mirror (`model-topology-op` / `sed_model_topology_op`),
+    coplanar convex `simplify-wall-patches` (`sed_simplify_wall_patches`), `0.1..16x` deep resource-family Thing scaling
+    (`thing-resize` / `sed_thing_resize` across template, 3DO, PUP/KEY, SND/WAV, AI and projectiles), zero-z-fighting
+    RGB565 surface decal/brush stamps (`surface-stamp-decal` / `sed_surface_stamp_decal`) and barycentric K-layer
+    terrain splat atlases (`terrain-bake-atlas` / `sed_terrain_bake_atlas`).
+  - Six `CogRuntime`-verified gameplay assistants (`destructible-wall` with deterministic 2D Voronoi shatter chunks,
+    `slash-grate`, `conveyor`, `wind-tunnel`, `hazard-sector`, and `teleporter`) plus SHA-256-verified `.redpreset`
+    wall-mounted assemblies (`preset-capture` / `preset-mount`, `sed_preset_capture` / `sed_preset_mount`).
+- **Community, legacy plug-in & AI-log workflows.**
+  - `surface-shell-op` (`sed_surface_shell_op`: `inset-plane`, `extrude-to-point`, `build-shell`, and `revolve-profile`
+    lathes), multi-hop BFS `uv-stitch-chain` (`sed_uv_stitch_chain`), congruent N-gon `uv-transfer-congruent`
+    (`sed_uv_transfer_congruent`), `ForceRemap` 3DO UV projection (`model-uv-project` / `sed_model_uv_project`),
+    seeded Poisson-disk `scatter-things`, quadrant-safe `thing-align-surface` (`Move2SC`/`Move2SF`/`Rotate2SF`),
+    linear/grid/radial `array-sectors` (`sed_array_sectors`), and `parity-sector-op` (`add-cone`, `add-sphere`,
+    Quickhull `sector-from-points`, `dissolve-vertex`, `delete-surface-merge`).
+  - SAH/k-means static 3DO Thing batch merging with schema-typed COG slot remapping (`merge-static-things` /
+    `sed_merge_static_things`), retail `640`-Thing active/spawner headroom auditing (`audit-runtime-headroom` /
+    `sed_audit_runtime_headroom`), MotS `4N` dynamic RGB storage prep (`prepare-dynamic-rgb`) and symbol-budget-chunked
+    multi-state crossfade lighting COGs (`compile-lighting-states`), `mission-script-assistant` (`goals-uni`,
+    `actor-patrol`, `timeline-cutscene`), and `retail-portal-hygiene` (`EWOK` Use reach, COG label-shadow/pulse lints,
+    zero-ambient lift, hidden portal MAT purge, sky flags).
+  - Articulated 3DO `.key` joint-seam auditing/plugging, stance floor reanchoring and `>64`-HNode companion splitting
+    (`model-articulation-op` / `sed_model_articulation_op`), `0x200`/`0x400` sky validation and `256x256` panorama
+    resampling (`sky-panorama-op` / `sed_sky_panorama_op`), `sithAI` sight, ballistic jump-arc, Snell/TIR water rays and
+    `LEVELGEO` blocker extraction (`gameplay-sight-jump` / `sed_gameplay_sight_jump`), Sith `.par` particle clouds and
+    Doppler/`SECF_Underwater` spatial audio (`par-audio-op` / `sed_par_audio_op`), compaction-immune structural level
+    diffs (`level-structural-diff` / `sed_level_structural_diff`), and binary glTF 2.0 (`.glb`) Y-up level scene export
+    with deduplicated PNGs, `COLOR_0` lighting, 3DO hierarchies and overview cameras (`export-level-glb` /
+    `sed_export_level_glb`).
+
 - `remapAxis {sectors, knots, axis?, keepTextureScale?}` makes built rooms taller, shorter or longer: every corner
   moves along an axis through a rising piecewise-linear map, portals and baked light ride along, and stretched walls
   keep their texture scale with one continuous pattern between knots. Lumen Cistern's hall went from 0.8 storeys to

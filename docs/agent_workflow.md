@@ -1117,8 +1117,8 @@ use them, and the output does not hold them: the receipt of `plan`, `apply` and 
   count as walls. The report gives `attempts` and how many points each rule refused; fewer Things than asked means
   the faces are full at that spacing.
 - `buildFlowingWater {sectors, thrustSpeed?, surfaceScrollSpeed?, tint?, waterMaterial?, floodgateDoorThing?}`:
-  marks the rooms as water, gives them a current and writes a COG for it (`generatedScriptText` in the report). One
-  direction serves every room listed: a channel that turns needs one call per straight run.
+  marks the rooms as water, assigns per-sector tangent flow vectors along the ordered sector chain, reports exact
+  `waterSurfacesConfigured` counts, and writes a COG for it (`generatedScriptText` in the report).
 
 **Light (kept in a `.sed`)**
 
@@ -1129,9 +1129,9 @@ use them, and the output does not hold them: the receipt of `plan`, `apply` and 
   `bakeLighting`, `relightSurfaces` or `relightLayers`, not when it is set, and it is applied once however many
   times the level is baked. On a JK level, which stores one light value per corner, the value is the mean of `rgb`.
   `clearLightingAdjustments {sectors?}` removes the records; the corners keep their light until the next bake.
-- `relightSurfaces {surfaces, angleShading?, waterAbsorption?}` and `relightLayers {layers, ...}` bake only those
-  faces, with the default bake settings. They do not know the intensity, range, bounce or sky your last
-  `bakeLighting` used, so use them on a level baked with defaults, or bake the level again.
+- `relightSurfaces {surfaces, angleShading?, waterAbsorption?, ...}` and `relightLayers {layers, ...}` bake only those
+  faces, reusing the last `bakeLighting` profile stored in `lastLightingBake` on `.sed` projects (or explicit bake
+  overrides when supplied).
 - `setEmissiveOverride {material, enabled?, rgb?, intensity?, range?, remove?}`: makes the bake treat a material as
   a light source, or stops it treating one as such. `query emissiveOverrides` lists them.
 - `setExtendedRgbLightingForJk {enabled}`: stores coloured light in a JK level for OpenJKDF2. Retail JK ignores it,
@@ -1194,3 +1194,35 @@ unbroken over many faces.
   as it was looks like a success; `allowPartial: true` stitches what connects and reports the rest. A stitch carries
   the reference's direction and its stored texture scale. Around a closed ring the last seam cannot match unless the
   ring's length is a whole number of texture repeats: start the reference opposite the place where a seam shows least.
+
+### Lumen, Goblin/Holocron, GeoSith, and community CLI/MCP packs (`0.10.0`)
+
+`red-agent` and `red-mcp` now expose **132 patch operations, 128 CLI commands, and 126 named MCP tools** (`100%`
+CLI↔MCP parity; run `red-agent schema commands` or `red-agent schema <op>` for exact parameters):
+
+- **Lumen Stage AA & Craft Critic:** `buildArchitecturalRelief`, `carveWallFixture`, `mirrorFloor`,
+  `export-sectors-model` (`sed_export_sectors_model`), `model-clip-sectors` (`sed_model_clip_sectors`), world-space BVH
+  3DO vertex AO/bounce in `model-lighting-apply` (`sed_model_lighting_apply`), `snapshot` `uvDiagnostic: "asymmetric-f"`,
+  and the 23-metric `craft-audit` (`sed_craft_audit`). See [Lumen-grade workflow](lumen_grade_workflow.md).
+- **Goblin 1.0 & Holocron `0.2.1-dev179`:** `split-oversized-faces` (`sed_split_oversized_faces`), `carve-polygon`
+  (`sed_carve_polygon`), `hollow-block` (`sed_hollow_block`), `uv-align-edge` (`sed_uv_align_edge`), `light-loss-cuts`
+  (`sed_light_loss_cuts`), `cog-wiring-graph` (`sed_cog_wiring_graph`), `template-provenance`
+  (`sed_template_provenance`), `mat-convert-16bit` (`sed_mat_convert_16bit`), and `export-floorplan`
+  (`sed_export_floorplan`).
+- **GeoSith standalone workflows:** `spline-corridor` (`sed_spline_corridor`), `bevel` (`sed_bevel`), `cleave-beam`
+  (`sed_cleave_beam`), `cut-sector-stairs` (`sed_cut_sector_stairs`), `water-fill` (`sed_water_fill`),
+  `model-topology-op` (`sed_model_topology_op`), `simplify-wall-patches` (`sed_simplify_wall_patches`), `thing-resize`
+  (`sed_thing_resize`), `surface-stamp-decal` (`sed_surface_stamp_decal`), `terrain-bake-atlas`
+  (`sed_terrain_bake_atlas`), `destructible-wall` / `slash-grate` / `conveyor` / `wind-tunnel` / `hazard-sector` /
+  `teleporter`, and `preset-capture` / `preset-mount` (`sed_preset_capture` / `sed_preset_mount`).
+- **Community & AI-log workflows:** `surface-shell-op` (`sed_surface_shell_op`), `uv-stitch-chain`
+  (`sed_uv_stitch_chain`), `uv-transfer-congruent` (`sed_uv_transfer_congruent`), `model-uv-project`
+  (`sed_model_uv_project`), `scatter-things` (`sed_scatter_things`), `thing-align-surface` (`sed_thing_align_surface`),
+  `array-sectors` (`sed_array_sectors`), `parity-sector-op` (`sed_parity_sector_op`), `merge-static-things`
+  (`sed_merge_static_things`), `audit-runtime-headroom` (`sed_audit_runtime_headroom`), `prepare-dynamic-rgb`
+  (`sed_prepare_dynamic_rgb`), `compile-lighting-states` (`sed_compile_lighting_states`), `mission-script-assistant`
+  (`sed_mission_script_assistant`), `retail-portal-hygiene` (`sed_retail_portal_hygiene`), `model-articulation-op`
+  (`sed_model_articulation_op`), `sky-panorama-op` (`sed_sky_panorama_op`), `gameplay-sight-jump`
+  (`sed_gameplay_sight_jump`), `par-audio-op` (`sed_par_audio_op`), `level-structural-diff`
+  (`sed_level_structural_diff`), and `export-level-glb` (`sed_export_level_glb`). Full command-by-command mapping is
+  listed in [Agent parity](agent_parity.md).

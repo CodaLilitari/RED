@@ -122,9 +122,10 @@ Only resolved, textured world surfaces participate; sky, Things, and Game Previe
 their ordinary appearance. Turn the ruler off to see the material again. It does not edit
 UVs, replace MATs, or create an undo entry.
 
-For repeatable comparisons, add `"uvDiagnostic": true` to a `red-agent snapshot` request
-with the same camera and resource archives. The software renderer preserves its own
-visibility, cutout and translucency rules; this is not a pixel match to OpenGL or the game.
+For repeatable comparisons, add `"uvDiagnostic": true` (or `"uvDiagnostic": "asymmetric-f"` for a non-destructive
+128×128 asymmetric `F` and texel-graduation overlay) to a `red-agent snapshot` request with the same camera and
+resource archives. The software renderer preserves its own visibility, cutout and translucency rules; this is not a
+pixel match to OpenGL or the game.
 
 ### Read the viewport bars
 
@@ -3280,23 +3281,41 @@ incomplete layouts and shared roots containing resources from multiple supported
 ## 21. Advanced authoring, diagnostics, and viewport tools
 
 - **Split-safe COG bindings & COG-aware Shadow Cuts:** Enable **View → Show All COG-Linked Geometry** to highlight
-  scripted sectors, surfaces, and Things continuously, or **View → Script-Only Pick Mode** to pick only COG-bound
-  entities. **Sector → Shadow Cuts…** offers **Skip COG-bound surfaces** so light cuts can either protect scripted
-  faces or propagate logical IDs cleanly for retail COG lowering.
-- **Lighting controls:** Under **Edit → Light**, use **Relight Selected Surfaces**, **Clear Lighting Adjustments**,
-  **Emissive Material Overrides…**, and **Extended RGB Lighting (OpenJKDF2 / MotS-in-JK)**.
+  scripted sectors, surfaces, and Things continuously, **View → Show COG Wiring Links** to draw colour-coded 3D X-ray
+  hub-and-spoke tethers between placed COGs and their bound sectors, surfaces, and Things, or **View → Script-Only Pick
+  Mode** to pick only COG-bound entities. **Sector → Shadow Cuts…** offers **Skip COG-bound surfaces** so light cuts can
+  either protect scripted faces or propagate logical IDs cleanly for retail COG lowering, while **Map → Adaptive
+  Lighting-Loss Cuts…** subdivides high-contrast Gouraud surfaces cleanly within the 24-corner retail limit and can
+  bounce `FULLYLIT` surfaces.
+- **Contextual 3D grid & edge-pinned UV alignment:** Under **View → Grid**, align the construction grid in one click
+  along a selected wall, on a selected surface plane, along a selected edge or vertex pair, at the selection origin, or
+  back to world axes. In the UV menu, **Align UVs to Bottom Edge** and **Align UVs to Selected Edge** pin texture `U`
+  along 3D slopes, pipes, and trim without stretching, **Multi-Hop Stitch UV Chain** unfolds UVs rigidly across
+  connected faces, and **Unadjoin** restores pre-adjoin wall materials, flags, and `extraLight` when reopening a former
+  portal.
+- **Lighting controls:** Under **Edit → Light**, use **Relight Selected Surfaces** (reusing your last bake's settings),
+  **Clear Lighting Adjustments**, **Emissive Material Overrides…**, **Extended RGB Lighting (OpenJKDF2 / MotS-in-JK)**,
+  and **Map → Compile Multi-State Lighting COGs…** for runtime crossfade lighting states.
 - **Workspace & isolation:** Under **View → Selection Sets**, use **Isolate Within N Adjoin Hops…**, **Toggle Pin Lock
   on Selection**, and **Toggle Guide / Do-Not-Export Flag** to keep scale guides in `.sed` while stripping them from
   runtime JKL exports. Toggle **View → Persist Angled Grid Across Views** and **View → Quad Multi-Viewport Layout** for
   angled construction grids and simultaneous Perspective/Top/Front/Side views.
 - **Geometry, water, prefabs, and placement tools:** Use **Sector → Linked Prefabs** (**Register**, **Place**,
-  **Detach**), **Sector → Compile CSG Box Brush…**, **Sector → Import Convex 3DO as Sector…**, **Sector → Build
-  Optimized Heightmap Terrain…**, **Sector → Export Per-Sector 3DO Terrain Tiles…**, **Sector → Build Flowing Water
-  Channel…**, **Sector → Cleave Sector by 3 Selected Vertices**, **Surface → Directional / Slanted Extrude…**, and
-  **Thing → Scatter Things on Selected Surfaces…**.
-- **Diagnostics, asset tools, inspection, and quick testing:** Use **Map → Level Health Metrics…**, **Map → Import
-  Runtime COG Trace…**, **Map → Assign Logical COG IDs**, **Map → Lower Split Logical COGs…**, **Map → 3DO Parsec
-  Audit…**, **Map → 3DO Coplanar Dissolve…**, **Map → 3DO Transplant Hierarchy…**, **Map → Compile MAT Recipe
-  (.redmat.json)…**, **Map → Generate Cutscene Dialogue Script…**, **Map → Browse Mounted GOBs…** (with inline WAV
-  preview), **Map → Template Inheritance Tree…**, and **File → Play From Camera Here** (`Ctrl+G`). The COG script editor
-  provides autocomplete for retail JK/MotS verbs and hover signature tooltips from RED's verb registry.
+  **Detach**), **Map → Capture / Mount Wall Assembly Preset (.redpreset)…**, **Sector → Compile CSG Box Brush…**,
+  **Sector → Import Convex 3DO as Sector…**, **Map → Carve Polygon / Hollow Block / Split >24-Corner Faces**, **Map →
+  3D Spline Corridor…**, **Map → Edge / Portal Collar Bevel…**, **Map → Cleave Enclosed 3D Beam…**, **Map → Cut Smooth
+  Ramp / Spiral Stairs…**, **Map → Hydrostatic / Spillway Water Fill…**, **Map → Surface Shell / Point Extrude /
+  Profile Lathe…**, **Map → Simplify Coplanar Wall Patches**, **Sector → Build Optimized Heightmap Terrain…**,
+  **Sector → Export Per-Sector 3DO Terrain Tiles…**, **Sector → Build Flowing Water Channel…**, **Sector → Cleave
+  Sector by 3 Selected Vertices**, **Surface → Directional / Slanted Extrude…**, and **Thing → Scatter Things on
+  Selected Surfaces…**.
+- **Diagnostics, asset tools, inspection, and exports:** Use **Map → Level Health Metrics…**, **Map → Retail & Portal
+  Hygiene…** (`EWOK` Use-reach, hidden-portal MAT purge, sky flags, and COG lints), **Map → Audit 640-Thing Runtime
+  Headroom…**, **Map → Merge Static 3DO Things…**, **Map → Deep Resize Thing Variant…**, **Map → Stamp Surface Decal /
+  Bake Terrain Splat Atlas…**, **Map → Convert Indexed MAT to 16-bit RGB565…**, **Map → Export Clean Floorplan / 16-bit
+  Heightmap PNG…**, **Map → Export Level Scene to glTF 2.0 (.glb)…**, **Map → Import Runtime COG Trace…**, **Map →
+  Assign Logical COG IDs**, **Map → Lower Split Logical COGs…**, **Map → 3DO Parsec Audit…** (including hierarchy
+  vertex-reach vs header `RADIUS`), **Map → 3DO Coplanar Dissolve…**, **Map → 3DO Transplant Hierarchy…**, **Map →
+  Compile MAT Recipe (.redmat.json)…**, **Map → Generate Cutscene Dialogue Script…**, **Map → Browse Mounted GOBs…**
+  (with inline WAV preview), **Map → Template Inheritance Tree…**, and **File → Play From Camera Here** (`Ctrl+G`). The
+  COG script editor provides autocomplete for retail JK/MotS verbs and hover signature tooltips from RED's verb registry.

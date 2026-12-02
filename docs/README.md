@@ -6,8 +6,9 @@ with C++23/C++20 fallback; `src/core` is portable C++, while `src/app` owns Qt a
 Start with [README.md](../README.md) and the document for the subsystem you are changing. AI- and LLM-assisted work
 must also follow [AGENTS.md](../AGENTS.md).
 
-[Visual capture comparison](visual_capture_comparison.md), [transparency review](transparency_review.md) and
-[walkway clearance](walkway_clearance.md) cover lighting comparisons, retail draw order and movement-space checks.
+[Visual capture comparison](visual_capture_comparison.md), [transparency review](transparency_review.md),
+[walkway clearance](walkway_clearance.md) and the [Lumen-grade craft workflow](lumen_grade_workflow.md) cover lighting
+comparisons, retail draw order, movement-space checks and quantitative level-craft gates.
 
 [Product roadmap](product_roadmap.md) tracks approved work, implementation evidence, dependencies and acceptance gates.
 
@@ -131,14 +132,17 @@ cmake --build build --parallel
 ```
 
 The [Release builds workflow](../.github/workflows/release-builds.yml) builds `red-editor`, `red-agent` and `red-mcp`
-with Qt 6.8.3. Linux builds run on pushes to `red/main` and on version tags. Select `macos` or `all` when starting
-the workflow manually to build for Apple silicon.
+with Qt 6.8.3. Linux builds run on pushes to `red/main`. Version tags (`v*`) and manual `workflow_dispatch` (`all`,
+`linux`, `macos` or `windows`) build and verify the platform release archives:
 
 - `RED-<version>-linux-x86_64.tar.gz`, built on Ubuntu 24.04 and deployed with linuxdeploy, needs glibc 2.39 or
   newer. Run `./red-editor` from a writable location: settings are stored beside the executable.
 - `RED-<version>-macos-arm64.zip` contains an ad-hoc signed, unnotarized `RED.app` deployed with macdeployqt. It needs
   macOS 13.3 or newer. Bundle launches store `red.ini`, logs and recovery outside the signed bundle in Qt's per-user
   application configuration directory. Existing bundled RED/SED settings can be imported once without modifying them.
+- `RED-<version>-windows-x64.zip`, built on Windows Server with MSVC and staged via `sed_release_package`, bundles the
+  Qt 6.8.3 runtime/plugins, app-local MSVC CRT, 11-file runtime `data/` set, `tools/engine-capture` helpers, Qt/SBOM
+  and Visual Studio redistribution notices, and `RELEASE_MANIFEST.json`.
 
 Both platforms build the complete default target set and run the configured Release CTest suite.
 Linux Qt tests use an isolated Xvfb/Openbox desktop with software OpenGL. The macOS build is compiled once. Six
