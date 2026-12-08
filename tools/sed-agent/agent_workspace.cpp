@@ -8969,7 +8969,29 @@ Json cmdMatConvert16Bit(const std::vector<std::string>& args)
         out.set("paletteMismatch", std::move(mismatch));
     }
 
-    const auto converted = sed::assets::convertIndexedMatToRgb565Bytes(mat, chosenCmp, preserveKey);
+    sed::assets::MatTint tint{};
+    if ( const Json* t = request.find("tint") )
+    {
+        if ( t->type != Json::Type::Array || t->array.size() != 3 )
+            fail(kExitUsage, "'tint' must be an array of three numbers in [0, 1]");
+        double channels[3]{};
+        for ( std::size_t c = 0; c < 3; ++c )
+        {
+            const Json& v = t->array[c];
+            if ( v.type != Json::Type::Number || !std::isfinite(v.number) || v.number < 0.0 || v.number > 1.0 )
+                fail(kExitUsage, "'tint' must be an array of three numbers in [0, 1]");
+            channels[c] = v.number;
+        }
+        tint = { channels[0], channels[1], channels[2] };
+        Json echo = Json::makeArray();
+        for ( const double c : channels ) echo.array.push_back(Json::makeNumber(c));
+        out.set("tint", std::move(echo));
+    }
+    const double fullbrightShare = sed::assets::indexedMatFullbrightShare(mat, chosenCmp);
+    if ( fullbrightShare >= 0.0 )
+        out.set("fullbrightTexelShare", Json::makeNumber(fullbrightShare));
+
+    const auto converted = sed::assets::convertIndexedMatToRgb565Bytes(mat, chosenCmp, preserveKey, tint);
     if ( !converted )
         fail(kExitRefusal, converted.error());
 

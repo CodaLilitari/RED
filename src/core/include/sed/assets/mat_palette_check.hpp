@@ -108,6 +108,28 @@ struct MatPaletteMismatchReport
     const CmpFile& levelCmp);
 
 /**
+ * Per-channel multipliers applied to every palette colour before 16-bit packing.
+ * Each channel must be finite and lie in [0, 1]; a product is rounded half away
+ * from zero. A light's chroma (its colour divided by its brightest channel) as a
+ * tint stores coloured light in a texture for engines that light with one
+ * intensity, such as Jedi Knight drawing a MotS level.
+ */
+struct MatTint
+{
+    double r{ 1.0 };
+    double g{ 1.0 };
+    double b{ 1.0 };
+};
+
+/**
+ * Share of mip-0 texels, over every cel, that use a colormap entry drawn at full
+ * brightness whatever the light (`cmpFullbrightIndices`). An indexed lamp or panel
+ * keeps that glow only while it stays indexed; a 16-bit copy is lit like any texel.
+ * Returns -1 for a MAT that is not 8-bit indexed.
+ */
+[[nodiscard]] double indexedMatFullbrightShare(const MatFile& mat, const CmpFile& cmp);
+
+/**
  * Promotes an 8-bit indexed `MatFile` (all cels and all stored mip levels) into a
  * 16-bit true-color `MAT` binary buffer using `chosenCmp` (`RGB565` when opaque or
  * `preserveTransparencyKey == false`, or `ARGB1555` when transparent key index 0 is
@@ -117,6 +139,13 @@ struct MatPaletteMismatchReport
     const MatFile& mat,
     const CmpFile& chosenCmp,
     bool preserveTransparencyKey = true);
+
+/** As above, with every palette colour multiplied by `tint` first. Refuses an invalid tint. */
+[[nodiscard]] Result<std::vector<std::byte>> convertIndexedMatToRgb565Bytes(
+    const MatFile& mat,
+    const CmpFile& chosenCmp,
+    bool preserveTransparencyKey,
+    const MatTint& tint);
 
 /**
  * Losslessly promotes an 8-bit indexed `MatFile` (all cels and mip levels) into a

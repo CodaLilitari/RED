@@ -200,6 +200,38 @@ made for that level's own master). Then make the level's 8-bit MATs against the 
 `palette`) so they use the new colours, and make tinted sector colormaps from it with `cmp-create`. Compare both
 renderers in the game.
 
+## Promoting an indexed MAT to 16-bit, with an optional tint
+
+`mat-convert-16bit` (`sed_mat_convert_16bit`) writes a 16-bit copy of an 8-bit indexed MAT: every cel and every
+stored mip, each texel the colour its index has in the given colormap.
+
+```text
+red-agent mat-convert-16bit request.json            # plan: report and output hash only
+red-agent mat-convert-16bit request.json copy.mat   # write a new file
+```
+
+| Request field | Meaning |
+| --- | --- |
+| `matPath`, `cmpPath` | The indexed MAT and the colormap whose palette decodes it (the level's master colormap for a world texture) |
+| `levelCmpPath` | Optional. Reports how much the texture's colours shift under this colormap (`paletteMismatch`) |
+| `preserveTransparencyKey` | Default `true`. A colour-keyed texture that uses index 0 becomes ARGB1555 with index 0 transparent |
+| `tint` | Optional `[r, g, b]`, each in `[0, 1]`. Every palette colour is multiplied channel by channel before packing; a half-way product rounds away from zero |
+
+The colour key follows the engine: a texture is keyed only by its own flag (the third word of its texture header). Some
+shipped MotS indexed MATs carry stale words in the colour-format header, including a nonzero alpha width; those do not
+make index 0 transparent in the game, so the copy stays opaque RGB565 and index 0 keeps its palette colour.
+
+The report adds `fullbrightTexelShare`: the share of mip-0 texels, over every cel, that use a colormap entry drawn at
+full brightness at every light level (`cmpFullbrightIndices`). An indexed lamp or panel keeps that glow only while it
+stays indexed; in a 16-bit copy those texels are lit like any other. A high share is a reason to keep a texture
+indexed.
+
+**Coloured light in a texture.** Jedi Knight lights a world corner with one intensity. Where a converted MotS surface
+was lit by one colour, its texture multiplied by the light's chroma (the light colour divided by its brightest
+channel), lit by the brightest channel, draws what MotS drew. That is the `tint` request. World Between Worlds' MotS to
+Jedi Knight recipes make every tinted copy this way and match `mat-convert-16bit` byte for byte; see
+[MotS to Jedi Knight lighting](mots_jk_lighting.md#colour).
+
 ## Quake cloud skies
 
 A Quake III or Quake Live shader with `skyparms - 384 -` can still show a complete sky. The first dash omits the outer skybox. Look at the shader stages for the scrolling cloud textures. For an opaque base and additive layers, bake a phase-zero set of six PNGs with the optional Python/Pillow helper. Supply the shader's cloud height and each stage's two texture scales in draw order.

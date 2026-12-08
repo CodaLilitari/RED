@@ -234,12 +234,106 @@ void testRgb565AndTransparencyKeyConversion()
         "preserveTransparencyKey=false forces opaque 16-bit RGB565");
 }
 
+std::uint16_t firstPixelWord(const std::vector<std::byte>& mat, const std::size_t cels)
+{
+    const std::size_t at = 76u + cels * 40u + 24u;
+    return static_cast<std::uint16_t>(std::to_integer<unsigned>(mat[at])
+        | (std::to_integer<unsigned>(mat[at + 1]) << 8u));
+}
+
+void testTintedConversion()
+{
+    sed::assets::CmpFile cmp = makeStockStyleCmp({ 200, 100, 40 }, { 24, 180, 196 });
+    const auto raw = makeExactIndexedMat(8, 8, 2, false, { std::vector<std::uint8_t>(64u, 200u) });
+    const sed::assets::MatFile mat = sed::assets::MatFile::parse(raw);
+
+    // Each palette channel is multiplied by its tint and rounded half away from zero,
+    // then packed: (100, 25, 40) -> R5 12, G6 6, B5 5.
+    const auto tinted = sed::assets::convertIndexedMatToRgb565Bytes(mat, cmp, true, { 0.5, 0.25, 1.0 });
+    check(tinted.ok(), "tinted conversion succeeds");
+    check(tinted.ok() && firstPixelWord(*tinted, 1) == static_cast<std::uint16_t>((12u << 11u) | (6u << 5u) | 5u),
+        "tint multiplies each palette channel before RGB565 packing");
+
+    // A tint of one leaves the output byte for byte as the untinted promotion.
+    const auto plain = sed::assets::convertIndexedMatToRgb565Bytes(mat, cmp, true);
+    const auto identity = sed::assets::convertIndexedMatToRgb565Bytes(mat, cmp, true, { 1.0, 1.0, 1.0 });
+    check(plain.ok() && identity.ok() && *plain == *identity, "identity tint equals the untinted promotion");
+
+    // A half-way product rounds up: 45 * 0.5 = 22.5 -> 23.
+    cmp.palette[200] = { 45, 45, 45 };
+    const auto half = sed::assets::convertIndexedMatToRgb565Bytes(
+        sed::assets::MatFile::parse(raw), cmp, true, { 0.5, 1.0, 1.0 });
+    const unsigned r5 = half.ok() ? (firstPixelWord(*half, 1) >> 11u) : 99u;
+    check(r5 == static_cast<unsigned>(std::lround(23.0 * 31.0 / 255.0)), "half-way tinted channel rounds away from zero");
+
+    // Channels outside [0, 1] and non-finite channels are refused.
+    for ( const sed::assets::MatTint bad : { sed::assets::MatTint{ -0.1, 1.0, 1.0 },
+                                             sed::assets::MatTint{ 1.0, 1.5, 1.0 },
+                                             sed::assets::MatTint{ 1.0, 1.0, std::nan("") } } )
+    {
+        check(!sed::assets::convertIndexedMatToRgb565Bytes(mat, cmp, true, bad).ok(), "out-of-range tint refused");
+    }
+
+    // Keyed materials keep index 0 transparent and tint the opaque texels.
+    std::vector<std::uint8_t> grate(64u, 201u);
+    grate[0] = 0u;
+    const auto keyed = sed::assets::convertIndexedMatToRgb565Bytes(
+        sed::assets::MatFile::parse(makeExactIndexedMat(8, 8, 1, true, { grate })), cmp, true, { 0.0, 1.0, 1.0 });
+    check(keyed.ok() && firstPixelWord(*keyed, 1) == 0u, "tinted keyed MAT keeps index 0 transparent");
+}
+
+void testLegacyHeaderAlphaDoesNotKeyPromotion()
+{
+    // Shipped MotS indexed MATs carry stale words in the ColorInfo header, including a
+    // nonzero alpha width. The engine keys index 0 only from a texture's own flag, so the
+    // promotion stays opaque RGB565 and index 0 keeps its palette colour.
+    const sed::assets::CmpFile cmp = makeStockStyleCmp({ 248, 168, 16 }, { 24, 180, 196 });
+    std::vector<std::uint8_t> pixels(64u, 200u);
+    pixels[0] = 0u;
+    auto raw = makeExactIndexedMat(8, 8, 1, false, { pixels });
+    const std::uint32_t staleAlphaBits = 9961472u;
+    for (int b = 0; b < 4; ++b)
+    {
+        raw[64 + b] = static_cast<std::byte>((staleAlphaBits >> (8 * b)) & 0xFFu);
+    }
+    const auto promoted = sed::assets::convertIndexedMatToRgb565Bytes(sed::assets::MatFile::parse(raw), cmp, true);
+    check(promoted.ok() && std::to_integer<int>((*promoted)[20]) == 1, "stale header alpha width keeps the promotion RGB565");
+    check(promoted.ok() && firstPixelWord(*promoted, 1) == 0u
+        && std::to_integer<int>((*promoted)[76 + 40 + 8]) == 0,
+        "index 0 of an unflagged texture is promoted as its opaque palette colour (black here) with no colour-key flag");
+}
+
+void testFullbrightShare()
+{
+    sed::assets::CmpFile cmp = makeStockStyleCmp({ 248, 168, 16 }, { 24, 180, 196 });
+    for ( std::size_t level = 0; level < cmp.lightLevels.size(); ++level )
+    {
+        for ( std::size_t i = 0; i < 256; ++i )
+        {
+            cmp.lightLevels[level][i] = static_cast<std::uint8_t>(i == 201u ? 201u : (i * level) / 63u);
+        }
+    }
+    // A quarter of mip 0 is the fullbright entry 201; mips and other cels follow mip 0 only.
+    std::vector<std::uint8_t> lamp(64u, 200u);
+    std::fill(lamp.begin(), lamp.begin() + 16, std::uint8_t{ 201 });
+    const auto raw = makeExactIndexedMat(8, 8, 3, false, { lamp, std::vector<std::uint8_t>(64u, 200u) });
+    const double share = sed::assets::indexedMatFullbrightShare(sed::assets::MatFile::parse(raw), cmp);
+    check(std::abs(share - 16.0 / 128.0) < 1e-12, "fullbright share counts mip-0 texels of every cel");
+
+    const auto promoted = sed::assets::convertIndexedMatToRgb565(sed::assets::MatFile::parse(raw), cmp, true);
+    check(promoted.ok() && sed::assets::indexedMatFullbrightShare(*promoted, cmp) < 0.0,
+        "a 16-bit MAT has no fullbright share");
+}
+
 } // namespace
 
 int main()
 {
     testPaletteMismatchDetection();
     testRgb565AndTransparencyKeyConversion();
+    testTintedConversion();
+    testFullbrightShare();
+    testLegacyHeaderAlphaDoesNotKeyPromotion();
     std::cout << "mat_palette_check tests failures=" << g_failures << '\n';
     return g_failures == 0 ? 0 : 1;
 }

@@ -99,6 +99,22 @@ same values. Sector ambient, extra light, dynamic light and face light modes sti
 Refusal codes are `motsJkLightRefused`, `motsArchNotMots`, `motsArchThingMissing`, `motsArchRecordMissing`,
 `motsArchModelMismatch` and `motsArchBakeRefused`.
 
+## Colour
+
+A scalar keeps how bright a coloured room is, not its colour. Where a surface's corners share one light colour, a
+16-bit copy of its texture multiplied by that light's chroma (colour divided by its brightest channel) and lit by
+`peak` draws what accelerated MotS drew. `mat-convert-16bit` makes such a copy with its `tint` request, and reports
+the texture's fullbright share; see [promoting an indexed MAT](material_authoring.md#promoting-an-indexed-mat-to-16-bit-with-an-optional-tint).
+
+The chroma has to include the light the renderer adds to a corner. World Between Worlds' MotS to Jedi Knight recipes
+compute it from each corner's red, green and blue plus the surface's and its sector's extra light, clamped, average it
+over the surface, and keep a texture indexed when a 16-bit copy would change how it looks: lamps and panels whose
+texels are mostly fullbright colormap entries, grey-lit surfaces, sky, and light modes that do not read corner light.
+Every tinted copy those recipes write equals `mat-convert-16bit` with the same tint, byte for byte (841 copies across
+the sixteen retail MotS multiplayer maps). Baked models keep their materials: in captures of the original worlds
+(OpenJKDF2's MotS mode, accelerated colour) a catwalk under a blue ARCH record shows grey, and tinting it moved the
+conversion away from the original.
+
 ## Core API
 
 [`mots_jk_lighting.hpp`](../src/core/include/sed/level/mots_jk_lighting.hpp) exposes `motsJkScalar`,
@@ -114,5 +130,7 @@ and malformed rows, every-LOD and vertex-prefix admission, and the refusals for 
 non-finite samples. `sed_agent_mots_jk_light` covers plan, stale-hash, publication, rerun and model-mismatch refusals on
 a synthetic level derived from RED's own MotS export vector. All fixtures are synthetic.
 
-There is no MCP tool or editor dialog for these commands yet. Engine screenshots, multiplayer behaviour and retail
-`JK.EXE` acceptance of converted worlds are separate checks and are not implied by these tests.
+Both commands have MCP tools: `sed_mots_jk_light` and `sed_model_arch_bake` take the same arguments, plan without an
+`output`, and publish create-only with `output` and the planned `expectedOutputSha256`. `sed_agent_mcp_parity` checks
+that the MCP plans equal the CLI plans. There is no editor dialog yet. Engine screenshots, multiplayer behaviour and
+retail `JK.EXE` acceptance of converted worlds are separate checks and are not implied by these tests.

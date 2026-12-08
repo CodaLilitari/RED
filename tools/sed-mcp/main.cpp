@@ -1951,6 +1951,38 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         }
         return runWrite(name, arguments, "split-oversized-faces", { workspaceRelativeArg(path), workspaceRelativeArg(outPath) }, isError);
     }
+    if (name == "sed_mots_jk_light" || name == "sed_model_arch_bake")
+    {
+        const bool arch = name == "sed_model_arch_bake";
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        std::string profile, model;
+        if (!requiredPathArg(arguments, "profile", profile)) { isError = true; return missingArg(name.c_str(), "profile"); }
+        std::vector<std::string> args{ workspaceRelativeArg(path) };
+        if (arch)
+        {
+            const Json* row = findArg(arguments, "thingRow");
+            if (!row || row->type != Json::Type::Number || !std::isfinite(row->number) || row->number < 0
+                || std::floor(row->number) != row->number)
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_model_arch_bake thingRow must be a nonnegative integer"); }
+            if (!requiredPathArg(arguments, "model", model)) { isError = true; return missingArg(name.c_str(), "model"); }
+            if (!checkReadable(model, policyError)) { isError = true; return policyError; }
+            args.push_back(std::to_string(static_cast<long long>(row->number)));
+            args.push_back(workspaceRelativeArg(model));
+        }
+        args.push_back(profile);
+        const Json* outArg = findArg(arguments, "output");
+        const Json* expectedArg = findArg(arguments, "expectedOutputSha256");
+        if (!outArg && !expectedArg)
+            return runAgent(arch ? "model-arch-bake" : "mots-jk-light", args, isError);
+        std::string out, expected;
+        if (!requiredPathArg(arguments, "output", out) || !requiredPathArg(arguments, "expectedOutputSha256", expected))
+        { isError = true; return missingArg(name.c_str(), "output/expectedOutputSha256"); }
+        if (!writeOk(out)) { isError = true; return policyError; }
+        args.push_back(expected);
+        args.push_back(workspaceRelativeArg(out));
+        return runWrite(name, arguments, arch ? "model-arch-bake" : "mots-jk-light", args, isError);
+    }
     if (name == "sed_light_loss_cuts")
     {
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
@@ -2474,7 +2506,7 @@ Json toolCatalog()
         schema({ "path" }, { "path", "request" })));
     tools.array.push_back(tool("sed_template_provenance", "Resolve root-to-leaf template inheritance chain, per-field defining source and override history, plus optional placed Thing overrides (agent template-provenance).",
         schema({ "path", "request" }, { "path", "request" })));
-    tools.array.push_back(tool("sed_mat_convert_16bit", "Assess 8-bit indexed MAT palette mismatch against a level CMP and losslessly promote all cels and mips to 16-bit RGB565/ARGB1555 (agent mat-convert-16bit).",
+    tools.array.push_back(tool("sed_mat_convert_16bit", "Assess 8-bit indexed MAT palette mismatch against a level CMP and promote all cels and mips to 16-bit RGB565/ARGB1555, losslessly or with an optional request.tint [r, g, b] in [0, 1]; reports the fullbright texel share (agent mat-convert-16bit).",
         schema({ "request" }, { "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_export_floorplan", "Export a clean China-ink 2D top-down floorplan PNG or 16-bit grayscale floor heightmap PNG (agent export-floorplan).",
         schema({ "path", "output" }, { "path", "request", "output", "operationId" })));
@@ -2619,6 +2651,10 @@ Json toolCatalog()
         schema({ "request" }, { "request" })));
     tools.array.push_back(tool("sed_mots_bake_delta", "Compare two matching version-one MotS world-corner bakes and infer serialized RGB storage (agent mots-bake-delta).",
         schema({ "dayPath", "nightPath" }, { "dayPath", "nightPath", "changeOffset", "storageOffset" })));
+    tools.array.push_back(tool("sed_mots_jk_light", "Reduce a MotS world's four-channel surface light to one Jedi Knight scalar per corner (profile mono, luma or peak); plan without output, or publish a fresh .jkl with the reviewed expectedOutputSha256 (agent mots-jk-light).",
+        schema({ "path", "profile" }, { "path", "profile", "output", "expectedOutputSha256", "operationId" })));
+    tools.array.push_back(tool("sed_model_arch_bake", "Store a MotS Thing's ARCHLIGHTING record as its model's scalar vertex light (thingRow is the World things row; model must be the Thing's model3d); plan without output, or publish a fresh .3do with the reviewed expectedOutputSha256 (agent model-arch-bake).",
+        schema({ "path", "thingRow", "model", "profile" }, { "path", "thingRow", "model", "profile", "output", "expectedOutputSha256", "operationId" })));
     tools.array.push_back(tool("sed_item_placement_check", "Check static Thing placement and collider support against captured 3DO archives (agent item-placement-check).",
         schema({ "path", "request" }, { "path", "request" })));
     tools.array.push_back(tool("sed_projectile_audit", "Run read-only stock projectile binding checks on a serialized JK or MotS JKL (agent projectile-audit).",

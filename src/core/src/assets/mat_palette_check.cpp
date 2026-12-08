@@ -395,11 +395,67 @@ MatPaletteMismatchReport assessIndexedMatPaletteMismatch(
     }
 }
 
+double indexedMatFullbrightShare(const MatFile& mat, const CmpFile& cmp)
+{
+    if (!isIndexed8BitMat(mat))
+    {
+        return -1.0;
+    }
+    std::vector<RecoveredCel> cels;
+    bool keyed = false;
+    if (!recoverAllIndexedCels(mat, &cmp.palette, nullptr, cels, keyed) || cels.empty())
+    {
+        return -1.0;
+    }
+    const std::array<bool, 256> bright = cmpFullbrightIndices(cmp);
+    std::size_t total = 0;
+    std::size_t lit = 0;
+    for (const RecoveredCel& cel : cels)
+    {
+        if (cel.mips.empty())
+        {
+            continue;
+        }
+        for (const std::uint8_t idx : cel.mips.front().indices)
+        {
+            ++total;
+            lit += bright[idx] ? 1u : 0u;
+        }
+    }
+    return total == 0 ? -1.0 : static_cast<double>(lit) / static_cast<double>(total);
+}
+
 Result<std::vector<std::byte>> convertIndexedMatToRgb565Bytes(
     const MatFile& mat,
     const CmpFile& chosenCmp,
     const bool preserveTransparencyKey)
 {
+    return convertIndexedMatToRgb565Bytes(mat, chosenCmp, preserveTransparencyKey, MatTint{});
+}
+
+Result<std::vector<std::byte>> convertIndexedMatToRgb565Bytes(
+    const MatFile& mat,
+    const CmpFile& chosenCmp,
+    const bool preserveTransparencyKey,
+    const MatTint& tint)
+{
+    for (const double channel : { tint.r, tint.g, tint.b })
+    {
+        if (!std::isfinite(channel) || channel < 0.0 || channel > 1.0)
+        {
+            return Result<std::vector<std::byte>>::failure("tint channels must be finite and lie in [0, 1]");
+        }
+    }
+    const auto scale = [](const std::uint8_t value, const double factor)
+    {
+        return static_cast<std::uint8_t>(std::min(255L, std::lround(static_cast<double>(value) * factor)));
+    };
+    CmpPalette palette = chosenCmp.palette;
+    for (CmpColor& colour : palette)
+    {
+        colour = { scale(colour.r, tint.r), scale(colour.g, tint.g), scale(colour.b, tint.b) };
+    }
+
     if (!isIndexed8BitMat(mat))
     {
         return Result<std::vector<std::byte>>::failure(
@@ -414,8 +470,12 @@ Result<std::vector<std::byte>> convertIndexedMatToRgb565Bytes(
             "failed to extract indexed cel/mipmap data from MatFile");
     }
 
+    // The engine keys index 0 of an indexed texture from that texture's own flag
+    // (rdMaterial's alpha_en); the ColorInfo alpha width of an indexed MAT is a stale
+    // header word in shipped MotS assets and does not make the texture transparent.
+    const bool engineKeyed = mat.hasColorKey();
     bool anyKeyZeroUsed = false;
-    if (keyed && preserveTransparencyKey)
+    if (engineKeyed && preserveTransparencyKey)
     {
         for (const RecoveredCel& cel : cels)
         {
@@ -434,7 +494,7 @@ Result<std::vector<std::byte>> convertIndexedMatToRgb565Bytes(
         }
     }
 
-    const bool useArgb1555 = preserveTransparencyKey && keyed && anyKeyZeroUsed;
+    const bool useArgb1555 = preserveTransparencyKey && engineKeyed && anyKeyZeroUsed;
 
     std::size_t totalPixels = 0;
     for (const RecoveredCel& cel : cels)
@@ -505,7 +565,7 @@ Result<std::vector<std::byte>> convertIndexedMatToRgb565Bytes(
         {
             for (const std::uint8_t idx : mip.indices)
             {
-                const CmpColor color = chosenCmp.palette[idx];
+                const CmpColor color = palette[idx];
                 const std::uint16_t packed = useArgb1555
                     ? packArgb1555(color, idx != 0u)
                     : packRgb565NeutralAware(color);

@@ -328,7 +328,7 @@ void catalogAndDiscovery()
         "sed_workbench_query", "sed_map_requirements", "sed_arch_validate", "sed_plan", "sed_apply", "sed_new", "sed_convert", "sed_archive",
         "sed_campaign_check", "sed_archive_create", "sed_dependencies", "sed_package_plan", "sed_package_apply", "sed_snapshot", "sed_overview", "sed_bindings",
         "sed_cog_links", "sed_cog_check", "sed_cog_compile", "sed_cog_run", "sed_cog_templates", "sed_cog_template_write",
-        "sed_mots_bake_delta", "sed_item_placement_check", "sed_projectile_audit",
+        "sed_mots_bake_delta", "sed_mots_jk_light", "sed_model_arch_bake", "sed_item_placement_check", "sed_projectile_audit",
         "sed_assistant_check", "sed_assistant_script", "sed_model_hierarchy", "sed_model_hierarchy_edit", "sed_key_from_model", "sed_prefab_capture", "sed_export_dxf", "sed_export_sectors_model", "sed_model_clip_sectors", "sed_dxf_inspect", "sed_dxf_import", "sed_mat_inspect",
         "sed_mat_export_png", "sed_mat_create", "sed_cmp_create", "sed_cmp_master_create", "sed_model_import", "sed_terrain_3do", "sed_model_lighting_inspect",
         "sed_model_lighting_plan", "sed_model_lighting_apply", "sed_model_native_inspect", "sed_model_native_plan", "sed_model_native_apply", "sed_model_collision_compare", "sed_key_inspect", "sed_key_plan", "sed_key_apply",
@@ -1351,6 +1351,33 @@ void communityParityRoutes()
         check(sed_agent::toJsonString(mcpMbd) == sed_agent::toJsonString(cliMbd),
             "sed_mots_bake_delta matches CLI output byte-for-byte");
 
+        // sed_mots_jk_light and sed_model_arch_bake: plan parity, then a reviewed publish.
+        // A new MotS level has an empty surface table; the domain tests cover reduction itself.
+        const auto mjl = g_workspace / "mots_light.jkl";
+        writeFile(mjl, sed_agent::readFileBytes(motsDay));
+        Json mjlArgs = Json::makeObject();
+        mjlArgs.set("path", Json::makeString("mots_light.jkl"));
+        mjlArgs.set("profile", Json::makeString("peak"));
+        const auto mcpMjl = call("sed_mots_jk_light", mjlArgs);
+        const auto cliMjl = sed_agent::runCommand("mots-jk-light", { mjl.string(), "peak" });
+        check(sed_agent::toJsonString(mcpMjl) == sed_agent::toJsonString(cliMjl),
+            "sed_mots_jk_light plan matches CLI output byte-for-byte");
+        mjlArgs.set("output", Json::makeString("mots_light_jk.jkl"));
+        mjlArgs.set("expectedOutputSha256", Json::makeString(stringField(cliMjl, "outputSha256")));
+        const auto publishedMjl = call("sed_mots_jk_light", mjlArgs);
+        check(fs::exists(g_workspace / "mots_light_jk.jkl")
+                && sed_agent::sha256Hex(sed_agent::readFileBytes(g_workspace / "mots_light_jk.jkl"))
+                    == stringField(cliMjl, "outputSha256"),
+            "sed_mots_jk_light publishes the reviewed bytes");
+        Json archArgs = Json::makeObject();
+        archArgs.set("path", Json::makeString("mots_light.jkl"));
+        archArgs.set("thingRow", Json::makeNumber(0));
+        archArgs.set("model", Json::makeString("missing.3do"));
+        archArgs.set("profile", Json::makeString("mono"));
+        (void)call("sed_model_arch_bake", archArgs, true);
+        archArgs.set("thingRow", Json::makeNumber(-1));
+        (void)call("sed_model_arch_bake", archArgs, true);
+
         // sed_item_placement_check
         const auto ipcJkl = g_workspace / "ipc_level.jkl";
         (void)sed_agent::runCommand("new", { ipcJkl.string(), "jk" });
@@ -1596,6 +1623,29 @@ void communityParityRoutes()
                 && !mcpMat16.find("paletteMismatch")->find("mismatchWarning")->boolean
                 && fs::exists(g_workspace / "test_rgb565.mat"),
             "sed_mat_convert_16bit assesses palette mismatch and promotes indexed8 MAT to 16-bit RGB565");
+
+        // A tinted copy: request.tint multiplies each channel before packing; the planned and written bytes agree.
+        const auto mcpTinted = call("sed_mat_convert_16bit", object(R"({
+            "request": { "matPath": "test_idx8.mat", "cmpPath": "test_conv.cmp", "tint": [0.25, 0.5, 1.0] },
+            "output": "test_rgb565_tinted.mat"
+        })"));
+        const auto plannedTinted = call("sed_mat_convert_16bit", object(R"({
+            "request": { "matPath": "test_idx8.mat", "cmpPath": "test_conv.cmp", "tint": [0.25, 0.5, 1.0] }
+        })"));
+        const auto plannedPlain = call("sed_mat_convert_16bit", object(R"({
+            "request": { "matPath": "test_idx8.mat", "cmpPath": "test_conv.cmp" }
+        })"));
+        check(mcpTinted.find("ok") && mcpTinted.find("ok")->boolean
+                && mcpTinted.find("tint") && mcpTinted.find("tint")->array.size() == 3
+                && mcpTinted.find("fullbrightTexelShare") != nullptr
+                && fs::exists(g_workspace / "test_rgb565_tinted.mat")
+                && stringField(plannedTinted, "outputSha256")
+                    == sed_agent::sha256Hex(sed_agent::readFileBytes(g_workspace / "test_rgb565_tinted.mat"))
+                && stringField(plannedTinted, "outputSha256") != stringField(plannedPlain, "outputSha256"),
+            "sed_mat_convert_16bit applies request.tint, and the written copy matches the planned bytes");
+        call("sed_mat_convert_16bit", object(R"({
+            "request": { "matPath": "test_idx8.mat", "cmpPath": "test_conv.cmp", "tint": [1.5, 0.5, 1.0] }
+        })"), true);
 
         // Batch C2 CLI <-> MCP parity routes
         const auto mcpDecal = call("sed_surface_stamp_decal", object(R"({

@@ -61,7 +61,8 @@ with the agent's equivalent where there is one.
 | Adaptive Lighting-Loss Cuts & `FULLYLIT` Bounce | `light-loss-cuts` (`sed_light_loss_cuts`) | covered |
 | Spatial COG Wiring Overlay / Reverse Lookup | `cog-wiring-graph` (`sed_cog_wiring_graph`) | covered |
 | Template Provenance & Inheritance Inspector | `template-provenance` (`sed_template_provenance`) | covered |
-| Indexed MAT Palette Check & 16-bit RGB565 Promotion | `mat-convert-16bit` (`sed_mat_convert_16bit`) | covered |
+| Indexed MAT Palette Check & 16-bit RGB565 Promotion (optional tint, fullbright share) | `mat-convert-16bit` (`sed_mat_convert_16bit`) | covered |
+| MotS to Jedi Knight Lighting Reduction & ARCH Model Bake | `mots-jk-light` (`sed_mots_jk_light`), `model-arch-bake` (`sed_model_arch_bake`) | covered (agent and MCP only; no editor dialog) |
 | Save JKL Test / Game Preview | `launch-plan` plans the launch; `snapshot`/`overview` preview the level | partial: the agent does not start the game |
 | Episode / Campaign Editor | Standalone `package-plan` / `package-apply` build a one-level episode GOB | partial agent campaign-authoring coverage; GUI Project Cockpit separately packages multi-level portable projects |
 

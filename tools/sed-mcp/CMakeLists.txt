@@ -15,6 +15,7 @@ if(NOT TARGET sed_agent_domain)
     ../sed-agent/agent_portal_routes.cpp
     ../sed-agent/agent_progression_routes.cpp
     ../sed-agent/agent_model_lighting.cpp
+    ../sed-agent/agent_mots_jk.cpp
     ../sed-agent/agent_model_native.cpp
     ../sed-agent/agent_campaign.cpp
     ../sed-agent/agent_campaign_schema.cpp
