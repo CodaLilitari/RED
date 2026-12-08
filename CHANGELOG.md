@@ -1,12 +1,23 @@
 # Change Log
 
-## Unreleased
+## 0.11.0
 
-- **MotS to Jedi Knight lighting.** `mots-jk-light` reduces a MotS world's four-channel surface light to one Jedi
-  Knight scalar per corner (`mono`, `luma` or `peak`) and keeps every other byte. `model-arch-bake` stores a placed
-  Thing's ARCHLIGHTING record as its model's scalar vertex light, admitting only records the engines would apply.
-  Both plan first and publish create-only against the reviewed hash. CLI only; no MCP tool or editor dialog yet.
+[Download RED 0.11.0 for Windows x64 and Linux x86_64](https://github.com/CodaLilitari/RED/releases/tag/v0.11.0).
+
+- **132 patch operations, 130 `red-agent` CLI commands and 128 `red-mcp` tools.**
+- **MotS to Jedi Knight lighting.** `mots-jk-light` (`sed_mots_jk_light`) reduces a MotS world's four-channel surface
+  light to one Jedi Knight scalar per corner (`mono`, `luma` or `peak`) and keeps every other byte.
+  `model-arch-bake` (`sed_model_arch_bake`) stores a placed Thing's ARCHLIGHTING record as its model's scalar vertex
+  light, admitting only records the engines would apply. Both plan first and publish create-only against the reviewed
+  hash, from the CLI or MCP. The standalone `red-mcp` build now compiles the MotS lighting commands it serves.
   [MotS to Jedi Knight lighting](docs/mots_jk_lighting.md)
+- **Tinted 16-bit promotion.** `mat-convert-16bit` (`sed_mat_convert_16bit`) accepts an optional `tint` `[r, g, b]` that
+  multiplies every palette colour before RGB565/ARGB1555 packing, so coloured MotS light can be stored in a texture
+  for Jedi Knight, and reports `fullbrightTexelShare` so lamps and panels that glow from the colormap can stay
+  indexed. [Promoting an indexed MAT](docs/material_authoring.md#promoting-an-indexed-mat-to-16-bit-with-an-optional-tint)
+- **Fix: colour key on promotion.** An indexed MAT is keyed only by its texture's own flag, as in the engine. Shipped
+  MotS MATs with a stale nonzero alpha width in their colour-format header were promoted to ARGB1555 with index 0
+  transparent, opening holes the game does not draw; they now stay opaque RGB565.
 
 ## 0.10.0
 

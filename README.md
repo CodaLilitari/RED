@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CodaLilitari/RED/releases/tag/v0.10.0">Download</a> ·
+  <a href="https://github.com/CodaLilitari/RED/releases/tag/v0.11.0">Download</a> ·
   <a href="docs/user_guide.md">Designer guide</a> ·
   <a href="docs/agent_workflow.md">Agent workflow</a> ·
   <a href="docs/editor_comparison.md">Editor comparisons</a> ·
@@ -30,18 +30,18 @@ The [comparison below](#red-and-seds-develop-branch) distinguishes that foundati
 
 ## Download and start
 
-RED 0.10.0 includes the editor, `red-agent` and `red-mcp`. Extract the whole archive before starting the editor.
+RED 0.11.0 includes the editor, `red-agent` and `red-mcp`. Extract the whole archive before starting the editor.
 
 | Platform | Download | Start |
 | --- | --- | --- |
-| Windows 10/11, x64 | [Windows ZIP](https://github.com/CodaLilitari/RED/releases/download/v0.10.0/RED-0.10.0-windows-x64.zip) | `red-editor.exe` |
-| Linux x86_64, glibc 2.39+ | [Linux archive](https://github.com/CodaLilitari/RED/releases/download/v0.10.0/RED-0.10.0-linux-x86_64.tar.gz) | `./red-editor` |
+| Windows 10/11, x64 | [Windows ZIP](https://github.com/CodaLilitari/RED/releases/download/v0.11.0/RED-0.11.0-windows-x64.zip) | `red-editor.exe` |
+| Linux x86_64, glibc 2.39+ | [Linux archive](https://github.com/CodaLilitari/RED/releases/download/v0.11.0/RED-0.11.0-linux-x86_64.tar.gz) | `./red-editor` |
 | macOS 13.3+, Apple silicon | [Build from source](#build-and-contribute) (CMake + Qt 6) | `RED.app` / `./build/src/app/red-editor` |
 
 Use OpenGL 3.3 graphics and your own game assets. On first run, open a level or create a project, then select
 the game installation or resource archives. RED can import an existing `sed.ini`.
 
-[SHA-256 checksums](https://github.com/CodaLilitari/RED/releases/download/v0.10.0/SHA256SUMS.txt) · [First project](docs/user_guide.md#1-start-a-project) · [Release notes and platform checks](https://github.com/CodaLilitari/RED/releases/tag/v0.10.0)
+[SHA-256 checksums](https://github.com/CodaLilitari/RED/releases/download/v0.11.0/SHA256SUMS.txt) · [First project](docs/user_guide.md#1-start-a-project) · [Release notes and platform checks](https://github.com/CodaLilitari/RED/releases/tag/v0.11.0)
 
 ## What RED does
 
@@ -136,6 +136,11 @@ JO/JA conversion is a supported-scene import into JK/MotS, not a Raven BSP round
 Download published builds and their qualification notes from [RED releases](https://github.com/CodaLilitari/RED/releases).
 Releases before 0.8.2, earlier branches and pull requests are kept in [RED-archive](https://github.com/CodaLilitari/RED-archive),
 RED's repository before it joined SED's fork network.
+
+New in 0.11.0: [MotS to Jedi Knight lighting](docs/mots_jk_lighting.md) (`mots-jk-light`, `model-arch-bake`, now
+also as MCP tools) and tinted 16-bit material promotion that stores coloured MotS light in a texture, with a
+fullbright-share report and an engine-faithful colour key. These power World Between Worlds' MotS → JK recipes.
+RED now has 132 patch operations, 130 `red-agent` CLI commands and 128 `red-mcp` tools (`100%` CLI↔MCP parity).
 
 Highlights in 0.10.0 include:
 

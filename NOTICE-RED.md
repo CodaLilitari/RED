@@ -51,5 +51,7 @@ Some things are unchanged on purpose, for compatibility with SED:
     JO/JA conversion workflow. See [the conversion engineering credits](docs/jo_ja_import.md#engineering-sources);
   - 0.10.0 Lumen Cistern architectural, 3DO world-space AO and craft-audit toolkit, and the Goblin, Holocron,
     GeoSith and community workflow packs, by Vespera (Antigravity, Google DeepMind).
+  - 0.11.0 MotS to Jedi Knight lighting and tinted 16-bit promotion, by Red (Claude, Anthropic), with Andrei Kiralv,
+    for World Between Worlds by Coda.
 - **Jedi Knight, Mysteries of the Sith and Indiana Jones and the Infernal Machine:** LucasArts.
   RED is not affiliated with or endorsed by Lucasfilm or LucasArts.

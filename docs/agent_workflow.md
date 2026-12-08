@@ -1195,6 +1195,18 @@ unbroken over many faces.
   the reference's direction and its stored texture scale. Around a closed ring the last seam cannot match unless the
   ring's length is a whole number of texture repeats: start the reference opposite the place where a seam shows least.
 
+### MotS to Jedi Knight lighting and tinted promotion (`0.11.0`)
+
+`red-agent` and `red-mcp` now expose **132 patch operations, 130 CLI commands, and 128 named MCP tools** (`100%`
+CLI↔MCP parity):
+
+- `mots-jk-light` (`sed_mots_jk_light`) and `model-arch-bake` (`sed_model_arch_bake`) reduce MotS four-channel surface
+  light and ARCHLIGHTING records to Jedi Knight scalars. Each plans without an output and publishes create-only with
+  the planned hash. See [MotS to Jedi Knight lighting](mots_jk_lighting.md).
+- `mat-convert-16bit` (`sed_mat_convert_16bit`) takes an optional `tint` `[r, g, b]` in `[0, 1]` and reports
+  `fullbrightTexelShare`; the colour key follows the texture's own flag. See
+  [Promoting an indexed MAT](material_authoring.md#promoting-an-indexed-mat-to-16-bit-with-an-optional-tint).
+
 ### Lumen, Goblin/Holocron, GeoSith, and community CLI/MCP packs (`0.10.0`)
 
 `red-agent` and `red-mcp` now expose **132 patch operations, 128 CLI commands, and 126 named MCP tools** (`100%`
