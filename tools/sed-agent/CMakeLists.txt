@@ -13,6 +13,7 @@ add_library(sed_agent_domain STATIC
   agent_portal_routes.cpp
   agent_progression_routes.cpp
   agent_model_lighting.cpp
+  agent_mots_jk.cpp
   agent_model_native.cpp
   agent_dependencies.cpp
   agent_cog_links.cpp
@@ -206,6 +207,11 @@ add_executable(sed_agent_runtime_archive_tests tests/runtime_archive_tests.cpp)
 target_link_libraries(sed_agent_runtime_archive_tests PRIVATE sed_agent_domain)
 add_test(NAME sed_agent_runtime_archive COMMAND sed_agent_runtime_archive_tests)
 set_tests_properties(sed_agent_runtime_archive PROPERTIES LABELS "integration;agent;resources" TIMEOUT 60)
+
+add_test(NAME sed_agent_mots_jk_light COMMAND ${CMAKE_COMMAND}
+  "-DAUDIT=$<TARGET_FILE:sed_agent>" "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/mots-jk-test"
+  -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/mots_jk_light.cmake")
+set_tests_properties(sed_agent_mots_jk_light PROPERTIES LABELS "integration;agent;lighting" TIMEOUT 60)
 
 add_test(NAME sed_agent_mots_bake_delta COMMAND ${CMAKE_COMMAND}
   "-DAUDIT=$<TARGET_FILE:sed_agent>" "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/mots-bake-test"

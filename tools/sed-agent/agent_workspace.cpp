@@ -8,6 +8,7 @@
 #include "agent_entity_operations.hpp"
 #include "agent_query_details.hpp"
 #include "agent_model_lighting.hpp"
+#include "agent_mots_jk.hpp"
 #include "agent_jo_ja.hpp"
 #include "agent_schema.hpp"
 #include "agent_edit_operations.hpp"
@@ -16490,6 +16491,8 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
             fail(kExitInput, "Cannot access the native filesystem path");
         }
     }
+    if (command == "mots-jk-light") return motsJkLight(args);
+    if (command == "model-arch-bake") return modelArchBake(args);
     if (command == "convert") return cmdConvert(args);
     if (command == "archive") return cmdArchive(args);
     if (command == "extract") return cmdExtract(args);

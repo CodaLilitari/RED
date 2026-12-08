@@ -1527,6 +1527,69 @@ ModelLightingInspection inspectModelLighting(
     return inspect(source, document, work);
 }
 
+ModelLightingBakeResult bakeModelArchLight(
+    const std::span<const std::byte> source,
+    const std::span<const std::vector<float>> meshLights,
+    const ModelLightingLimits& limits)
+{
+    validateLimits(limits);
+    WorkBudget work{ limits.workUnits };
+    const auto document = parse(view(source), limits, work);
+    require(document.version == 2.1, "ARCH light is stored only in classic 3DO 2.1 models.");
+    require(!document.geosets.empty() && document.geosets.size() <= 4,
+        "the engines apply ARCH light only to models with one to four LODs.");
+    for ( const auto& geoset : document.geosets )
+    {
+        require(geoset.size() <= meshLights.size(), "the ARCH record has fewer meshes than a model LOD.");
+        for ( std::size_t slot = 0; slot < geoset.size(); ++slot )
+        {
+            require(geoset[slot].vertices.size() <= meshLights[slot].size(),
+                "an ARCH record mesh has fewer vertices than the model mesh.");
+        }
+    }
+    for ( const auto& slot : meshLights )
+    {
+        for ( const float value : slot )
+        {
+            work.charge();
+            require(std::isfinite(value), "ARCH light samples must be finite.");
+        }
+    }
+    ModelLightingBakeResult result;
+    result.before = inspect(source, document, work);
+    std::vector<Replacement> replacements;
+    for ( const auto& geoset : document.geosets )
+    {
+        for ( std::size_t slot = 0; slot < geoset.size(); ++slot )
+        {
+            const auto& vertices = geoset[slot].vertices;
+            for ( std::size_t v = 0; v < vertices.size(); ++v )
+            {
+                work.charge();
+                const float value = meshLights[slot][v];
+                const std::array original{ vertices[v].original.r, vertices[v].original.g, vertices[v].original.b };
+                bool changed = false;
+                for ( std::size_t c = 0; c < vertices[v].channelCount; ++c )
+                {
+                    if ( value != original[c] )
+                    {
+                        replacements.push_back({ vertices[v].channels[c], value });
+                        changed = true;
+                    }
+                }
+                result.changedVertices += changed ? 1u : 0u;
+            }
+        }
+    }
+    result.text = publishText(view(source), replacements, limits, work);
+    const auto output = std::as_bytes(std::span(result.text.data(), result.text.size()));
+    const auto afterDocument = parse(view(output), limits, work);
+    result.after = inspect(output, afterDocument, work);
+    require(result.before.geosets == result.after.geosets && result.before.vertices == result.after.vertices
+            && result.before.sourceMeshes == result.after.sourceMeshes, "output structural identity mismatch.");
+    return result;
+}
+
 ModelLightingBakeResult bakeModelLighting(
     const std::span<const std::byte> source, const ModelLightingOptions& options)
 {

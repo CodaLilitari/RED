@@ -376,6 +376,9 @@ direct vertex picking derives its hit radius from the same value. **Use authored
 uses the selected ARCHLIGHTING RGB channels. Clearing it uses the configurable **Fallback color** instead. Every marker
 gets a dark contrast outline, and these preferences affect the editor overlay only; they never modify ARCHLIGHTING data.
 
+For converting MotS surface light and ARCH records to Jedi Knight's single scalar, see
+[MotS to Jedi Knight lighting](mots_jk_lighting.md).
+
 ### Runtime Thing and Sector records
 
 Runtime sources are represented by existing game fields rather than a second editor-light array:

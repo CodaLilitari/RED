@@ -322,6 +322,7 @@ staging, inspect the manifest, extract the package into a clean Windows director
   and performance contracts.
 - [lighting.md](lighting.md) - canonical authored, baked, runtime, manual CPU/GPU ray transport, and source-parity lighting reference.
 - [model_lighting.md](model_lighting.md) - portable 3DO inspection/baking, CLI/MCP requests, import normals, and GUI integration contract.
+- [mots_jk_lighting.md](mots_jk_lighting.md) - MotS four-channel surface light and ARCHLIGHTING records reduced to Jedi Knight scalars (`mots-jk-light`, `model-arch-bake`).
 - [native_model_document.md](native_model_document.md) - immutable all-LOD 3DO source documents, checked UV edits, positive uniform mesh transforms and strict admission.
 - [native_model_session.md](native_model_session.md) - portable model selection, transactional previews, bounded exact source history and clean checkpoints.
 - [native_model_studio.md](native_model_studio.md) - numeric Model Studio controls, mesh-local and KEY wireframes, material-backed UV inspection, local history and reviewed variant publication.

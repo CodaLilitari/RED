@@ -184,4 +184,16 @@ ModelLightingBakeResult bakeModelLighting(
     std::span<const std::byte> source,
     const ModelLightingOptions& options);
 
+// Stores caller-supplied scalar vertex light in a classic 2.1 model:
+// meshLights[j][v] is written to vertex v of source mesh j in every LOD, the
+// way the engines address a MotS ARCHLIGHTING record. Refuses unless the model
+// has one to four LODs, no LOD has more meshes than meshLights, and every slot
+// holds at least its mesh's vertices. Values are written as given (finite,
+// not clamped); orphan meshes are addressed like any other slot. Only the
+// lighting tokens change. This is not a lighting simulation.
+ModelLightingBakeResult bakeModelArchLight(
+    std::span<const std::byte> source,
+    std::span<const std::vector<float>> meshLights,
+    const ModelLightingLimits& limits = {});
+
 } // namespace sed::assets

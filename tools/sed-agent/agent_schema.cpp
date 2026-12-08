@@ -1259,6 +1259,8 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "validate", "red-agent validate <level> [validate.json|-] [--strict]", "Inspect level structure and seams without changing the document. Supply resourceArchives to check COG bindings and compile placed JK/MotS scripts." },
         { "map-requirements", "red-agent map-requirements <level> <checks.json|->", "Check named authored-record counts against saved Workbench predicates." },
         { "workbench-query", "red-agent workbench-query <level> <query.json|->", "Run exact typed filters over the supported workbench collections." },
+        { "mots-jk-light", "red-agent mots-jk-light <level.jkl> <mono|luma|peak> [expected-output-sha256 new-output.jkl]", "Reduce a MotS world's four-channel surface light to one Jedi Knight scalar per corner, keeping every other byte; plan, then create-only publish." },
+        { "model-arch-bake", "red-agent model-arch-bake <level.jkl> <thing-row> <input.3do> <mono|luma|peak> [expected-output-sha256 new-output.3do]", "Store a MotS Thing's ARCHLIGHTING record as its model's scalar vertex light for engines without ARCH support; plan, then create-only publish." },
         { "mots-bake-delta", "red-agent mots-bake-delta <day.jkl> <night.jkl> [change-offset [storage-offset]]", "Compare two matching version-one MotS world-corner bakes and infer serialized RGB storage; read only." },
         { "arch-validate", "red-agent arch-validate <level> <request.json|->", "Inspect MotS ARCH binding and resource compatibility." },
         { "plan", "red-agent plan <level> <patch.json|->", "Prepare a patch and return the proposed output hash; publish nothing." },

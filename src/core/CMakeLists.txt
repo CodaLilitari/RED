@@ -93,6 +93,7 @@ add_library(sed_core
   src/level/geosith_gameplay_assistants.cpp
   src/level/panel_switch.cpp
   src/level/arch_lighting.cpp
+  src/level/mots_jk_lighting.cpp
   src/level/arch_lighting_clipboard.cpp
   src/level/lighting.cpp
   src/level/lighting_layers.cpp
@@ -568,6 +569,19 @@ endif()
 add_test(NAME sed_model_lighting_tests COMMAND sed_model_lighting_tests)
 set_tests_properties(sed_model_lighting_tests PROPERTIES
   LABELS "unit;module;assets;lighting"
+  TIMEOUT 60
+  WORKING_DIRECTORY "${SED_REPO_ROOT}"
+)
+
+add_executable(sed_mots_jk_lighting_tests tests/level/mots_jk_lighting_tests.cpp)
+target_link_libraries(sed_mots_jk_lighting_tests PRIVATE sed_core)
+target_include_directories(sed_mots_jk_lighting_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+if(MSVC)
+  target_compile_options(sed_mots_jk_lighting_tests PRIVATE /FS)
+endif()
+add_test(NAME sed_mots_jk_lighting_tests COMMAND sed_mots_jk_lighting_tests)
+set_tests_properties(sed_mots_jk_lighting_tests PROPERTIES
+  LABELS "unit;module;level;lighting"
   TIMEOUT 60
   WORKING_DIRECTORY "${SED_REPO_ROOT}"
 )

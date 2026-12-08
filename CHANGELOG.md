@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **MotS to Jedi Knight lighting.** `mots-jk-light` reduces a MotS world's four-channel surface light to one Jedi
+  Knight scalar per corner (`mono`, `luma` or `peak`) and keeps every other byte. `model-arch-bake` stores a placed
+  Thing's ARCHLIGHTING record as its model's scalar vertex light, admitting only records the engines would apply.
+  Both plan first and publish create-only against the reviewed hash. CLI only; no MCP tool or editor dialog yet.
+  [MotS to Jedi Knight lighting](docs/mots_jk_lighting.md)
+
 ## 0.10.0
 
 [Download RED 0.10.0 for Windows x64 and Linux x86_64](https://github.com/CodaLilitari/RED/releases/tag/v0.10.0).
