@@ -70,6 +70,27 @@ nothing. Node 0 stays the root; removing a node renumbers the ones after it.
 When adding detail to an existing rig, keep the whole node set its KEYs were made for: every KEY the game can reach
 must fit the hierarchy, not only the ones you tested.
 
+### A held prop clips through a character, or a joint spins between clips
+
+Use RED's `model-hierarchy`, `key-inspect` and Model Studio to identify the affected joint, frame, attachment
+and effective KEY. Check the stand, lower-body and action tracks together at their native frame rates and
+priorities. For transitions, take the outgoing and incoming frame windows from the puppet or COG that plays them.
+Equal endpoint orientations can take different paths when the engine blends Euler components relative to the
+character's rest pose.
+
+The Blender-Sith fork's motion-authoring source adds `python -m sith.motion`; check the resolved source or
+runtime for `--help`. A matching companion advertises the read-only `audit_motion` via `tools/list`.
+The 1.3.0 release predates these commands. For a development checkout, record the commit separately from the
+installed release. Use `body` with the baseline stand, actual layers, the held 3DO and directed contact pairs.
+Record the model, pair or joint, worst frame, seconds and baseline. Use `whirl` for the real transition windows.
+Read the report's motion verdict and coverage even when the MCP job itself passed.
+
+For a candidate arm solve, preserve intended two-hand contact and lock any required start and recovery poses.
+For an Euler rebranch, retain the KEY's authored holds and rotations between entries. Recomputing all deltas on
+that candidate can change those curves. Inspect the saved candidate in RED, verify its markers and joint binding,
+then test the triggering action on the target game's actor. A different character can have different rest rotations
+or body clearances. The fork's `docs/audits/motion.md` contains the job fields, thresholds and examples.
+
 For short multiplayer skins, trace one complete limb through the numbered animation joints and its meshless
 pivots. Check stock run and fall, every reachable KEY, planted-foot motion and the active player sphere separately.
 The [small-player example](../../model_hierarchy.md#small-players-with-stock-animations) includes reproducible
