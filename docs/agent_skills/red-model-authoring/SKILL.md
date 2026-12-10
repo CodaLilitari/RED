@@ -113,3 +113,5 @@ does not prove the asset renders, animates or collides correctly in the target g
 - Reach the model the normal way. `SetThingModel` skips the route the game uses to choose models; a read-only
   `GetThingModel` can confirm the normal choice.
 - Watch the animations in game: idle, walk, run, attacks, death.
+- For a complaint about a particular move, start with one actor, input and player camera. Record the mounted resource, selected puppet or COG slot, KEY, frame, and any attached model. Preview that exported model and KEY together. Capture the same moment after triggering it normally in game. If the complaint involves an effect, use matched on/off views at the moving frame.
+- The companion `jk-mots-model-workflow` skill's `references/motion-review.md` describes the direct Blender-Sith import, labeled review strip, hand contact checks and criteria for expanding to other characters and editions. Give the animator the smallest failing case from Model Studio or the level.
