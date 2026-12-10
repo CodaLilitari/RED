@@ -9,10 +9,9 @@ Use RED for model import, lighting, native source-row edits, hierarchy and KEY a
 Blender-Sith for broader deformation, topology, unwrapping and animation-curve authoring. Check the installed
 add-on's Blender compatibility instead of assuming a version. For the whole pipeline
 (generation, Blender, installation checks), use Coda Lilitari's JK/MotS Model Workflow and its
-`jk-mots-model-workflow` skill when you have it:
-https://richard-pemberton-research.darkahn.chatgpt.site/projects/jk-mots-model-workflow/index.html. A copy of the
-workflow and its references is in RED's repository under `docs/knowledge/models/`. Bring the result to RED to fit it
-to the engine and check it.
+`jk-mots-model-workflow` skill. [Download the workshop](https://richard-pemberton-research.darkahn.chatgpt.site/projects/jk-mots-model-workflow/index.html).
+RED also carries an [offline research library](https://github.com/CodaLilitari/RED/blob/89920ffbd162b5e93af9049d91e911071f7a249e/docs/knowledge/README.md) from Workshop 1.7.0.
+Bring the result to RED to fit it to the engine and check it.
 
 ## Models
 
@@ -21,7 +20,7 @@ to the engine and check it.
   existing UV rows and positive uniform whole-mesh scale/translation. Use source geoset/mesh/UV ordinals; position
   and UV indices are independent. A shared row changes every referencing corner. UVs are absolute texture pixels,
   including negative/tiled values. Preserve all other LODs, hierarchy, normals and authored radii; review radius and
-  lighting consequences after a transform. Read [native authoring](../../native_model_authoring.md) before issuing a request.
+  lighting consequences after a transform. Read [RED's native authoring manual](https://github.com/CodaLilitari/RED/blob/89920ffbd162b5e93af9049d91e911071f7a249e/docs/native_model_authoring.md) before issuing a request.
 - **GUI inspection:** use **Tools > Model Studio…** for the same edit families, immutable previews, local Undo/Redo,
   unsaved KEY comparison and cumulative reviewed variants. In **UVs**, select a material, load its MAT/CMP and inspect
   source face/corner addresses. The bounded unlit cel-zero/mip-zero swatch is not a runtime renderer. These are current
@@ -70,9 +69,31 @@ nothing. Node 0 stays the root; removing a node renumbers the ones after it.
 When adding detail to an existing rig, keep the whole node set its KEYs were made for: every KEY the game can reach
 must fit the hierarchy, not only the ones you tested.
 
+### A held prop clips through a character, or a joint spins between clips
+
+Use RED's `model-hierarchy`, `key-inspect` and Model Studio to identify the affected joint, frame, attachment
+and effective KEY. Check the stand, lower-body and action tracks together at their native frame rates and
+priorities. For transitions, take the outgoing and incoming frame windows from the puppet or COG that plays them.
+Equal endpoint orientations can take different paths when the engine blends Euler components relative to the
+character's rest pose.
+
+The Blender-Sith fork's motion-authoring source adds `python -m sith.motion`; check the resolved source or
+runtime for `--help`. A matching companion advertises the read-only `audit_motion` via `tools/list`.
+The 1.3.0 release predates these commands. For a development checkout, record the commit separately from the
+installed release. Use `body` with the baseline stand, actual layers, the held 3DO and directed contact pairs.
+Record the model, pair or joint, worst frame, seconds and baseline. Use `whirl` for the real transition windows.
+Read the report's motion verdict and coverage even when the MCP job itself passed.
+
+For a candidate arm solve, preserve intended two-hand contact and lock any required start and recovery poses.
+For an Euler rebranch, retain the KEY's authored holds and rotations between entries. Recomputing all deltas on
+that candidate can change those curves. Inspect the saved candidate in RED, verify its markers and joint binding,
+then test the triggering action on the target game's actor. A different character can have different rest rotations
+or body clearances. For job fields and thresholds, see the [Blender-Sith PR’s command reference](https://github.com/CodaLilitari/blender-sith/blob/590ded3aaeb5af4d8ef16ece22eff6afedd7b64c/docs/audits/motion.md).
+For batch review, follow Red’s [layered-animation guide in Workshop 1.9.0](https://github.com/CodaLilitari/JK-MotS-Model-Workflow/blob/06d94aba0ccf95794f0c89ba020091966aeb0bb4/skills/jk-mots-model-workflow/references/motion-review.md).
+
 For short multiplayer skins, trace one complete limb through the numbered animation joints and its meshless
 pivots. Check stock run and fall, every reachable KEY, planted-foot motion and the active player sphere separately.
-The [small-player example](../../model_hierarchy.md#small-players-with-stock-animations) includes reproducible
+The [small-player example](https://github.com/CodaLilitari/RED/blob/89920ffbd162b5e93af9049d91e911071f7a249e/docs/model_hierarchy.md#small-players-with-stock-animations) includes reproducible
 RED checks on SMLiberator’s Ugnaught and the slot-18 conflict to look for.
 
 Over MCP: `sed_model_hierarchy`, `sed_model_hierarchy_edit`, `sed_key_from_model`, `sed_key_inspect`,
@@ -92,3 +113,5 @@ does not prove the asset renders, animates or collides correctly in the target g
 - Reach the model the normal way. `SetThingModel` skips the route the game uses to choose models; a read-only
   `GetThingModel` can confirm the normal choice.
 - Watch the animations in game: idle, walk, run, attacks, death.
+- For a complaint about a particular move, start with one actor, input and player camera. Record the mounted resource, selected puppet or COG slot, KEY, frame, and any attached model. Preview that exported model and KEY together. Capture the same moment after triggering it normally in game. If the complaint involves an effect, use matched on/off views at the moving frame.
+- The companion `jk-mots-model-workflow` skill's `references/motion-review.md` describes the direct Blender-Sith import, labeled review strip, hand contact checks and criteria for expanding to other characters and editions. Give the animator the smallest failing case from Model Studio or the level.

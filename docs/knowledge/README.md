@@ -62,6 +62,12 @@ From the [JK/MotS Model Workshop](https://github.com/CodaLilitari/JK-MotS-Model-
 [validation record](models/VALIDATION.md) lists what was tested. RED's [model import](../model_import.md),
 [model lighting](../model_lighting.md) and [hierarchy and KEY](../model_hierarchy.md) guides cover RED's part.
 
+For an actor with a held prop, overlapping KEYs or a joint that spins between clips, begin with RED's
+[native model-authoring skill](../agent_skills/red-model-authoring/SKILL.md).
+Red’s [layered-animation guide in Workshop 1.9.0](https://github.com/CodaLilitari/JK-MotS-Model-Workflow/blob/06d94aba0ccf95794f0c89ba020091966aeb0bb4/skills/jk-mots-model-workflow/references/motion-review.md)
+explains how to measure contact against standing and trace motion between poses. This later guide is available
+online and in the [1.9.0 workshop download](https://github.com/CodaLilitari/JK-MotS-Model-Workflow/releases/tag/v1.9.0).
+
 | Document | Covers |
 |---|---|
 | [workflow](models/workflow.md) | JK / MotS model workflow |

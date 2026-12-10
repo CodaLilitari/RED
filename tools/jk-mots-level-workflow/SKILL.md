@@ -35,6 +35,10 @@ separately from mesh culling bounds and independently verify level placement,
 collision and actual gameplay events; two material cels or a synthetic event
 does not establish physical Use behavior.
 
+For a level actor whose limbs or held prop clip or spin, hand off the effective template, puppet/COG, stand and action KEYs, their frame rates and fade windows, and the attached 3DO. Resolve the modeling workflow's Blender-Sith runtime and check whether it exposes `python -m sith.motion --help` or the companion's read-only `audit_motion`. These checks first appear in motion-authoring development source after the 1.3.0 release. Record the revision used, measured pair or joint, frame/time, baseline and any missing coverage. Open the saved candidate in RED's Model Studio, stage the exact resource in RED and trigger it in the target game.
+
+For native 3DO hierarchy edits and KEY playback in Model Studio, use RED's [model authoring skill](https://github.com/CodaLilitari/RED/blob/red/main/docs/agent_skills/red-model-authoring/SKILL.md).
+
 ## Discover the actual installation
 
 Run `python scripts/probe_tools.py` to locate RED from this installation's private `local-config.json` or `red-agent` on PATH. Use `--red-root <extracted-RED-directory>` or `--agent <exact-executable>` to select another build. The probe records the executable hash and reads its capability inventory without opening an editor or modifying a level. If RED is missing, obtain a matching package from the [RED releases](https://github.com/CodaLilitari/RED/releases) or build the tools from its [source](https://github.com/CodaLilitari/RED). A missing operation belongs in the handoff as a capability limit.
