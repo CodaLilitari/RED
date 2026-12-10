@@ -2,6 +2,7 @@
 
 #include "main_window/main_window.hpp"
 #include "app_settings.hpp"
+#include "gl_view.hpp"
 #include "plugins/jed_plugin_manager.hpp"
 
 #include <QAction>
@@ -234,6 +235,38 @@ void testSelectionOnlyRunAddsNoUndoStep()
     check(window.undoDepthForTest() == 0u, "plugins: selection-only runs do not add an undo step");
 }
 
+void testCurrentVertexEdgeAndFrame(bool bridged)
+{
+    MainWindow window{};
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    editor::DocumentState state{};
+    Sector& sector = state.level.sectors.emplace_back();
+    sector.vertices = { Vertex{0, 0, 0}, Vertex{1, 0, 0}, Vertex{0, 1, 0} };
+    Surface& surface = sector.surfaces.emplace_back();
+    surface.vertices = { 2, 0, 1 };
+    surface.texVertices.resize(3);
+    Thing& thing = state.level.things.emplace_back();
+    thing.values.resize(2);
+    thing.values[1].name = "frame";
+    thing.values[1].setFrame(0, 0, 0, 0, 0, 0);
+    window.setDocumentStateForTest(state);
+    JedPluginManager* manager = managerOf(window);
+    if ( !manager || !window.glViewForTest() )
+    {
+        check(false, "plugins: cursor fixture requires the manager and viewport");
+        return;
+    }
+    manager->setRunOutOfProcess(bridged);
+#ifdef SED_TEST_JED_PLUGIN_BRIDGE_DIR
+    manager->setBridgeDirectory(QStringLiteral(SED_TEST_JED_PLUGIN_BRIDGE_DIR));
+#endif
+    check(manager->run(libraryEntry(SED_TEST_JED_PLUGIN_CURSOR_PATH)),
+        "plugins: round-trip the sector vertex, surface edge and thing value through IJED");
+    check(window.glViewForTest()->activeThingIndex() == 0 && window.glViewForTest()->activeFrameValueIndex() == 1,
+        "plugins: setting a frame updates the editor's primary thing and frame value");
+    check(window.undoDepthForTest() == 0u, "plugins: moving the cursor leaves Undo unchanged");
+}
+
 void testFailuresAreReported()
 {
     MainWindow window{};
@@ -407,6 +440,10 @@ void runJedPluginTests()
     testMenuListsPluginsAndRuns();
     testEditIsOneUndoableStep();
     testSelectionOnlyRunAddsNoUndoStep();
+    testCurrentVertexEdgeAndFrame(false);
+#ifdef SED_TEST_JED_PLUGIN_BRIDGE_DIR
+    testCurrentVertexEdgeAndFrame(true);
+#endif
     testFailuresAreReported();
     testBridgedRunsMatchInProcess();
     testMissingBridgeIsReported();

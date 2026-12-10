@@ -383,6 +383,34 @@ void testCursorAndModes()
     int sf = -1;
     check(jed->GetCurSF(&sc, &sf) == kOk && sc == 0 && sf == 3, "GetCurSF returns the current surface");
     check(jed->SetCurSC(5) == kInvalidArgument && jed->GetCurSC() == 0, "SetCurSC rejects an invalid sector");
+
+    int index = 42;
+    check(jed->GetCurVX(&sc, &index) == kFail && index == -1, "GetCurVX reports no current vertex");
+    check(jed->GetCurED(&sc, &sf, &index) == kFail && index == -1, "GetCurED reports no current edge");
+    check(jed->GetCurFR(&sc, &index) == kFail && index == -1, "GetCurFR reports no current frame");
+
+    const auto& surface = context.levelState.sectors[0].surfaces[3];
+    const int vertex = surface.vertices[1];
+    check(jed->SetCurVX(0, vertex) == kOk && jed->GetMapMode() == MM_VX && context.cursorState.surface == 3
+            && jed->GetCurVX(&sc, &index) == kOk && sc == 0 && index == vertex,
+        "vertex cursor keeps the current face at a shared sector vertex");
+    const int orphan = static_cast<int>(context.levelState.sectors[0].vertices.size());
+    context.levelState.sectors[0].vertices.emplace_back();
+    check(jed->SetCurVX(0, orphan) == kInvalidArgument && context.cursorState.vertex == vertex,
+        "an unreferenced vertex cannot silently move the viewport cursor");
+    jed->SetMapMode(MM_ED);
+    check(jed->SetCurED(0, 3, 1) == kOk && jed->GetCurED(&sc, &sf, &index) == kOk
+            && sc == 0 && sf == 3 && index == 1, "edge cursor uses the surface loop index");
+
+    Thing& thing = context.levelState.things.emplace_back();
+    thing.values.resize(2);
+    thing.values[1].name = "frame";
+    thing.values[1].setFrame(0, 0, 0, 0, 0, 0);
+    jed->SetMapMode(MM_FR);
+    check(jed->SetCurFR(0, 1) == kOk && jed->GetCurFR(&sc, &index) == kOk && sc == 0 && index == 1,
+        "frame cursor uses the thing value index");
+    check(jed->SetCurFR(0, 0) == kInvalidArgument && context.cursorState.frame == 1,
+        "a non-frame value cannot move the frame cursor");
 }
 
 void testMessagesUndoAndUnsupported()

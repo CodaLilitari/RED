@@ -232,6 +232,33 @@ void MainWindow::setupMenus()
             cursor.surface = glView_->activeSurfaceIndex();
             cursor.thing = glView_->activeThingIndex();
             cursor.light = glView_->activeLightIndex();
+            cursor.frame = glView_->activeFrameValueIndex();
+            if ( editMode_ == EditMode::surface && surfaceSelectionMode_ == SurfaceSelectionMode::edge )
+            {
+                if ( const auto& edge = glView_->activeSurfaceEdge() )
+                {
+                    cursor.sector = edge->surface.sector;
+                    cursor.surface = edge->surface.surface;
+                    cursor.edge = edge->localEdge;
+                }
+            }
+            if ( editMode_ == EditMode::surface && surfaceSelectionMode_ == SurfaceSelectionMode::vertex )
+            {
+                if ( const auto vertex = glView_->activeSurfaceVertex() )
+                {
+                    const auto& sectors = document_.level().sectors;
+                    const auto sc = static_cast<std::size_t>(vertex->surface.sector);
+                    const auto sf = static_cast<std::size_t>(vertex->surface.surface);
+                    const auto corner = static_cast<std::size_t>(vertex->localVertex);
+                    if ( sc < sectors.size() && sf < sectors[sc].surfaces.size()
+                        && corner < sectors[sc].surfaces[sf].vertices.size() )
+                    {
+                        cursor.sector = vertex->surface.sector;
+                        cursor.surface = vertex->surface.surface;
+                        cursor.vertex = sectors[sc].surfaces[sf].vertices[corner];
+                    }
+                }
+            }
         }
         return cursor;
     };
@@ -258,7 +285,25 @@ void MainWindow::setupMenus()
             if ( inRange(cursor.sector, level.sectors.size())
                 && inRange(cursor.surface, level.sectors[static_cast<std::size_t>(cursor.sector)].surfaces.size()) )
             {
-                glView_->setSelectedSurface(cursor.sector, cursor.surface);
+                const SurfaceRef owner{ cursor.sector, cursor.surface };
+                if ( surfaceSelectionMode_ == SurfaceSelectionMode::edge && cursor.edge >= 0 )
+                {
+                    glView_->setCurrentSurfaceEdge(owner, cursor.edge);
+                }
+                else
+                {
+                    glView_->setSelectedSurface(cursor.sector, cursor.surface);
+                    if ( surfaceSelectionMode_ == SurfaceSelectionMode::vertex )
+                    {
+                        const auto& vertices = level.sectors[cursor.sector].surfaces[cursor.surface].vertices;
+                        const auto corner = std::find(vertices.begin(), vertices.end(), cursor.vertex);
+                        if ( corner != vertices.end() )
+                        {
+                            glView_->setActiveSurfaceVertexHint(cursor.sector, cursor.surface,
+                                static_cast<std::int32_t>(corner - vertices.begin()));
+                        }
+                    }
+                }
             }
             break;
         case EditMode::thing:
@@ -273,8 +318,15 @@ void MainWindow::setupMenus()
                 glView_->setSelectedLight(cursor.light);
             }
             break;
-        case EditMode::none:
         case EditMode::frame:
+            if ( inRange(cursor.thing, level.things.size())
+                && inRange(cursor.frame, level.things[cursor.thing].values.size()) )
+            {
+                glView_->setSelectedThing(cursor.thing);
+                glView_->setSelectedFrameValueIndex(cursor.frame);
+            }
+            break;
+        case EditMode::none:
             break;
         }
         rebuildProperties();

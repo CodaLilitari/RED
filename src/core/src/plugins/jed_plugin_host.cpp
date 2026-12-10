@@ -16,6 +16,7 @@
 #include "sed/level/geometry.hpp"
 #include "sed/level/merge.hpp"
 #include "sed/values.hpp"
+#include "sed/text.hpp"
 
 namespace sed::plugins
 {
@@ -1865,7 +1866,7 @@ public:
             const JedCursor c = h_.context.cursor();
             *sc = c.sector;
             *vx = c.vertex;
-            return kOk;
+            return c.sector >= 0 && c.vertex >= 0 ? kOk : kFail;
         });
     }
 
@@ -1877,10 +1878,26 @@ public:
             {
                 return false;
             }
+            // A SED vertex cursor points at a face corner. Prefer the current face at a shared vertex.
+            const auto& surfaces = h_.level().sectors[sc].surfaces;
+            const auto usesVertex = [vx](const Surface& surface)
+            {
+                return std::find(surface.vertices.begin(), surface.vertices.end(), vx) != surface.vertices.end();
+            };
+            if ( c.sector != sc || static_cast<std::size_t>(c.surface) >= surfaces.size()
+                || !usesVertex(surfaces[c.surface]) )
+            {
+                const auto owner = std::find_if(surfaces.begin(), surfaces.end(), usesVertex);
+                if ( owner == surfaces.end() )
+                {
+                    return h_.invalid("SetCurVX", "a vertex that no surface uses");
+                }
+                c.surface = static_cast<std::int32_t>(owner - surfaces.begin());
+            }
             c.sector = sc;
             c.vertex = vx;
             return true;
-        });
+        }, MM_VX);
     }
 
     JedResult SED_JED_CALL GetCurSF(int* sc, int* sf) override
@@ -1924,7 +1941,7 @@ public:
             *sc = c.sector;
             *sf = c.surface;
             *ed = c.edge;
-            return kOk;
+            return c.sector >= 0 && c.surface >= 0 && c.edge >= 0 ? kOk : kFail;
         });
     }
 
@@ -1932,15 +1949,19 @@ public:
     {
         return setCursor("SetCurED", [&](JedCursor& c)
         {
-            if ( !h_.checkSurfaceVertex("SetCurED", sc, sf, ed) )
+            if ( !h_.checkSurface("SetCurED", sc, sf) )
             {
                 return false;
+            }
+            if ( ed < 0 || static_cast<std::size_t>(ed) >= h_.level().sectors[sc].surfaces[sf].vertices.size() )
+            {
+                return h_.invalid("SetCurED", "invalid surface edge " + std::to_string(ed));
             }
             c.sector = sc;
             c.surface = sf;
             c.edge = ed;
             return true;
-        });
+        }, MM_ED);
     }
 
     JedResult SED_JED_CALL GetCurFR(int* th, int* fr) override
@@ -1954,7 +1975,7 @@ public:
             const JedCursor c = h_.context.cursor();
             *th = c.thing;
             *fr = c.frame;
-            return kOk;
+            return c.thing >= 0 && c.frame >= 0 ? kOk : kFail;
         });
     }
 
@@ -1966,10 +1987,15 @@ public:
             {
                 return false;
             }
+            const TplValue& value = h_.level().things[th].values[fr];
+            if ( value.type != ValueType::frame || !sed::text::iequalsAscii(value.name, "frame") )
+            {
+                return h_.invalid("SetCurFR", "a value that is not a path frame");
+            }
             c.thing = th;
             c.frame = fr;
             return true;
-        });
+        }, MM_FR);
     }
 
     JedResult SED_JED_CALL NewLevel(bool) override
@@ -3214,7 +3240,7 @@ private:
     }
 
     template <typename F>
-    JedResult setCursor(const char* method, F&& update)
+    JedResult setCursor(const char* method, F&& update, const std::optional<int> displayMode = std::nullopt)
     {
         return h_.guard(method, kFail, [&]
         {
@@ -3222,6 +3248,10 @@ private:
             if ( !update(cursor) )
             {
                 return kInvalidArgument;
+            }
+            if ( displayMode && h_.context.mapMode() != *displayMode )
+            {
+                h_.context.setMapMode(*displayMode);
             }
             h_.context.setCursor(cursor);
             return kOk;

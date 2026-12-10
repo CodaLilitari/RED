@@ -1905,12 +1905,11 @@ public:
     [[nodiscard]] std::optional<std::pair<SurfaceRef, std::int32_t>>
     activeSurfaceEdgeForTest() const noexcept
     {
-        if (!activeSurfaceEdge_)
+        if (const auto& edge = activeSurfaceEdge())
         {
-            return std::nullopt;
+            return std::pair{ edge->surface, edge->localEdge };
         }
-        return std::pair{
-            activeSurfaceEdge_->surface, activeSurfaceEdge_->localEdge };
+        return std::nullopt;
     }
     [[nodiscard]] std::optional<editor::SurfaceVertexRef>
     activeSurfaceVertexForTest() const noexcept
@@ -2036,6 +2035,11 @@ public:
             return SurfaceRef{ selectedSurfaceSector_, selectedSurface_ };
         }
         return std::nullopt;
+    }
+    void setCurrentSurfaceEdge(SurfaceRef owner, std::int32_t localEdge);
+    [[nodiscard]] const std::optional<SurfaceEdgeSelectionRef>& activeSurfaceEdge() const noexcept
+    {
+        return activeSurfaceEdge_;
     }
     [[nodiscard]] std::optional<SurfaceRef>
     activeSurfaceEdgeOwner() const noexcept
@@ -3393,6 +3397,7 @@ protected:
         const editor::Selection& selection,
         std::optional<SurfaceRef> preferredOwner = std::nullopt);
     void clearSurfaceEdgeSelection() noexcept;
+    void refreshSurfaceEdgeSelection();
     void applySurfaceEdgePointSelection(
         std::optional<SurfaceEdgeSelectionRef> edge,
         Qt::KeyboardModifiers modifiers);

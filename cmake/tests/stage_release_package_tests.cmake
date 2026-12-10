@@ -52,6 +52,26 @@ set(COMMON_DEFINITIONS
   "SED_PACKAGE_PLATFORM=Linux"
   "SED_PACKAGE_MSVC=FALSE")
 
+set(_bridge_name "sed-jed-plugin-bridge-x64.exe")
+file(WRITE "${SED_STAGE_TEST_ROOT}/bin/${_bridge_name}" "synthetic matching helper")
+run_stage(with_bridge TRUE
+  "${COMMON_DEFINITIONS}"
+  "SED_PACKAGE_PLUGIN_BRIDGE=${SED_STAGE_TEST_ROOT}/bin/${_bridge_name}"
+  "SED_PACKAGE_OUTPUT_DIR=${SED_STAGE_TEST_ROOT}/with-bridge")
+file(READ "${SED_STAGE_TEST_ROOT}/with-bridge/RELEASE_MANIFEST.json" _bridge_manifest)
+file(SHA256 "${SED_STAGE_TEST_ROOT}/bin/${_bridge_name}" _bridge_sha)
+string(FIND "${_bridge_manifest}" "${_bridge_sha}" _bridge_manifest_entry)
+if(NOT EXISTS "${SED_STAGE_TEST_ROOT}/with-bridge/${_bridge_name}" OR _bridge_manifest_entry EQUAL -1)
+  message(FATAL_ERROR "The matching plug-in bridge must be staged beside the editor and included in its manifest")
+endif()
+run_stage(missing_bridge FALSE
+  "${COMMON_DEFINITIONS}"
+  "SED_PACKAGE_PLUGIN_BRIDGE=${SED_STAGE_TEST_ROOT}/bin/missing/sed-jed-plugin-bridge-x64.exe"
+  "SED_PACKAGE_OUTPUT_DIR=${SED_STAGE_TEST_ROOT}/with-bridge")
+if(NOT EXISTS "${SED_STAGE_TEST_ROOT}/with-bridge/${_bridge_name}")
+  message(FATAL_ERROR "A missing bridge must preserve the previous package")
+endif()
+
 run_stage(valid TRUE
   "${COMMON_DEFINITIONS}"
   "SED_PACKAGE_OUTPUT_DIR=${SED_STAGE_TEST_ROOT}/stage")

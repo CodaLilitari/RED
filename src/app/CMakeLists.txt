@@ -823,7 +823,7 @@ set_tests_properties(
 
 
 # Synthetic JED plug-ins loaded by the --jed-plugins tests.
-set(SED_APP_TEST_JED_PLUGIN_MODES EDIT FAIL NO_ENTRY SELECT SED_ONLY CRASH)
+set(SED_APP_TEST_JED_PLUGIN_MODES EDIT FAIL NO_ENTRY SELECT SED_ONLY CRASH CURSOR)
 set(SED_APP_TEST_JED_PLUGIN_DEFINITIONS)
 set(SED_APP_TEST_JED_PLUGIN_TARGETS)
 set(SED_APP_TEST_JED_PLUGIN_MODE_NUMBER 1)
@@ -1402,10 +1402,16 @@ if(WIN32 AND QT_VERSION_MAJOR EQUAL 6)
     set(_sed_release_msvc_runtime_files "${SED_MSVC_RUNTIME_FILES_SERIALIZED}")
   endif()
 
+  set(_sed_package_bridge "")
+  if(TARGET sed_jed_plugin_bridge)
+    set(_sed_package_bridge "$<TARGET_FILE:sed_jed_plugin_bridge>")
+  endif()
+
   add_custom_target(sed_release_package
     COMMAND "${CMAKE_COMMAND}"
       "-DSED_RELEASE_STAGE_SCRIPT=${CMAKE_SOURCE_DIR}/cmake/stage_release_package.cmake"
       "-DSED_PACKAGE_EXECUTABLE=$<TARGET_FILE:sed_app>"
+      "-DSED_PACKAGE_PLUGIN_BRIDGE=${_sed_package_bridge}"
       "-DSED_PACKAGE_OUTPUT_DIR=${SED_RELEASE_PACKAGE_OUTPUT_DIR}"
       "-DSED_PACKAGE_DATA_DIR=${CMAKE_SOURCE_DIR}/data"
       "-DSED_PACKAGE_RUNTIME_DATA=${SED_RUNTIME_DATA_SERIALIZED}"

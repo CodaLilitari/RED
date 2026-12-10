@@ -17,6 +17,7 @@
 #define SED_TEST_PLUGIN_SELECT 4
 #define SED_TEST_PLUGIN_SED_ONLY 5
 #define SED_TEST_PLUGIN_CRASH 6
+#define SED_TEST_PLUGIN_CURSOR 7
 
 #if defined(_WIN32)
 #define SED_TEST_LOAD SED_JED_CALL JEDPluginLoadStdCall
@@ -56,6 +57,18 @@ SED_TEST_PLUGIN_EXPORT bool SED_TEST_LOAD(jed::IJED* host)
 {
     host->SetMapMode(jed::MM_LT);
     return host->SelectLT(0) >= 0;
+}
+#elif SED_TEST_JED_PLUGIN_MODE == SED_TEST_PLUGIN_CURSOR
+SED_TEST_PLUGIN_EXPORT bool SED_TEST_LOAD(jed::IJED* host)
+{
+    int sc = -1, sf = -1, vx = -1, ed = -1, th = -1, fr = -1;
+    // Sector vertex 2 is corner 0 on the current face.
+    return host->SetCurVX(0, 2) == jed::kOk && host->GetMapMode() == jed::MM_VX
+        && host->GetCurVX(&sc, &vx) == jed::kOk && sc == 0 && vx == 2
+        && host->SetCurED(0, 0, 2) == jed::kOk && host->GetMapMode() == jed::MM_ED
+        && host->GetCurED(&sc, &sf, &ed) == jed::kOk && sc == 0 && sf == 0 && ed == 2
+        && host->SetCurFR(0, 1) == jed::kOk && host->GetMapMode() == jed::MM_FR
+        && host->GetCurFR(&th, &fr) == jed::kOk && th == 0 && fr == 1;
 }
 #elif SED_TEST_JED_PLUGIN_MODE == SED_TEST_PLUGIN_SED_ONLY
 SED_TEST_PLUGIN_EXPORT bool SEDPluginLoad(void*)

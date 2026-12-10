@@ -206,6 +206,15 @@ register_destination("${_executable_name}" _root_file_destinations
   "Release root files")
 register_destination("RELEASE_MANIFEST.json" _root_file_destinations
   "Release root files")
+if(SED_PACKAGE_PLUGIN_BRIDGE)
+  require_nonempty_file("${SED_PACKAGE_PLUGIN_BRIDGE}" "Matching plug-in bridge")
+  reject_output_overlap("${SED_PACKAGE_PLUGIN_BRIDGE}" "the plug-in bridge")
+  get_filename_component(_bridge_name "${SED_PACKAGE_PLUGIN_BRIDGE}" NAME)
+  if(NOT _bridge_name MATCHES "^sed-jed-plugin-bridge-(x86|x64|arm64)([.]exe)?$")
+    message(FATAL_ERROR "Unexpected plug-in bridge filename: ${_bridge_name}")
+  endif()
+  register_destination("${_bridge_name}" _root_file_destinations "Release root files")
+endif()
 set(_reserved_root_directories data licenses)
 foreach(_root_directory IN LISTS _reserved_root_directories)
   string(TOLOWER "${_root_directory}" _root_directory_key)
@@ -294,6 +303,9 @@ file(MAKE_DIRECTORY "${SED_PACKAGE_OUTPUT_DIR}")
 
 file(COPY_FILE "${SED_PACKAGE_EXECUTABLE}"
   "${SED_PACKAGE_OUTPUT_DIR}/${_executable_name}")
+if(SED_PACKAGE_PLUGIN_BRIDGE)
+  file(COPY_FILE "${SED_PACKAGE_PLUGIN_BRIDGE}" "${SED_PACKAGE_OUTPUT_DIR}/${_bridge_name}")
+endif()
 
 foreach(_data_name IN LISTS _runtime_data)
   set(_data_source "${SED_PACKAGE_DATA_DIR}/${_data_name}")
@@ -424,6 +436,7 @@ foreach(_entry IN LISTS _package_entries)
       OR _entry_normalized IN_LIST _msvc_notice_destinations
       OR _entry_normalized STREQUAL "RELEASE_MANIFEST.json"
       OR _entry_normalized STREQUAL "${_executable_name}"
+      OR _entry_normalized STREQUAL "${_bridge_name}"
       OR _entry_lower MATCHES "^(qt[56].*|icu.*|icudt.*|msvc.*|vcruntime.*|concrt.*|msvcp.*|vccorlib.*)\\.dll$"
       OR _entry_lower MATCHES "^(avcodec|avformat|avutil|swresample|swscale)-[^/]+\\.dll$"
       OR _entry_lower MATCHES "^(platforms|multimedia|styles|imageformats|iconengines|tls|networkinformation|generic)/[^/]+\\.dll$"

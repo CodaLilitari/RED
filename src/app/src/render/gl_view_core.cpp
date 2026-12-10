@@ -1909,15 +1909,7 @@ void GlView::applySurfaceEdgePointSelection(
             activeSurfaceEdge_ = *edge;
         }
     }
-    (void)revalidateSurfaceEdgeSelection();
-    rebuildSelectionOverlays();
-    if (glReady_)
-    {
-        makeCurrent();
-        uploadSelectionOverlays();
-        doneCurrent();
-    }
-    update();
+    refreshSurfaceEdgeSelection();
 }
 
 void GlView::applySurfaceEdgeBoxSelection(
@@ -1951,6 +1943,11 @@ void GlView::applySurfaceEdgeBoxSelection(
             selectedSurfaceEdges_.insert(edge);
         }
     }
+    refreshSurfaceEdgeSelection();
+}
+
+void GlView::refreshSurfaceEdgeSelection()
+{
     (void)revalidateSurfaceEdgeSelection();
     rebuildSelectionOverlays();
     if (glReady_)
@@ -1960,6 +1957,31 @@ void GlView::applySurfaceEdgeBoxSelection(
         doneCurrent();
     }
     update();
+}
+
+void GlView::setCurrentSurfaceEdge(const SurfaceRef owner, const std::int32_t localEdge)
+{
+    if ( !level_ || static_cast<std::size_t>(owner.sector) >= level_->sectors.size() )
+    {
+        return;
+    }
+    const auto& surfaces = level_->sectors[owner.sector].surfaces;
+    if ( static_cast<std::size_t>(owner.surface) >= surfaces.size() )
+    {
+        return;
+    }
+    const auto& vertices = surfaces[owner.surface].vertices;
+    const auto index = static_cast<std::size_t>(localEdge);
+    if ( index >= vertices.size() )
+    {
+        return;
+    }
+    setSelectedSurface(owner.sector, owner.surface);
+    const SurfaceEdgeSelectionRef edge{
+        owner, localEdge, vertices[index], vertices[(index + 1u) % vertices.size()] };
+    selectedSurfaceEdges_.insert(edge);
+    activeSurfaceEdge_ = edge;
+    refreshSurfaceEdgeSelection();
 }
 
 #ifdef SED_APP_MAIN_WINDOW_TEST_ACCESS

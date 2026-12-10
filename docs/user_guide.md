@@ -2784,10 +2784,13 @@ DLL from the menu. Subfolders become submenus. An optional text file beside `Too
 set a caption with `name=Tool` and a shortcut with `key=Ctrl+Shift+L`. Scanning reads the filenames and descriptions.
 SED loads a library when you choose it.
 
-The standard JED entry point is `JEDPluginLoadStdCall`. An x86 DLL needs a 32-bit host or helper. For a 64-bit
-Windows editor, put `sed-jed-plugin-bridge-x86.exe` beside `sed.exe`. A missing helper produces a message naming
+The standard JED entry point is `JEDPluginLoadStdCall`. An x86 DLL needs a 32-bit host or helper. The Windows release includes the helper built for the editor's architecture beside `sed.exe`. For an x86 DLL
+with a 64-bit editor, put `sed-jed-plugin-bridge-x86.exe` beside `sed.exe`. A missing helper produces a message naming
 the expected file. Choose **Run Plug-ins in a Separate Process** to use a matching helper for same-architecture DLLs
 as well. If a helper exits early, completed edits remain available in Undo and its pending edit is discarded.
+In Vertex, Edge and Frame modes a plug-in can move the corresponding current cursor. Vertex numbers belong
+to the sector, edge numbers to the surface loop, and frame numbers to the thing's complete value list.
+Setting one of these cursors activates its editing mode. A sector vertex needs an owning surface and a frame needs a path-frame value.
 Native plug-ins run with your account's permissions.
 
 The x86 entry `JEDPluginLoad` uses Delphi's register calling convention. A plug-in exposing only that entry
