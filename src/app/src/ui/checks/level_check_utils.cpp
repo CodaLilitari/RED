@@ -1273,7 +1273,7 @@ void appendThingResourceChecks(
                     }
 
                     if (selection.isEnabled(CheckRule::thingModelResource)
-                        && level.kind == ProjectType::MOTS
+                        && level.usesMotsStyleLighting()
                         && thing.archLightingIndex != -1)
                 {
                     if (thing.archLightingIndex < -1
@@ -1591,7 +1591,7 @@ std::vector<CheckIssue> collectConsistencyCheckIssues(
     {
         issues.push_back(makeIssue(
             CheckSeverity::warning,
-            QStringLiteral("Extended RGB lighting is enabled on a JKDF2 project (supported by OpenJKDF2, not retail JK.EXE).")));
+            QStringLiteral("Extended RGB and ARCHLIGHTING mode is enabled on a JKDF2 project (supported by OpenJKDF2 / JKWeb, not retail JK.EXE).")));
     }
 
     return issues;

@@ -575,7 +575,8 @@ Result<std::vector<std::uint8_t>> exportLevelSceneToGlb(
         };
 
         // 1. Build world geometry grouped into one glTF mesh node (or per-material primitives).
-        const bool monoLight = (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks);
+        const bool monoLight = !level.usesMotsStyleLighting()
+            && (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks);
         std::map<std::int32_t, PrimitiveBatch> worldBatches;
 
         for (std::size_t secIdx = 0; secIdx < level.sectors.size(); ++secIdx)

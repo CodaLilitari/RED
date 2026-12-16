@@ -689,6 +689,143 @@ void archiveResolution(const fs::path& root, const sed::Level& baseline)
         }
     }
 }
+
+void jkExtendedRgbArchWorkflow(const fs::path& root, const sed::Level& motsFixture)
+{
+    auto jkLevel = motsFixture;
+    jkLevel.kind = sed::ProjectType::JKDF2;
+    jkLevel.extendedRgbLightingForJk = false;
+    jkLevel.motsArchLighting.clear();
+    jkLevel.motsArchAuthoring.clear();
+    jkLevel.motsArchLightingBakeBaselines.clear();
+    jkLevel.lights.clear();
+    for ( auto& thing : jkLevel.things )
+    {
+        thing.archLightingIndex = -1;
+    }
+
+    const fs::path dir = root / "jk-extended-arch";
+    fs::create_directories(dir / "3do");
+    const fs::path inputJkl = dir / "input.jkl";
+    const fs::path outputJkl = dir / "output.jkl";
+    const fs::path modelPath = dir / "3do" / "arch_fixture.3do";
+    const fs::path archivePath = dir / "resources.gob";
+    const fs::path patchPath = dir / "patch.json";
+    const fs::path validatePath = dir / "validate.json";
+    {
+        std::ofstream out(inputJkl, std::ios::binary);
+        sed::assets::saveToJKL(jkLevel, out);
+    }
+    {
+        std::ofstream out(modelPath, std::ios::binary);
+        out << modelText();
+    }
+    const std::string archiveBytes = sed::assets::buildGobBytes({ { "3do\\arch_fixture.3do", modelText() } });
+    writeText(archivePath, archiveBytes);
+    auto patch = sed_agent::parseJson(
+        R"({"schemaVersion":1,"operations":[)"
+        R"({"op":"setExtendedRgbLightingForJk","enabled":true},)"
+        R"({"op":"addLight","position":[0,0,1],"rgb":[0.5,0.25,1.0],"intensity":8,"rgbIntensity":4,"range":2,"flags":32},)"
+        R"({"op":"bakeLighting"},)"
+        R"({"op":"bakeThingArchitecture","thing":0,"profile":"source-points-world-occluded-v1"},)"
+        R"({"op":"bakeThingArchitecture","thing":1,"profile":"source-points-v1"})"
+        R"(]})");
+    auto archiveObj = Json::makeObject();
+    archiveObj.set("path", Json::makeString(archivePath.string()));
+    archiveObj.set("sha256", Json::makeString(sed_agent::sha256Hex(archiveBytes)));
+    auto archives = Json::makeArray();
+    archives.array.push_back(std::move(archiveObj));
+    patch.set("resourceArchives", std::move(archives));
+    writeText(patchPath, sed_agent::toJsonString(patch));
+    const Json planned = sed_agent::runCommand("plan", { inputJkl.string(), patchPath.string() });
+    const Json* outHash = planned.find("outputSha256");
+    check(outHash && outHash->type == Json::Type::String,
+        "jk extended RGB ARCH plan produces outputSha256");
+    if ( !outHash )
+    {
+        return;
+    }
+    (void)sed_agent::runCommand("apply", { inputJkl.string(), patchPath.string(), outputJkl.string(), outHash->str });
+    check(fs::exists(outputJkl), "jk extended RGB ARCH apply wrote JKL output");
+
+    // Reopen JKL directly: must stay JKDF2 + extendedRgbLightingForJk with ARCH samples and 4N surface light
+    sed::Level reopened;
+    {
+        std::ifstream in(outputJkl, std::ios::binary);
+        reopened = sed::assets::loadFromJKL(in);
+    }
+    check(reopened.kind == sed::ProjectType::JKDF2 && reopened.extendedRgbLightingForJk,
+        "jk extended RGB ARCH exported JKL reloads as JKDF2 with extendedRgbLightingForJk");
+    checkPointSample(reopened, "jk extended RGB ARCH agent bake");
+
+    // arch-validate succeeds on the exported JKDF2 JKL for both Arch things
+    {
+        std::ofstream out(validatePath, std::ios::binary);
+        out << R"({"schemaVersion":1,"models":[)"
+            << R"({"thing":0,"name":"arch_fixture.3do","path":")" << modelPath.string() << R"("},)"
+            << R"({"thing":1,"name":"arch_fixture.3do","path":")" << modelPath.string() << R"("}]})";
+    }
+    const Json validated = sed_agent::runCommand("arch-validate", { outputJkl.string(), validatePath.string() });
+    const Json* usable = validated.find("usable");
+    check(usable && usable->type == Json::Type::Bool && usable->boolean,
+        "arch-validate passes on JKDF2 extended RGB JKL");
+
+    // validate emits jk-extended-rgb-non-retail warning on the exported JKDF2 JKL
+    const Json diag = sed_agent::runCommand("validate", { outputJkl.string() });
+    bool sawWarning = false;
+    if ( const Json* issues = diag.find("issues"); issues && issues->type == Json::Type::Array )
+    {
+        for ( const Json& row : issues->array )
+        {
+            if ( const Json* code = row.find("code"); code && code->str == "jk-extended-rgb-non-retail" )
+            {
+                sawWarning = true;
+            }
+        }
+    }
+    check(sawWarning, "diagnose emits jk-extended-rgb-non-retail on exported JKDF2 extended RGB JKL");
+
+    // Disabling extendedRgbLightingForJk while ARCHLIGHTING exists must refuse cleanly
+    {
+        const fs::path disablePatchPath = dir / "disable-patch.json";
+        writeText(disablePatchPath,
+            R"({"schemaVersion":1,"operations":[{"op":"setExtendedRgbLightingForJk","enabled":false}]})");
+        bool refused = false;
+        try
+        {
+            (void)sed_agent::runCommand("plan", { outputJkl.string(), disablePatchPath.string() });
+        }
+        catch ( const sed_agent::AgentError& error )
+        {
+            refused = (error.code == sed_agent::kExitRefusal
+                && error.errorCode == "jkExtendedRgbArchPresent");
+        }
+        check(refused, "disabling extendedRgbLightingForJk while ARCHLIGHTING exists refuses with jkExtendedRgbArchPresent");
+    }
+
+    // Enabling extendedRgbLightingForJk on a MotS level must refuse cleanly
+    {
+        const fs::path motsInput = dir / "mots-input.jkl";
+        {
+            std::ofstream out(motsInput, std::ios::binary);
+            sed::assets::saveToJKL(motsFixture, out);
+        }
+        const fs::path enablePatchPath = dir / "enable-mots-patch.json";
+        writeText(enablePatchPath,
+            R"({"schemaVersion":1,"operations":[{"op":"setExtendedRgbLightingForJk","enabled":true}]})");
+        bool refused = false;
+        try
+        {
+            (void)sed_agent::runCommand("plan", { motsInput.string(), enablePatchPath.string() });
+        }
+        catch ( const sed_agent::AgentError& error )
+        {
+            refused = (error.code == sed_agent::kExitRefusal
+                && error.errorCode == "jkExtendedRgbRequiresJkdf2");
+        }
+        check(refused, "enabling extendedRgbLightingForJk on MotS refuses with jkExtendedRgbRequiresJkdf2");
+    }
+}
 } // namespace
 
 int main()
@@ -699,7 +836,7 @@ int main()
     try
     {
         const auto level = fixture(root);
-        for ( const int scenario : { 0, 1, 2, 3, 4, 5, 6, 7 } )
+        for ( const int scenario : { 0, 1, 2, 3, 4, 5, 6, 7, 8 } )
         {
             try
             {
@@ -731,9 +868,13 @@ int main()
                 {
                     automaticBaselines(root, level);
                 }
-                else
+                else if ( scenario == 7 )
                 {
                     archiveResolution(root, level);
+                }
+                else
+                {
+                    jkExtendedRgbArchWorkflow(root, level);
                 }
             }
             catch ( const sed_agent::AgentError& error )

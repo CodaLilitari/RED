@@ -1,6 +1,7 @@
 #include "sed/level/clipboard.hpp"
 
 #include "sed/assets/sed.hpp"
+#include "sed/assets/sed_extensions.hpp"
 #include "sed/level/geometry.hpp"
 #include "sed/level/transform.hpp"
 
@@ -274,7 +275,9 @@ bool validThingArchLightingPayload(const ThingClipboardPayload& payload)
         return false;
     }
 
-    if (payload.sourceProject != ProjectType::MOTS
+    const bool sourceUsesMotsLighting = payload.sourceProject == ProjectType::MOTS
+        || (payload.sourceProject == ProjectType::JKDF2 && payload.sourceExtendedRgbLightingForJk);
+    if (!sourceUsesMotsLighting
         && !payload.motsArchLighting.empty())
     {
         return false;
@@ -510,7 +513,7 @@ std::optional<EntityPasteResult> pasteThings(
         return std::nullopt;
     }
     if (!validThingArchLightingPayload(payload)
-        || (level.kind != ProjectType::MOTS
+        || (!level.usesMotsStyleLighting()
             && !payload.motsArchLighting.empty()))
     {
         return std::nullopt;
@@ -647,6 +650,7 @@ std::optional<EntityPasteResult> pasteThings(
 
     Level staged;
     staged.kind = level.kind;
+    staged.extendedRgbLightingForJk = level.extendedRgbLightingForJk;
     staged.layers = level.layers;
     staged.curId = level.curId;
     if (importsArchiveLighting)
@@ -971,11 +975,12 @@ std::optional<EntityClipboard> copyThingsToClipboard(
     const Thing& primary = level.things[static_cast<std::size_t>(primaryThing)];
     ThingClipboardPayload payload{};
     payload.sourceProject = level.kind;
+    payload.sourceExtendedRgbLightingForJk = level.extendedRgbLightingForJk;
     payload.anchor = TVector{ primary.x, primary.y, primary.z };
     payload.things.reserve(sources.size());
 
     std::unordered_set<std::int32_t> referencedArchiveLighting{};
-    if (level.kind == ProjectType::MOTS)
+    if (level.usesMotsStyleLighting())
     {
         for (const std::int32_t sourceIndex : sources)
         {
@@ -1161,6 +1166,7 @@ std::optional<std::vector<std::byte>> encodeEntityClipboard(
         }
         else if (const auto* things = std::get_if<ThingClipboardPayload>(&clipboard))
         {
+            transport.extendedRgbLightingForJk = things->sourceExtendedRgbLightingForJk;
             transport.motsArchLighting = things->motsArchLighting;
             transport.things.reserve(things->things.size());
             for (const ThingClipboardEntry& entry : things->things)
@@ -1208,11 +1214,16 @@ std::optional<std::vector<std::byte>> encodeEntityClipboard(
             }
         }
 
-        const assets::SedOptionalSection section{
-            kClipboardSectionType, std::move(metadata) };
+        std::vector<assets::SedOptionalSection> sections{};
+        sections.push_back(assets::SedOptionalSection{
+            kClipboardSectionType, std::move(metadata) });
+        if ( auto lmet = assets::makeSedLightingMetaSection(transport) )
+        {
+            sections.push_back(std::move(*lmet));
+        }
         return assets::saveToSedBytes(
             transport,
-            std::span<const assets::SedOptionalSection>(&section, 1),
+            sections,
             assets::SedSerializationProfile::ProtectedV1,
             0);
     }
@@ -1327,6 +1338,7 @@ std::optional<EntityClipboard> decodeEntityClipboard(
             }
             ThingClipboardPayload payload{};
             payload.sourceProject = file.level.kind;
+            payload.sourceExtendedRgbLightingForJk = file.level.extendedRgbLightingForJk;
             payload.anchor = anchor;
             payload.things.reserve(file.level.things.size());
             for (std::size_t index = 0; index < file.level.things.size(); ++index)

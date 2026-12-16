@@ -860,7 +860,7 @@ void MainWindow::connectViewportSignals()
                const Qt::KeyboardModifiers) {
             if (editMode_ != EditMode::light
                 || lightEditSubMode_ != LightEditSubMode::architectural
-                || document_.level().kind != ProjectType::MOTS
+                || !document_.level().usesMotsStyleLighting()
                 || !glView_)
             {
                 return;

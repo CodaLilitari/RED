@@ -172,7 +172,7 @@ private:
         bakedLevel.lights.end(),
         [&bakedLevel, &targetBounds](const SedLight& light)
         {
-            const double intensity = bakedLevel.kind == ProjectType::MOTS
+            const double intensity = bakedLevel.usesMotsStyleLighting()
                 ? light.effectiveRgbIntensity() : light.intensity;
             if (light.mark < 0
                 || static_cast<std::size_t>(light.mark) >= bakedLevel.sectors.size()
@@ -624,6 +624,10 @@ inline void addVector(FingerprintBuilder& out, const TVector& vector) noexcept
 {
     detail::FingerprintBuilder out{};
     out.addIntegral(static_cast<std::int32_t>(level.kind));
+    if ( level.extendedRgbLightingForJk )
+    {
+        out.addBool(true);
+    }
 
     out.addIntegral(level.lights.size());
     for (const SedLight& light : level.lights)
@@ -712,6 +716,7 @@ inline void addVector(FingerprintBuilder& out, const TVector& vector) noexcept
 {
     Level snapshot{};
     snapshot.kind = source.kind;
+    snapshot.extendedRgbLightingForJk = source.extendedRgbLightingForJk;
     snapshot.sectors = source.sectors;
     snapshot.lights = source.lights;
     return snapshot;

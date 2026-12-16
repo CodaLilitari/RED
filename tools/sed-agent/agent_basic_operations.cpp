@@ -1086,7 +1086,7 @@ void applyVertexLight(sed::Level& level, const Json& operation)
     {
         invalid("channel must be mono, red, green, or blue");
     }
-    if ( level.kind == sed::ProjectType::JKDF2 && channel != "mono" )
+    if ( level.kind == sed::ProjectType::JKDF2 && !level.extendedRgbLightingForJk && channel != "mono" )
     {
         refuse("basicOperationUnsupported", "JK engine surfaces persist monochrome vertex light only");
     }
@@ -1895,6 +1895,7 @@ static void makeMotsGeometryCopy(sed::Level& level, const Json& operation, Json&
         }
     }
     level.kind = sed::ProjectType::MOTS;
+    level.extendedRgbLightingForJk = false;
     report = Json::makeObject();
     report.set("op", Json::makeString("makeMotsGeometryCopy"));
     report.set("neutralCorners", Json::makeNumber(static_cast<double>(corners)));

@@ -702,6 +702,14 @@ struct Level
     std::vector<LinkedPrefabDefinition> linkedPrefabDefinitions{};
     std::vector<LinkedPrefabInstance> linkedPrefabInstances{};
     bool extendedRgbLightingForJk{ false };
+    // True when this level uses MotS-style 4-channel (W R G B) surface lighting,
+    // independent source RGB intensity, 0x20 Affect Arch Things, and ARCHLIGHTING:
+    // always for MotS, and opt-in for JKDF2 projects targeting OpenJKDF2 / JKWeb.
+    [[nodiscard]] bool usesMotsStyleLighting() const noexcept
+    {
+        return kind == ProjectType::MOTS
+            || (kind == ProjectType::JKDF2 && extendedRgbLightingForJk);
+    }
     std::optional<LastLightingBakeParameters> lastLightingBake{};
     std::vector<HolocronLightRecord> holocronLights{};
     std::string holocronAmbientRaw{};

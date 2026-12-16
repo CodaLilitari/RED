@@ -49,10 +49,10 @@ std::optional<PreparedArchAuthoring> checkThing(
     const Level& level, const std::int32_t thingIndex,
     const assets::Templates* templates)
 {
-    if (level.kind != ProjectType::MOTS)
+    if (!level.usesMotsStyleLighting())
     {
         return refused("archRequiresMots",
-            "ARCH authoring requires a MotS level.", thingIndex);
+            "ARCH authoring requires a MotS level or JKDF2 with extended RGB lighting enabled.", thingIndex);
     }
     if (thingIndex < 0
         || static_cast<std::size_t>(thingIndex) >= level.things.size())

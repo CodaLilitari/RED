@@ -240,7 +240,7 @@ void MainWindow::setupToolbars()
     lightEditArchitecturalAction_->setToolTip(
         "<b>Arch lighting</b><br>Edit light colors on vertices of a MotS Arch Thing's model. This does not create a light source.");
     lightEditArchitecturalAction_->setVisible(
-        document_.level().kind == ProjectType::MOTS);
+        document_.level().usesMotsStyleLighting());
     lightEditArchitecturalAction_->setCheckable(true);
     connect(lightEditArchitecturalAction_, &QAction::triggered, this, [this]()
         {
@@ -493,7 +493,7 @@ void MainWindow::setEditMode(const EditMode mode)
         && ((lightEditSubMode_ == LightEditSubMode::sector
                 && document_.level().kind != ProjectType::IJIM)
             || (lightEditSubMode_ == LightEditSubMode::architectural
-                && document_.level().kind != ProjectType::MOTS)))
+                && !document_.level().usesMotsStyleLighting())))
     {
         setLightEditSubMode(LightEditSubMode::baked);
     }
@@ -651,7 +651,7 @@ void MainWindow::setEditMode(const EditMode mode)
     if (viewportEditLightArchitecturalButton_)
     {
         viewportEditLightArchitecturalButton_->setVisible(
-            document_.level().kind == ProjectType::MOTS);
+            document_.level().usesMotsStyleLighting());
     }
     if (lightEditSectorAction_)
     {
@@ -1345,7 +1345,7 @@ void MainWindow::setLightEditSubMode(LightEditSubMode mode)
         mode = LightEditSubMode::baked;
     }
     if (mode == LightEditSubMode::architectural
-        && document_.level().kind != ProjectType::MOTS)
+        && !document_.level().usesMotsStyleLighting())
     {
         mode = LightEditSubMode::baked;
     }
@@ -1400,7 +1400,7 @@ void MainWindow::setLightEditSubMode(LightEditSubMode mode)
     if (lightEditArchitecturalAction_)
     {
         const bool architecturalAvailable =
-            document_.level().kind == ProjectType::MOTS;
+            document_.level().usesMotsStyleLighting();
         lightEditArchitecturalAction_->setVisible(architecturalAvailable);
         lightEditArchitecturalAction_->setEnabled(architecturalAvailable);
     }
@@ -1411,7 +1411,7 @@ void MainWindow::setLightEditSubMode(LightEditSubMode mode)
     if (viewportEditLightArchitecturalButton_)
     {
         viewportEditLightArchitecturalButton_->setVisible(
-            document_.level().kind == ProjectType::MOTS);
+            document_.level().usesMotsStyleLighting());
     }
 
     if (glView_)
@@ -3182,7 +3182,7 @@ void MainWindow::updateEditActions()
     }
     const bool architecturalMode = editMode_ == EditMode::light
         && lightEditSubMode_ == LightEditSubMode::architectural
-        && document_.level().kind == ProjectType::MOTS;
+        && document_.level().usesMotsStyleLighting();
     if (QAction* const pasteAction = findChild<QAction*>(
             QStringLiteral("edit.paste_entities")))
     {
@@ -3232,14 +3232,14 @@ void MainWindow::updateEditActions()
         // but make the project boundary explicit rather than presenting a
         // checked, unusable control in JK or IJIM documents.
         alwaysShowArchitecturalLightGizmosAction_->setEnabled(
-            document_.level().kind == ProjectType::MOTS);
+            document_.level().usesMotsStyleLighting());
     }
     if (lightEditArchitecturalAction_)
     {
         const bool inGamePreview = glView_
             && glView_->renderPipeline() == GlView::RenderPipeline::GamePreview;
         const bool architecturalAvailable =
-            document_.level().kind == ProjectType::MOTS;
+            document_.level().usesMotsStyleLighting();
         lightEditArchitecturalAction_->setVisible(architecturalAvailable);
         lightEditArchitecturalAction_->setEnabled(
             editingAllowed && !inGamePreview && architecturalAvailable);
@@ -3248,6 +3248,13 @@ void MainWindow::updateEditActions()
             viewportEditLightArchitecturalButton_->setVisible(
                 architecturalAvailable);
         }
+    }
+    if (QAction* const extendedRgbAction = findChild<QAction*>(
+            QStringLiteral("edit.extended_rgb_jk")))
+    {
+        const bool isJkdf2 = document_.level().kind == ProjectType::JKDF2;
+        extendedRgbAction->setVisible(isJkdf2);
+        extendedRgbAction->setEnabled(editingAllowed && isJkdf2);
     }
     if (addLightAction_)
     {

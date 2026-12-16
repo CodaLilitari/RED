@@ -1348,7 +1348,7 @@ public:
     {
         if ((renderPipeline_ == RenderPipeline::Editor
              && architecturalLightingEditingActive_)
-            || (level_ && level_->kind == ProjectType::MOTS
+            || (level_ && level_->usesMotsStyleLighting()
                 && showArchThingGizmos_))
         {
             const auto archEntry = architecturalLightingOwnerGizmoEntryByThing_.find(
@@ -1382,6 +1382,7 @@ public:
         if (!showArchThingGizmos_
             || !level_
             || level_->kind != ProjectType::JKDF2
+            || level_->extendedRgbLightingForJk
             || !thingTypeGizmoMetadataValid_
             || thingIndex < 0
             || static_cast<std::size_t>(thingIndex) >= thingPickIds_.size())
@@ -2342,7 +2343,7 @@ public:
     {
         return (renderPipeline_ == RenderPipeline::Editor
                 && architecturalLightingEditingActive_)
-            || (level_ && level_->kind == ProjectType::MOTS
+            || (level_ && level_->usesMotsStyleLighting()
                 && showArchThingGizmos_);
     }
     [[nodiscard]] std::size_t architecturalLightingOwnerGizmoEntryCountForTest() const noexcept

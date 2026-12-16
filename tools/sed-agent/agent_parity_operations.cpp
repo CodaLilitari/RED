@@ -1578,6 +1578,26 @@ Json setExtendedRgbLightingForJk(sed::Level& level, const Json& operation)
 {
     fields(operation, { "op", "enabled" });
     const bool enabled = field(operation, "enabled", Json::Type::Bool).boolean;
+    if ( enabled && level.kind != sed::ProjectType::JKDF2 )
+    {
+        refuse("jkExtendedRgbRequiresJkdf2",
+            "Extended RGB & ARCH lighting flag applies only to JKDF2 levels");
+    }
+    if ( !enabled && level.kind == sed::ProjectType::JKDF2 )
+    {
+        const bool hasArch = !level.motsArchLighting.empty()
+            || !level.motsArchLightingBakeBaselines.empty()
+            || !level.motsArchAuthoring.empty()
+            || std::ranges::any_of(level.things, [](const sed::Thing& thing) noexcept
+            {
+                return thing.archLightingIndex >= 0;
+            });
+        if ( hasArch )
+        {
+            refuse("jkExtendedRgbArchPresent",
+                "Clear ARCHLIGHTING records and Thing bindings before disabling extended RGB lighting on a JKDF2 level");
+        }
+    }
     level.extendedRgbLightingForJk = enabled;
     Json report = Json::makeObject();
     report.set("enabled", Json::makeBool(enabled));

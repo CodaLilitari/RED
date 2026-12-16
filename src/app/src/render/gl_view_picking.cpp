@@ -1458,7 +1458,8 @@ std::optional<GlView::PickHit> GlView::pickReadPixel(
         && kind == TriKind::Thing
         && (showThingGizmos_
             || (showArchThingGizmos_ && level_
-                && level_->kind == ProjectType::JKDF2))
+                && level_->kind == ProjectType::JKDF2
+                && !level_->extendedRgbLightingForJk))
         && showThings_
         && level_
         && !level_->things.empty())
@@ -1802,6 +1803,7 @@ std::optional<GlView::PickHit> GlView::pickReadPixel(
                 }
 
                 const bool archThing = level_->kind == ProjectType::JKDF2
+                    && !level_->extendedRgbLightingForJk
                     && (sed::level::thingFlags(*level_, templates_, thing)
                         & 0x00000008u) != 0u;
                 // Keep the cold-cache fallback consistent with the cached

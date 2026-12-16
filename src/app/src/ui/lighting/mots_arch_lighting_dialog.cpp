@@ -194,7 +194,7 @@ std::optional<MotsArchLightingTarget> makeTarget(
     const std::size_t index,
     std::unordered_map<std::string, ModelTopologies>& models)
 {
-    if (level.kind != ProjectType::MOTS || index >= level.things.size())
+    if (!level.usesMotsStyleLighting() || index >= level.things.size())
     {
         return std::nullopt;
     }
@@ -261,6 +261,7 @@ MotsArchLightingPlan planForDialog(
 {
     MotsArchLightingPlan plan{};
     plan.project = level.kind;
+    plan.extendedRgbLightingForJk = level.extendedRgbLightingForJk;
     plan.resourceLocatorIdentity = resources ? resources->previewCacheIdentity() : 0;
     plan.targets = collectMotsArchLightingTargets(level, templates, resources);
 
@@ -370,7 +371,7 @@ std::vector<MotsArchLightingTarget> collectMotsArchLightingTargets(
     const assets::ResourceLocator* resources)
 {
     std::vector<MotsArchLightingTarget> targets{};
-    if (level.kind != ProjectType::MOTS)
+    if (!level.usesMotsStyleLighting())
     {
         return targets;
     }
@@ -397,7 +398,7 @@ std::vector<MotsArchLightingTarget> collectMotsArchLightingTargetsForThings(
     const std::span<const std::int32_t> thingIndices)
 {
     std::vector<MotsArchLightingTarget> targets{};
-    if (level.kind != ProjectType::MOTS)
+    if (!level.usesMotsStyleLighting())
     {
         return targets;
     }

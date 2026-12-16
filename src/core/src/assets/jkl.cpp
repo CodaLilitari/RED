@@ -230,6 +230,39 @@ void writeWorldCoordinate(std::ostream& out, const double value)
     out.write(buffer.data(), exact.ptr - buffer.data());
 }
 
+// Keep the legacy eight-decimal ARCHLIGHTING spelling whenever it round-trips
+// the exact IEEE-754 float bits; otherwise write the shortest exact round-trip
+// spelling so SED_ARCH_AUTHORING checksums never fail on sub-1.0 baked floats.
+void writeArchLightFloat(std::ostream& out, const float value)
+{
+    std::array<char, 64> buffer{};
+    const auto fixed = std::to_chars(buffer.data(), buffer.data() + buffer.size(),
+        value, std::chars_format::fixed, 8);
+    if (fixed.ec == std::errc{})
+    {
+        float parsed{};
+        const auto back = sed::text::fromChars(buffer.data(), fixed.ptr, parsed);
+        if (back.ec == std::errc{}
+            && std::bit_cast<std::uint32_t>(parsed) == std::bit_cast<std::uint32_t>(value))
+        {
+            out.write(buffer.data(), fixed.ptr - buffer.data());
+            return;
+        }
+    }
+    auto exact = std::to_chars(buffer.data(), buffer.data() + buffer.size(),
+        value, std::chars_format::fixed);
+    if (exact.ec != std::errc{} || exact.ptr - buffer.data() > 24)
+    {
+        exact = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+    }
+    if (exact.ec != std::errc{})
+    {
+        out << value;
+        return;
+    }
+    out.write(buffer.data(), exact.ptr - buffer.data());
+}
+
 // The ordinary LIGHTS writer spells values with eight significant
 // digits. The checksum binds the wire values, so derive each
 // canonical field by spelling it exactly as the writer does and
@@ -272,6 +305,7 @@ bool isModeledJklSection(const std::string_view upperName) noexcept
         "SECTORS", "AICLASS", "MODELS", "SPRITES", "KEYFRAMES", "ANIMCLASS",
         "SOUNDCLASS", "COGSCRIPTS", "COGS", "TEMPLATES", "THINGS",
         "ARCHLIGHTING", "LIGHTS", "LAYERS", "SED_SOURCE_LIGHTS", "SED_ARCH_AUTHORING",
+        "SED_JK_EXTENDED_LIGHTING",
     };
     for (const std::string_view name : kModeled)
     {
@@ -1824,7 +1858,7 @@ MotsArchLightingExportSnapshot makeMotsArchLightingExportSnapshot(
 {
     MotsArchLightingExportSnapshot snapshot{};
     snapshot.thingIndices.assign(level.things.size(), -1);
-    if (level.kind != ProjectType::MOTS)
+    if (!level.usesMotsStyleLighting())
     {
         return snapshot;
     }
@@ -2058,7 +2092,7 @@ void validateActiveMotsArchLightingTopologies(
     // authored table without loading every 3DO. The editor supplies an
     // immutable resource/template snapshot; when present, validate every
     // active object against all render geosets before producing JKL text.
-    if (level.kind != ProjectType::MOTS || options.resources == nullptr)
+    if (!level.usesMotsStyleLighting() || options.resources == nullptr)
     {
         return;
     }
@@ -2549,6 +2583,7 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
     bool synthesizedFinalNewline = false;
     std::size_t sourceLightSectionCount = 0;
     std::size_t archAuthoringSectionCount = 0;
+    std::size_t jkExtendedLightingSectionCount = 0;
     std::unordered_map<std::string, std::vector<std::string>> sections;
     std::string currentSection;
     std::string line;
@@ -2629,6 +2664,10 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
                 if (currentSection == "SED_ARCH_AUTHORING")
                 {
                     ++archAuthoringSectionCount;
+                }
+                if (currentSection == "SED_JK_EXTENDED_LIGHTING")
+                {
+                    ++jkExtendedLightingSectionCount;
                 }
                 // Keep an empty section observable.  MotS VERSION 1 files
                 // use an empty ARCHLIGHTING section as their dialect marker,
@@ -2732,6 +2771,10 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
     Level level{};
     level.kind = projectType;
     level.clear();
+    if (dialect.hasJkExtendedLighting() && projectType == ProjectType::JKDF2)
+    {
+        level.extendedRgbLightingForJk = true;
+    }
     level.uvCoordinateSpace = projectType == ProjectType::IJIM
         ? UvCoordinateSpace::Normalized
         : UvCoordinateSpace::TexturePixels;
@@ -3173,7 +3216,7 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
                 {
                     // MOTS (a+r+g+b) or IJIM (r+g+b).
                     std::size_t viofs = 0;
-                    if (level.header.version == 1)
+                    if (level.header.version == 1 && !level.extendedRgbLightingForJk)
                     {
                         level.kind = ProjectType::MOTS;
                     }
@@ -3893,7 +3936,7 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
             }
 
             std::size_t valueStart = 10;
-            if (level.kind == ProjectType::MOTS
+            if (level.usesMotsStyleLighting()
                 && valueStart < tokens.size()
                 && tokens[valueStart].find('=') == std::string_view::npos)
             {
@@ -4140,7 +4183,7 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
         }
     }
 
-    if (level.kind == ProjectType::MOTS)
+    if (level.usesMotsStyleLighting())
     {
         for (const Thing& thing : level.things)
         {
@@ -4488,6 +4531,34 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
             entries.push_back(std::move(entry));
         }
         level.motsArchAuthoring = std::move(entries);
+    }
+    if (const auto it = sections.find("SED_JK_EXTENDED_LIGHTING"); it != sections.end())
+    {
+        if (jkExtendedLightingSectionCount != 1)
+        {
+            throw std::runtime_error(
+                "Cannot load JKL/NDY SED_JK_EXTENDED_LIGHTING: duplicate section is rejected.");
+        }
+        if (level.kind != ProjectType::JKDF2 || level.header.version != 1)
+        {
+            throw std::runtime_error(
+                "Cannot load JKL/NDY SED_JK_EXTENDED_LIGHTING: section is only valid for JKDF2.");
+        }
+        const auto& lines = it->second;
+        if (lines.size() != 1)
+        {
+            throw std::runtime_error(
+                "Cannot load JKL/NDY SED_JK_EXTENDED_LIGHTING: section is malformed.");
+        }
+        const auto versionTokens = splitWords(lines[0]);
+        if (versionTokens.size() != 2
+            || !iequalsAscii(versionTokens[0], "VERSION")
+            || versionTokens[1] != "1")
+        {
+            throw std::runtime_error(
+                "Cannot load JKL/NDY SED_JK_EXTENDED_LIGHTING: unsupported version.");
+        }
+        level.extendedRgbLightingForJk = true;
     }
     if (const auto it = sections.find("LAYERS"); it != sections.end())
     {
@@ -5248,7 +5319,7 @@ static void saveToJklImpl(
         double dist{};
     };
 
-    const bool isMots = (level.kind == ProjectType::MOTS);
+    const bool isMots = level.usesMotsStyleLighting();
     const MotsArchLightingExportSnapshot archLighting =
         makeMotsArchLightingExportSnapshot(level, options);
     validateMotsArchLighting(level, isMots, archLighting);
@@ -8052,9 +8123,15 @@ static void saveToJklImpl(
                          ++vertexIndex)
                     {
                         const MotsArchLightVertex& vertex = mesh.vertices[vertexIndex];
-                        out << vertexIndex << ": "
-                            << vertex.mono << ' ' << vertex.red << ' '
-                            << vertex.green << ' ' << vertex.blue << '\n';
+                        out << vertexIndex << ": ";
+                        writeArchLightFloat(out, vertex.mono);
+                        out << ' ';
+                        writeArchLightFloat(out, vertex.red);
+                        out << ' ';
+                        writeArchLightFloat(out, vertex.green);
+                        out << ' ';
+                        writeArchLightFloat(out, vertex.blue);
+                        out << '\n';
                     }
                 }
             }
@@ -8129,6 +8206,13 @@ static void saveToJklImpl(
                 << (entry.bakeProfile.empty() ? "-" : entry.bakeProfile)
                 << '\n';
         }
+        out << "END\n\n";
+    }
+
+    if (level.kind == ProjectType::JKDF2 && level.extendedRgbLightingForJk)
+    {
+        out << "Section: SED_JK_EXTENDED_LIGHTING\n";
+        out << "VERSION 1\n";
         out << "END\n\n";
     }
 

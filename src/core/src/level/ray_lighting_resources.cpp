@@ -631,6 +631,10 @@ std::uint64_t rayLightingResourceInputsFingerprint(const Level& level, const ass
         values(item.values);
     };
     integer(static_cast<std::uint64_t>(level.kind));
+    if ( level.extendedRgbLightingForJk )
+    {
+        integer(0x4A4B524742ULL);
+    }
     string(level.getMasterCMP());
     string(level.masterCMP);
     integer(level.colormaps.size());
@@ -656,7 +660,7 @@ std::uint64_t rayLightingResourceInputsFingerprint(const Level& level, const ass
             integer(f.light);
             integer(f.adjoin.has_value());
             integer(f.texVertices.size());
-            if ( level.kind == ProjectType::MOTS || level.kind == ProjectType::IJIM )
+            if ( level.usesMotsStyleLighting() || level.kind == ProjectType::IJIM )
             {
                 for ( const auto& corner : f.texVertices )
                 {

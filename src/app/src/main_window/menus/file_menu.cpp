@@ -465,7 +465,7 @@ EngineExportDialogOptions addEngineExportOptions(
     const bool omitDefaultMotsArchLighting,
     const bool weldNearbyVertices,
     const double vertexWeldDistance,
-    const ProjectType project)
+    const bool supportsArchLighting)
 {
     dialog.setObjectName(QStringLiteral("engineExportOptionsDialog"));
     dialog.setWindowTitle(QStringLiteral("Export options"));
@@ -532,7 +532,7 @@ EngineExportDialogOptions addEngineExportOptions(
     panelLayout->addWidget(clampBox, 4, 0);
 
     auto* omitDefaultArchBox = static_cast<QCheckBox*>(nullptr);
-    if (project == ProjectType::MOTS)
+    if (supportsArchLighting)
     {
         omitDefaultArchBox = new QCheckBox(
             ui::export_dialog::optionLabel(
@@ -571,7 +571,7 @@ EngineExportDialogOptions addEngineExportOptions(
         omitDefaultArchBox->setMinimumWidth(optionWidth);
     }
 
-    const int weldRow = project == ProjectType::MOTS ? 7 : 5;
+    const int weldRow = supportsArchLighting ? 7 : 5;
     auto* weldBox = new QCheckBox(
         ui::export_dialog::optionLabel(
             ui::export_dialog::Option::WeldNearbyVertices), panel);
@@ -1820,7 +1820,7 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
                 engineExportOmitDefaultMotsArchLighting_,
                 engineExportWeldNearbyVertices_,
                 engineExportVertexWeldDistance_,
-                document_.level().kind);
+                document_.level().usesMotsStyleLighting());
             if (optionsDialog.exec() != QDialog::Accepted)
             {
                 return {};

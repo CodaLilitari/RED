@@ -1724,7 +1724,7 @@ private:
 
         if (lights)
         {
-            if (level.kind == sed::ProjectType::MOTS)
+            if (level.usesMotsStyleLighting())
             {
                 // MotS baked lights can also change Thing ARCHLIGHTING. Keep
                 // those source, output, and provenance domains in one snapshot.

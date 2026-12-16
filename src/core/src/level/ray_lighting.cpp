@@ -655,6 +655,7 @@ RayLightingResult bakeRayLightingWithReport(Level& level, std::span<const std::i
                 "Ray lighting direct-light budget exceeded.");
         Level prepared;
         prepared.kind = level.kind;
+        prepared.extendedRgbLightingForJk = level.extendedRgbLightingForJk;
         prepared.header = level.header;
         prepared.sectors = level.sectors;
         prepared.lights = level.lights;
@@ -739,7 +740,8 @@ RayLightingResult bakeRayLightingWithReport(Level& level, std::span<const std::i
                 previous.swap(next);
             }
         }
-        const bool scalar = level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks;
+        const bool scalar = !level.usesMotsStyleLighting()
+            && (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks);
         for ( const auto& f : scene.faces )
         {
             if ( !selected[f.sector] )

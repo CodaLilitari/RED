@@ -32,11 +32,8 @@ constexpr double clampUnit(const double v) noexcept
 
 bool storesScalarInAlpha(const Level& level) noexcept
 {
-    if (level.kind == ProjectType::JKDF2 && level.extendedRgbLightingForJk)
-    {
-        return false;
-    }
-    return level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks;
+    return !level.usesMotsStyleLighting()
+        && (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks);
 }
 
 Rgb3 readStoredCornerLight(const Level& level, const ColorF& c) noexcept
@@ -249,7 +246,7 @@ public:
             solidPickIndex_.rebuild(level_);
         }
 
-        const bool isMots = (level_.kind == ProjectType::MOTS);
+        const bool isMots = level_.usesMotsStyleLighting();
         for (const SedLight& light : level_.lights)
         {
             const double intensity = isMots ? light.effectiveRgbIntensity() : light.intensity;

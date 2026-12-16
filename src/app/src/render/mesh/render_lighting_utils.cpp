@@ -50,7 +50,7 @@ const MotsArchLightObject* resolveMotsArchLightingPreview(
     const Thing& thing,
     const assets::Model3do& model) noexcept
 {
-    if (level.kind != ProjectType::MOTS
+    if (!level.usesMotsStyleLighting()
         || (sed::level::thingFlags(level, templates, thing)
             & kThingArchFlag) == 0
         || thing.archLightingIndex < 0

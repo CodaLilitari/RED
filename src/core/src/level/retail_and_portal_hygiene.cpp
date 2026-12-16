@@ -921,7 +921,7 @@ bool inspectSectorBakedCornerBounds(
         for ( const TexVertex& tv : surf.texVertices )
         {
             hasLitFace = true;
-            const float val = (level.kind == ProjectType::MOTS)
+            const float val = level.usesMotsStyleLighting()
                 ? std::max({ tv.color.a, tv.color.r, tv.color.g, tv.color.b })
                 : tv.color.intensity();
             if ( !std::isfinite(val) )

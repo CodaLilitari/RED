@@ -210,9 +210,10 @@ void upsertReliefTemplate(
             break;
         }
     }
-    // In JK (DF2), 0x4000048 marks static LEVELGEO; in MotS, bit 0x8 (kArchFlag) requests an
-    // external ARCHLIGHTING record, so omit 0x8 and let the 3DO's baked vertex light drive shading.
-    const std::string flagsStr = (level.kind == ProjectType::MOTS) ? "0x4000040" : "0x4000048";
+    // In retail JK (DF2), 0x4000048 marks static LEVELGEO; in MotS and JKWeb extended
+    // lighting mode, bit 0x8 (kArchFlag) requests an external ARCHLIGHTING record, so
+    // omit 0x8 and let the 3DO's baked vertex light drive shading.
+    const std::string flagsStr = level.usesMotsStyleLighting() ? "0x4000040" : "0x4000048";
 
     if ( existing == nullptr )
     {

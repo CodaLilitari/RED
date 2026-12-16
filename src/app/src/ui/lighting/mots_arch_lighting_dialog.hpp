@@ -73,6 +73,7 @@ struct MotsArchLightingRecordStage
 struct MotsArchLightingPlan
 {
     ProjectType project{ ProjectType::JKDF2 };
+    bool extendedRgbLightingForJk{ false };
     std::uint64_t resourceLocatorIdentity{};
     std::vector<MotsArchLightingTarget> targets{};
     std::vector<MotsArchLightingRecordStage> records{};

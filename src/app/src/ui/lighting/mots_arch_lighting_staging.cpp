@@ -915,7 +915,9 @@ MotsArchLightingPlanResult validateMotsArchLightingPlanResources(
             MotsArchLightingPlanStatus::Noop,
             std::string(kNoopMessage) };
     }
-    if (plan.project != ProjectType::MOTS
+    const bool planSupportsArch = plan.project == ProjectType::MOTS
+        || (plan.project == ProjectType::JKDF2 && plan.extendedRgbLightingForJk);
+    if (!planSupportsArch
         || !validSelection(plan)
         || plan.selectedThingIndices.empty())
     {

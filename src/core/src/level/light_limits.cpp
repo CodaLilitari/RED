@@ -56,7 +56,7 @@ LightLimitsStatus applyLightLimits(Level& level, const LightLimits& limits) noex
         {
             for ( auto& vertex : surface.texVertices )
             {
-                if ( level.kind == ProjectType::JKDF2 )
+                if ( level.kind == ProjectType::JKDF2 && !level.extendedRgbLightingForJk )
                 {
                     // VERSION 1 JK writes its mono corner value from a. Fresh
                     // bake RGB is authoritative; old a is not a bake input.

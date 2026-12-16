@@ -48,6 +48,7 @@ struct ThingClipboardEntry
 struct ThingClipboardPayload
 {
     ProjectType sourceProject{ ProjectType::JKDF2 };
+    bool sourceExtendedRgbLightingForJk{ false };
     std::vector<ThingClipboardEntry> things{};
     // ARCHLIGHTING objects referenced by the copied Things.  The parallel
     // source-index vector records each object's source Level ordinal so a

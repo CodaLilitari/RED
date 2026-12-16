@@ -28,11 +28,8 @@ namespace
 // equal to the grey they accumulate (see jkBakedLight); MotS and IJIM bake RGB.
 bool storesCornerLightInAlpha(const Level& level) noexcept
 {
-    if ( level.kind == ProjectType::JKDF2 && level.extendedRgbLightingForJk )
-    {
-        return false;
-    }
-    return level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks;
+    return !level.usesMotsStyleLighting()
+        && (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks);
 }
 
 struct SurfaceLightingData
@@ -175,16 +172,16 @@ ColorF jkBakedLight(const float intensity) noexcept
     return { value, value, value, value };
 }
 
-double worldBakeIntensity(const SedLight& light, const ProjectType kind) noexcept
+double worldBakeIntensity(const SedLight& light, const Level& level) noexcept
 {
-    return kind == ProjectType::MOTS ? light.effectiveRgbIntensity() : light.intensity;
+    return level.usesMotsStyleLighting() ? light.effectiveRgbIntensity() : light.intensity;
 }
 
 // World baking preserves MotS alpha, so its source admission and contribution
 // depend on effective RGB only. Other projects retain their scalar contract.
-bool usableBakeLight(const SedLight& light, const ProjectType kind) noexcept
+bool usableBakeLight(const SedLight& light, const Level& level) noexcept
 {
-    const double intensity = worldBakeIntensity(light, kind);
+    const double intensity = worldBakeIntensity(light, level);
     return std::isfinite(light.range) && std::isfinite(intensity)
         && light.range > 0.0 && intensity > 0.0
         && std::isfinite(light.position.x) && std::isfinite(light.position.y) && std::isfinite(light.position.z);
@@ -482,7 +479,7 @@ void levelCalcLighting(Level& level, const std::span<const std::int32_t> sectorI
                 {
                     continue;
                 }
-                if ( !usableBakeLight(light, level.kind) )
+                if ( !usableBakeLight(light, level) )
                 {
                     continue;
                 }
@@ -511,7 +508,7 @@ void levelCalcLighting(Level& level, const std::span<const std::int32_t> sectorI
                     }
 
                     const double falloff = (light.range - dist) / light.range;
-                    const double intf = worldBakeIntensity(light, level.kind) * sqr(falloff);
+                    const double intf = worldBakeIntensity(light, level) * sqr(falloff);
 
                     TexVertex& tv = surface.texVertices[i];
                     if (storesCornerLightInAlpha(level))
@@ -728,9 +725,9 @@ SkyRay traceToSky(
     return ray;
 }
 
-bool isMultiplyLight(const SedLight& light, const ProjectType kind) noexcept
+bool isMultiplyLight(const SedLight& light, const Level& level) noexcept
 {
-    return (light.flags & LF_Multiply) != 0 && (light.flags & LF_Sun) == 0 && kind != ProjectType::MOTS;
+    return (light.flags & LF_Multiply) != 0 && (light.flags & LF_Sun) == 0 && !level.usesMotsStyleLighting();
 }
 
 bool calcLightingNewImpl(
@@ -805,7 +802,7 @@ bool calcLightingNewImpl(
         }
         if ((light.flags & LF_Sun) != 0)
         {
-            const double intensity = worldBakeIntensity(light, level.kind);
+            const double intensity = worldBakeIntensity(light, level);
             TVector direction = anchor != nullptr ? light.position.Sub(anchor->position) : light.position;
             const double length = direction.Length();
             if (std::isfinite(intensity) && intensity > 0.0 && std::isfinite(length) && length > 1e-9)
@@ -818,9 +815,9 @@ bool calcLightingNewImpl(
         {
             continue;
         }
-        if ( light.mark != -1 && usableBakeLight(light, level.kind) )
+        if ( light.mark != -1 && usableBakeLight(light, level) )
         {
-            (isMultiplyLight(light, level.kind) ? multiplyLights : validLights).push_back(&light);
+            (isMultiplyLight(light, level) ? multiplyLights : validLights).push_back(&light);
         }
     }
     // A sun reaches past any range, so a partial re-bake cannot bound it.
@@ -1254,7 +1251,7 @@ bool calcLightingNewImpl(
 
                     const double dist = std::sqrt(dist2);
                     const double falloff = (light.range - dist) / light.range;
-                    double intf = worldBakeIntensity(light, level.kind) * sqr(falloff);
+                    double intf = worldBakeIntensity(light, level) * sqr(falloff);
                     if ( light.spotDirection.has_value() )
                     {
                         const double spot = evaluateSpotlightAttenuation(
@@ -1437,7 +1434,7 @@ bool calcLightingNewImpl(
                 }
                 const SedLight& light = *lightPtr;
                 const double range2 = light.range * light.range;
-                const double scale = worldBakeIntensity(light, level.kind);
+                const double scale = worldBakeIntensity(light, level);
                 for (std::size_t i = 0; i < surface.vertices.size(); ++i)
                 {
                     if (!continueLightingWork())
@@ -1647,7 +1644,7 @@ MotsArchLightingBakeResult levelCalcMotsArchLighting(
             {},
         };
     };
-    if (level.kind != ProjectType::MOTS)
+    if (!level.usesMotsStyleLighting())
     {
         return rejected(kProjectMessage);
     }

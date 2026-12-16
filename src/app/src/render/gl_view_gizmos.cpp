@@ -469,6 +469,7 @@ QVector3D GlView::lightGizmoDisplayPositionForEntry(
         {
             const Thing& thing = level_->things[owner];
             ownerHasArchThing = level_->kind == ProjectType::JKDF2
+                && !level_->extendedRgbLightingForJk
                 && showArchThingGizmos_
                 && (sed::level::thingFlags(*level_, templates_, thing)
                     & 0x00000008u) != 0u;
@@ -1491,7 +1492,8 @@ void GlView::drawArchitecturalLightingVertices(const QMatrix4x4& mvp)
 void GlView::drawThingGizmos(const QMatrix4x4& mvp)
 {
     const bool showStandaloneArchMarkers = showArchThingGizmos_
-        && level_ && level_->kind == ProjectType::JKDF2;
+        && level_ && level_->kind == ProjectType::JKDF2
+        && !level_->extendedRgbLightingForJk;
     if ((!showThingGizmos_ && !showStandaloneArchMarkers)
         || !level_ || level_->things.empty())
     {
@@ -1883,7 +1885,8 @@ void GlView::drawThingGizmos(const QMatrix4x4& mvp)
         // the ARCH path, while IJIM bit 0x8 means Whip climb and has no marker.
         const bool showArchThingMarker =
             showArchThingGizmos_ && archThing
-            && level_->kind == ProjectType::JKDF2;
+            && level_->kind == ProjectType::JKDF2
+            && !level_->extendedRgbLightingForJk;
         if (!showThingGizmos_ && !showArchThingMarker)
         {
             continue;
@@ -2159,6 +2162,7 @@ void GlView::drawThingGizmos(const QMatrix4x4& mvp)
                         stackLayoutForMarkers(
                             showThingGizmos_,
                             level_->kind == ProjectType::JKDF2
+                                && !level_->extendedRgbLightingForJk
                                 && showArchThingGizmos_ && entry.archThing,
                             entry.thingIndex));
                     const auto vertices = makeQuadVertices(
@@ -2193,6 +2197,7 @@ void GlView::drawThingGizmos(const QMatrix4x4& mvp)
                             stackLayoutForMarkers(
                                 showThingGizmos_,
                                 level_->kind == ProjectType::JKDF2
+                                    && !level_->extendedRgbLightingForJk
                                     && showArchThingGizmos_ && entry.archThing,
                                 entry.thingIndex));
                     const auto vertices = makeQuadVertices(
@@ -2334,6 +2339,7 @@ void GlView::drawThingGizmos(const QMatrix4x4& mvp)
                     stackLayoutForMarkers(
                         true,
                         level_->kind == ProjectType::JKDF2
+                            && !level_->extendedRgbLightingForJk
                             && showArchThingGizmos_ && entry.archThing,
                         entry.thingIndex));
                 entry.typeFirstVertex =
@@ -2363,7 +2369,8 @@ void GlView::drawThingGizmos(const QMatrix4x4& mvp)
             entry.archThingMarkerCenter = {};
             entry.archThingMarkerFirstVertex = -1;
             if (!showArchThingGizmos_ || !entry.archThing
-                || level_->kind != ProjectType::JKDF2)
+                || level_->kind != ProjectType::JKDF2
+                || level_->extendedRgbLightingForJk)
             {
                 continue;
             }
@@ -2379,6 +2386,7 @@ void GlView::drawThingGizmos(const QMatrix4x4& mvp)
                 stackLayoutForMarkers(
                     showThingGizmos_,
                     level_->kind == ProjectType::JKDF2
+                        && !level_->extendedRgbLightingForJk
                         && showArchThingGizmos_ && entry.archThing,
                     entry.thingIndex));
             entry.archThingMarkerFirstVertex =
@@ -2533,7 +2541,7 @@ void GlView::drawThingGizmos(const QMatrix4x4& mvp)
 
 void GlView::drawArchitecturalLightingOwnerGizmos(const QMatrix4x4& mvp)
 {
-    if (!level_ || level_->kind != ProjectType::MOTS || level_->things.empty())
+    if (!level_ || !level_->usesMotsStyleLighting() || level_->things.empty())
     {
         return;
     }

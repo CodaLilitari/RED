@@ -61,8 +61,8 @@ void metadataAndNoOp()
     check(result.comparisonComplete && result.detailsComplete && result.changed == false
             && result.observedChanges == 0 && result.totalChanges == 0
             && result.changes.empty() && result.reasons.empty(), "complete no-op is exact");
-    check(result.work.visitedSlots == 71 && result.work.comparedStringBytes == 0
-            && result.work.inlineStringBytes == 0, "empty model still charges all 71 stored slots");
+    check(result.work.visitedSlots == 72 && result.work.comparedStringBytes == 0
+            && result.work.inlineStringBytes == 0, "empty model still charges all 72 stored slots");
 }
 
 void soundPreloadState()
@@ -208,13 +208,13 @@ void budgetBoundaries()
 {
     const sed::Level empty;
     auto limits = preview::kDefaultLimits;
-    limits.maxVisitedSlots = 70;
+    limits.maxVisitedSlots = 71;
     const auto shortScan = preview::compareLevels(empty, empty, limits);
     check(!shortScan.comparisonComplete && !shortScan.detailsComplete && !shortScan.changed
-            && !shortScan.totalChanges && shortScan.work.visitedSlots == 70
+            && !shortScan.totalChanges && shortScan.work.visitedSlots == 71
             && shortScan.reasons == std::vector{preview::Reason::ComparisonSlots},
         "slot exhaustion reports unknown change state and an exact admitted prefix");
-    limits.maxVisitedSlots = 71;
+    limits.maxVisitedSlots = 72;
     check(preview::compareLevels(empty, empty, limits).comparisonComplete, "exact slot boundary completes");
     sed::Level source;
     source.masterCMP = "ab";

@@ -401,7 +401,7 @@ ModelLightingOptions parseOptions(const Json& request)
                     double sr = 0.0, sg = 0.0, sb = 0.0;
                     for ( const sed::TexVertex& tv : surf.texVertices )
                     {
-                        if ( level.kind == sed::ProjectType::JKDF2 )
+                        if ( level.kind == sed::ProjectType::JKDF2 && !level.extendedRgbLightingForJk )
                         {
                             const double l = std::clamp(static_cast<double>(tv.color.intensity()) + surf.extraLight.intensity(), 0.0, 1.0);
                             sr += l; sg += l; sb += l;

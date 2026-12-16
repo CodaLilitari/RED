@@ -186,7 +186,7 @@ void noOpAndIndependentViews()
         completeCount(*same, 0);
         check(property(*same, "changes").array.empty() && property(*same, "reasons").array.empty(),
             "no-op has no fabricated records or truncation reasons");
-        check(number(property(*same, "work"), "visitedSlots", 71),
+        check(number(property(*same, "work"), "visitedSlots", 72),
             "an empty Level still admits its records, arrays and fields");
     }
 }
@@ -795,18 +795,18 @@ void slotBudgetsChargeBeforeWork()
             requireRow(*result, "/header/gravity");
         }
     }
-    limits.maxVisitedSlots = 71;
+    limits.maxVisitedSlots = 72;
     const auto exact = compare(source, source, limits);
     if ( const auto* result = view(exact) )
     {
         completeCount(*result, 0);
-        check(number(property(*result, "work"), "visitedSlots", 71), "exact slot cap completes without spurious exhaustion");
+        check(number(property(*result, "work"), "visitedSlots", 72), "exact slot cap completes without spurious exhaustion");
     }
-    limits.maxVisitedSlots = 70;
+    limits.maxVisitedSlots = 71;
     const auto shortPreview = compare(source, source, limits);
     if ( const auto* result = view(shortPreview) )
     {
-        check(boolean(*result, "comparisonComplete", false) && number(property(*result, "work"), "visitedSlots", 70),
+        check(boolean(*result, "comparisonComplete", false) && number(property(*result, "work"), "visitedSlots", 71),
             "one slot below a complete empty model stops exactly");
     }
 }

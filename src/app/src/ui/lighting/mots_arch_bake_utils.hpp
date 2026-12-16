@@ -70,7 +70,7 @@ struct MotsArchLightingBakeResolveResult
 
 [[nodiscard]] inline bool motsArchBakeRequested(const Level& level) noexcept
 {
-    if (level.kind != ProjectType::MOTS)
+    if (!level.usesMotsStyleLighting())
     {
         return false;
     }
@@ -162,6 +162,7 @@ inline void addMotsArchObject(
 {
     detail::MotsArchBakeFingerprint hash{};
     hash.addInteger(static_cast<std::int32_t>(level.kind));
+    hash.addInteger(static_cast<std::int32_t>(level.extendedRgbLightingForJk));
     hash.addInteger(level.lights.size());
     for (const SedLight& light : level.lights)
     {
@@ -183,7 +184,7 @@ inline void addMotsArchObject(
     }
 
     hash.addInteger(level.things.size());
-    const bool hasActiveBakeSource = level.kind == ProjectType::MOTS
+    const bool hasActiveBakeSource = level.usesMotsStyleLighting()
         && std::ranges::any_of(level.lights, [](const SedLight& light)
             {
                 return (light.flags & 0x20) != 0;
@@ -197,7 +198,7 @@ inline void addMotsArchObject(
     }
     for (const Thing& thing : level.things)
     {
-        const bool effectiveArch = level.kind == ProjectType::MOTS
+        const bool effectiveArch = level.usesMotsStyleLighting()
             && level::isMotsArchThing(level, thing, templates);
         const bool baselineOwner = baselineThingIds.contains(thing.id);
         if (!effectiveArch && !baselineOwner)
@@ -335,7 +336,7 @@ resolveMotsArchLightingBakeTargets(
     const std::atomic_bool* cancelFlag = nullptr)
 {
     MotsArchLightingBakeResolveResult result{};
-    if (level.kind != ProjectType::MOTS)
+    if (!level.usesMotsStyleLighting())
     {
         result.success = true;
         return result;

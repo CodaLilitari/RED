@@ -1,4 +1,5 @@
 #include "sed/assets/sed.hpp"
+#include "sed/assets/sed_extensions.hpp"
 #include "sed/level/arch_lighting.hpp"
 #include "sed/level/thing.hpp"
 #include "sed/text.hpp"
@@ -167,7 +168,7 @@ SedArchLightingSnapshot makeSedArchLightingSnapshot(const Level& level)
 {
     SedArchLightingSnapshot snapshot{};
     snapshot.thingIndices.assign(level.things.size(), -1);
-    if (level.kind != ProjectType::MOTS || level.motsArchLighting.empty())
+    if (!level.usesMotsStyleLighting() || level.motsArchLighting.empty())
     {
         return snapshot;
     }
@@ -246,7 +247,7 @@ std::uint32_t binaryVersionForLevel(const Level& level)
 {
     if ((!level.motsArchLighting.empty()
             || !level.motsArchLightingBakeBaselines.empty())
-        && level.kind != ProjectType::MOTS)
+        && !level.usesMotsStyleLighting())
     {
         throw std::runtime_error(
             "Cannot save binary SED: ARCHLIGHTING is only valid for MotS.");
@@ -3509,9 +3510,43 @@ void validateCogValue(const CogValue& value, const std::string_view field)
     }
 }
 
+bool optionalSectionsEnableJkExtendedRgb(
+    const Level& level,
+    const std::span<const SedOptionalSection> sections) noexcept
+{
+    bool hasLmet = false;
+    for (const SedOptionalSection& section : sections)
+    {
+        if (section.type == SedLightingMetaSectionType)
+        {
+            hasLmet = true;
+            break;
+        }
+    }
+    if (!hasLmet)
+    {
+        return false;
+    }
+    try
+    {
+        Level scratch{};
+        scratch.lights = level.lights;
+        if (!applySedLightingMetaSection(scratch, sections))
+        {
+            return false;
+        }
+        return scratch.extendedRgbLightingForJk;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 void validateDecodedLevel(const Level& level,
     const std::unordered_map<std::string, bool>& found,
-    const std::span<const std::int32_t> sectorSubset = {})
+    const std::span<const std::int32_t> sectorSubset = {},
+    const bool allowJkArchLighting = false)
 {
     if (level.uvCoordinateSpace != UvCoordinateSpace::TexturePixels
         && level.uvCoordinateSpace != UvCoordinateSpace::Normalized)
@@ -3602,9 +3637,11 @@ void validateDecodedLevel(const Level& level,
 
     if (hasThings)
     {
+        const bool archAllowed = level.usesMotsStyleLighting()
+            || (allowJkArchLighting && level.kind == ProjectType::JKDF2);
         if ((!level.motsArchLighting.empty()
                 || !level.motsArchLightingBakeBaselines.empty())
-            && level.kind != ProjectType::MOTS)
+            && !archAllowed)
         {
             fail("thng ARCHLIGHTING table is only valid for MotS");
         }
@@ -3732,7 +3769,7 @@ void validateDecodedLevel(const Level& level,
                 fail("thng Thing ARCHLIGHTING reference is out of range");
             }
             if (thing.archLightingIndex >= 0
-                && level.kind != ProjectType::MOTS)
+                && !archAllowed)
             {
                 fail("thng Thing ARCHLIGHTING reference is only valid for MotS");
             }
@@ -3910,7 +3947,9 @@ SedLevelDecodedFootprint estimateLevelDecodedFootprintInternal(
     return footprint;
 }
 
-SedLevelDecodedFootprint validateLevelBeforeResourceIndex(const Level& level)
+SedLevelDecodedFootprint validateLevelBeforeResourceIndex(
+    const Level& level,
+    const bool allowJkArchLighting = false)
 {
     // Reject an oversized or semantically invalid object graph before the
     // resource crawler copies its strings into categorized vectors/hash maps.
@@ -3922,7 +3961,7 @@ SedLevelDecodedFootprint validateLevelBeforeResourceIndex(const Level& level)
         { "head", true }, { "rsrc", true }, { "sect", true },
         { "thng", true }, { "tmpl", true }, { "cogs", true },
         { "lite", true }, { "hnod", true } };
-    validateDecodedLevel(level, completeSections);
+    validateDecodedLevel(level, completeSections, {}, allowJkArchLighting);
     if (hasRepresentedJklCogImportStateInternal(level))
     {
         validateJklCogImportSurfaceRefs(
@@ -4767,7 +4806,7 @@ bool sameThingIgnoringArchLighting(const Thing& lhs, const Thing& rhs) noexcept
 
 bool hasMotsArchBakeSource(const Level& level) noexcept
 {
-    return level.kind == ProjectType::MOTS
+    return level.usesMotsStyleLighting()
         && std::any_of(level.lights.begin(), level.lights.end(),
             [](const SedLight& light) noexcept
             {
@@ -4780,7 +4819,7 @@ bool hasMotsArchBakeSource(const Level& level) noexcept
 // provenance; unrelated references and unreferenced table edits remain errors.
 bool sameMotsArchBakeHistoryOutput(const Level& lhs, const Level& rhs) noexcept
 {
-    if ( lhs.kind != ProjectType::MOTS || rhs.kind != ProjectType::MOTS )
+    if ( !lhs.usesMotsStyleLighting() || !rhs.usesMotsStyleLighting() )
     {
         return false;
     }
@@ -5140,6 +5179,7 @@ bool sedLevelsEqual(const Level& lhs, const Level& rhs) noexcept
         && lhs.exportBufferExtras == rhs.exportBufferExtras
         && lhs.jklSoundPreloads == rhs.jklSoundPreloads
         && lhs.kind == rhs.kind
+        && lhs.extendedRgbLightingForJk == rhs.extendedRgbLightingForJk
         && lhs.uvCoordinateSpace == rhs.uvCoordinateSpace
         && sameSequence(lhs.sectors, rhs.sectors, sameSector)
         && sameSequence(lhs.cogs, rhs.cogs, sameCog)
@@ -5162,7 +5202,7 @@ bool sedLevelNativeSerializationMatches(
     const Level& authored,
     const Level& decoded) noexcept
 {
-    if (authored.kind != ProjectType::MOTS
+    if (!authored.usesMotsStyleLighting()
         && (!authored.motsArchLighting.empty()
             || !authored.motsArchLightingBakeBaselines.empty()
             || std::any_of(authored.things.begin(), authored.things.end(),
@@ -5185,6 +5225,7 @@ bool sedLevelNativeSerializationMatches(
         || authored.exportBufferExtras != decoded.exportBufferExtras
         || authored.jklSoundPreloads != decoded.jklSoundPreloads
         || authored.kind != decoded.kind
+        || authored.extendedRgbLightingForJk != decoded.extendedRgbLightingForJk
         || authored.uvCoordinateSpace != decoded.uvCoordinateSpace
         || !sameSequence(authored.sectors, decoded.sectors, sameSector)
         || !sameSequence(authored.cogs, decoded.cogs, sameCog)
@@ -5248,6 +5289,7 @@ bool sedLevelsEqualIgnoringSectors(const Level& lhs, const Level& rhs) noexcept
         && lhs.exportBufferExtras == rhs.exportBufferExtras
         && lhs.jklSoundPreloads == rhs.jklSoundPreloads
         && lhs.kind == rhs.kind
+        && lhs.extendedRgbLightingForJk == rhs.extendedRgbLightingForJk
         && lhs.uvCoordinateSpace == rhs.uvCoordinateSpace
         && sameSequence(lhs.cogs, rhs.cogs, sameCog)
         && sameSequence(lhs.templates, rhs.templates, sameTemplate)
@@ -5273,12 +5315,13 @@ bool sedLevelsEqualIgnoringHistoryDomains(
 {
     const bool allowMotsArchBakeOutput = !ignoreThings
         && ignoreLightsAndBakedLighting
-        && lhs.kind == ProjectType::MOTS && rhs.kind == ProjectType::MOTS
+        && lhs.usesMotsStyleLighting() && rhs.usesMotsStyleLighting()
         && (hasMotsArchBakeSource(lhs) || hasMotsArchBakeSource(rhs));
     return sameHeader(lhs.header, rhs.header)
         && lhs.exportBufferExtras == rhs.exportBufferExtras
         && lhs.jklSoundPreloads == rhs.jklSoundPreloads
         && lhs.kind == rhs.kind
+        && lhs.extendedRgbLightingForJk == rhs.extendedRgbLightingForJk
         && lhs.uvCoordinateSpace == rhs.uvCoordinateSpace
         && lhs.sectors.size() == rhs.sectors.size()
         && std::equal(lhs.sectors.begin(), lhs.sectors.end(), rhs.sectors.begin(),
@@ -7185,6 +7228,24 @@ SedRecoveryLoadResult decodeSedBytes(
             recordMissing(required, true);
         }
     }
+    const bool nestedProfile = (profile == SedSerializationProfile::UnprotectedNested
+        || profile == SedSerializationProfile::HistoryNested);
+    const bool lmetExtendedRgb = !nestedProfile
+        && result.level.kind == ProjectType::JKDF2
+        && optionalSectionsEnableJkExtendedRgb(result.level, result.optionalSections);
+    if (lmetExtendedRgb)
+    {
+        result.level.extendedRgbLightingForJk = true;
+    }
+    else if (nestedProfile && result.level.kind == ProjectType::JKDF2
+        && (!result.level.motsArchLighting.empty()
+            || !result.level.motsArchLightingBakeBaselines.empty()
+            || std::any_of(result.level.things.begin(), result.level.things.end(),
+                [](const Thing& thing) noexcept { return thing.archLightingIndex >= 0; })))
+    {
+        result.level.extendedRgbLightingForJk = true;
+    }
+    const bool allowJkArchLighting = nestedProfile || lmetExtendedRgb;
     if (allRequiredSectionsFound())
     {
         const ResourceIndex canonicalResources = buildResourceIndex(result.level);
@@ -7199,7 +7260,7 @@ SedRecoveryLoadResult decodeSedBytes(
             // still obey the one-Level limits. This also repeats the complete
             // finite-value graph validation before publication.
             const SedLevelDecodedFootprint footprint =
-                validateLevelBeforeResourceIndex(result.level);
+                validateLevelBeforeResourceIndex(result.level, allowJkArchLighting);
             validateResourceIndexForSerialization(
                 footprint, canonicalResources);
         }
@@ -7238,7 +7299,7 @@ SedRecoveryLoadResult decodeSedBytes(
     // already performed this same complete graph validation above through
     // validateLevelBeforeResourceIndex(), before checking the reconstructed
     // catalog footprint; do not traverse a large unchanged graph twice.
-    if (!incremental) validateDecodedLevel(result.level, found);
+    if (!incremental) validateDecodedLevel(result.level, found, {}, allowJkArchLighting);
     if (incrementalTransaction)
     {
         *previousDomainsMask = incrementalTransaction->prepared();
@@ -7313,6 +7374,7 @@ void SedNestedHistoryDecoder::advance(
     JklSoundPreloadState soundPreloadState)
 {
     const bool soundPreloadsChanged = current_.jklSoundPreloads != soundPreloadState;
+    const bool priorExtendedRgb = current_.extendedRgbLightingForJk;
     SedNestedHistoryDecodeStats decodedStats{};
     Level decodedPreviousDomains{};
     SedRequiredSection decodedPreviousDomainsMask{ SedRequiredSection::None };
@@ -7339,6 +7401,12 @@ void SedNestedHistoryDecoder::advance(
         // project kind is unchanged from the validated current Level, so keep
         // that identity available to project-specific domain comparisons.
         decodedPreviousDomains.kind = decoded.level.kind;
+    }
+    if (decoded.level.kind == ProjectType::JKDF2
+        && (priorExtendedRgb || decoded.level.extendedRgbLightingForJk))
+    {
+        decoded.level.extendedRgbLightingForJk = true;
+        decodedPreviousDomains.extendedRgbLightingForJk = true;
     }
     current_ = std::move(decoded.level);
     previousDomains_ = std::move(decodedPreviousDomains);
@@ -7376,6 +7444,8 @@ const Level& SedNestedHistoryDecoder::previousLevel() const
                 previous.header = previousDomains_.header;
                 previous.exportBufferExtras = previousDomains_.exportBufferExtras;
                 previous.kind = previousDomains_.kind;
+                previous.extendedRgbLightingForJk =
+                    previousDomains_.extendedRgbLightingForJk;
                 previous.masterCMP = previousDomains_.masterCMP;
                 previous.ppunit = previousDomains_.ppunit;
                 previous.lvisstring = previousDomains_.lvisstring;
@@ -7490,7 +7560,7 @@ bool SedNestedHistoryDecoder::lastTransitionEqualsIgnoringHistoryDomains(
     }
     const bool allowMotsArchBakeOutput = !ignoreThings
         && ignoreLightsAndBakedLighting
-        && current_.kind == ProjectType::MOTS
+        && current_.usesMotsStyleLighting()
         && (hasMotsArchBakeSource(previousDomains_)
             || hasMotsArchBakeSource(current_));
     if (changed(SedRequiredSection::Things) && !ignoreThings)

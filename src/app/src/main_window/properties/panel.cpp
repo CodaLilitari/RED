@@ -5607,8 +5607,9 @@ void MainWindow::rebuildProperties() {
         // JK and DroidWorks levels save one light value per corner (the
         // JKL writer takes it from alpha), so they edit an intensity.
         const bool savesCornerIntensity =
-            level.kind == ProjectType::JKDF2 ||
-            level.kind == ProjectType::DroidWorks;
+            !level.usesMotsStyleLighting() &&
+            (level.kind == ProjectType::JKDF2 ||
+             level.kind == ProjectType::DroidWorks);
 
         auto *col = addGroup(root, "Vertex Color");
 
@@ -8647,7 +8648,7 @@ void MainWindow::rebuildProperties() {
         button->setObjectName(QStringLiteral("prop.baked_light.editor"));
         button->setText(QStringLiteral("Edit..."));
         button->setToolTip(
-            level.kind == ProjectType::JKDF2
+            level.kind == ProjectType::JKDF2 && !level.extendedRgbLightingForJk
                 ? QStringLiteral("Edit baked-light intensity and range "
                                  "together with live viewport preview.")
                 : QStringLiteral("Edit baked-light color, intensity, and range "
@@ -8762,8 +8763,7 @@ void MainWindow::rebuildProperties() {
             });
 
         connect(pickBtn, &QToolButton::clicked, this,
-                [this, edit, openFlagEditor, light,
-                 levelKind = level.kind]() {
+                [this, edit, openFlagEditor, light]() {
                   if (!edit) {
                     return;
                   }
@@ -8784,12 +8784,12 @@ void MainWindow::rebuildProperties() {
                        "The point a sun's position is measured from. Bakes "
                        "no light itself."},
                   };
-                  if (levelKind == ProjectType::MOTS) {
+                  if (document_.level().usesMotsStyleLighting()) {
                     defs.push_back(
                         {static_cast<std::uint32_t>(sed::LF_AffectArchThings),
                          "0x20 - Affect Arch Things",
                          "Also bake this light into the ARCHLIGHTING vertices "
-                         "of MotS Arch Things."});
+                         "of Arch Things (MotS / JKWeb extended lighting)."});
                   } else {
                     defs.push_back(
                         {static_cast<std::uint32_t>(sed::LF_Multiply),
@@ -9034,7 +9034,7 @@ void MainWindow::rebuildProperties() {
             });
       }
 
-      if ( level.kind == ProjectType::MOTS )
+      if ( level.usesMotsStyleLighting() )
       {
           const auto addOptionalLightField = [&](const QString& label,
               const QString& valueName, const QString& toggleText, const QString& toggleName,
@@ -9062,7 +9062,7 @@ void MainWindow::rebuildProperties() {
               const auto setOptional = [lightIndex, member](editor::DocumentState& state,
                   const std::optional<double> value)
               {
-                  if ( state.level.kind != ProjectType::MOTS )
+                  if ( !state.level.usesMotsStyleLighting() )
                   {
                       return false;
                   }
@@ -9139,8 +9139,8 @@ void MainWindow::rebuildProperties() {
               QStringLiteral("Retained legacy metadata only. The primary Range controls both white and RGB falloff."));
       }
 
-      // Color (editable for non-JKDF2 projects)
-      if (level.kind != ProjectType::JKDF2) {
+      // Color (editable for RGB-capable projects)
+      if (level.kind != ProjectType::JKDF2 || level.extendedRgbLightingForJk) {
         auto *item = addChild(root, "Color");
         auto *button = new QPushButton(properties_);
         button->setObjectName(QStringLiteral("prop.baked_light.color"));

@@ -246,8 +246,8 @@ SkyPreviewRenderResult renderSkyPreviewImage(
         static_cast<std::size_t>(options.width) * static_cast<std::size_t>(options.height),
         std::numeric_limits<double>::infinity());
 
-    const bool monoCornerLight =
-        (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks);
+    const bool monoCornerLight = !level.usesMotsStyleLighting()
+        && (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks);
     const bool baked = !options.fullbright && options.lighting == render::SnapshotLighting::baked;
 
     for (const Sector& sector : level.sectors)

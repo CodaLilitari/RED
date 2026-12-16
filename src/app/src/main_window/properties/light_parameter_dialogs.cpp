@@ -210,7 +210,8 @@ void MainWindow::openBakedLightParametersDialog(const std::int32_t lightIndex) {
     return;
   }
   const SedLight &source = level.lights[static_cast<std::size_t>(lightIndex)];
-  const bool supportsBakedColor = level.kind != ProjectType::JKDF2;
+  const bool supportsBakedColor =
+      level.kind != ProjectType::JKDF2 || level.extendedRgbLightingForJk;
   LightDialog::Values initial{};
   initial.red = source.color.r;
   initial.green = source.color.g;
@@ -251,7 +252,7 @@ void MainWindow::openBakedLightParametersDialog(const std::int32_t lightIndex) {
           ? std::max(0.0, values.intensity) : light.intensity;
       const double nextRange = values.rangeEdited
           ? std::max(0.0, values.range) : light.range;
-      const bool mots = state.level.kind == ProjectType::MOTS;
+      const bool mots = state.level.usesMotsStyleLighting();
       const auto nextRgb = mots && values.rgbIntensityEdited
           ? values.rgbIntensity : light.rgbIntensity;
       const auto nextLegacyRange = mots && values.legacyRgbRangeEdited
@@ -301,7 +302,7 @@ void MainWindow::openBakedLightParametersDialog(const std::int32_t lightIndex) {
   };
   auto *dialog = new LightDialog(
       this, QStringLiteral("Baked light"),
-      level.kind == ProjectType::MOTS ? LightDialog::Mode::motsBaked
+      level.usesMotsStyleLighting() ? LightDialog::Mode::motsBaked
           : (supportsBakedColor ? LightDialog::Mode::baked : LightDialog::Mode::jkdf2Baked),
       initial,
       [this, applyValues, notify, undoPushed,

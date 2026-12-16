@@ -14,12 +14,12 @@ void MainWindow::setupEditHistoryActions()
 {
     const auto hasMotsArchLighting = [](const Level& level) noexcept
     {
-        return level.kind == ProjectType::MOTS
+        return level.usesMotsStyleLighting()
             && !level.motsArchLighting.empty();
     };
     const auto hasMotsArchBakeState = [](const Level& level) noexcept
     {
-        if (level.kind != ProjectType::MOTS)
+        if (!level.usesMotsStyleLighting())
         {
             return false;
         }
@@ -1132,6 +1132,11 @@ void MainWindow::setupEditHistoryActions()
                     | editor::DocumentDirty::Structure);
                 rebuildProperties();
             }
+            if (lightEditSubMode_ == LightEditSubMode::architectural
+                && !document_.level().usesMotsStyleLighting())
+            {
+                setLightEditSubMode(LightEditSubMode::baked);
+            }
             updateEditActions();
             syncUvEditorPanel();
             if (preparedCleaveApply && cleaveApplyRecordId)
@@ -1571,6 +1576,11 @@ void MainWindow::setupEditHistoryActions()
                     | editor::DocumentDirty::Lights
                     | editor::DocumentDirty::Structure);
                 rebuildProperties();
+            }
+            if (lightEditSubMode_ == LightEditSubMode::architectural
+                && !document_.level().usesMotsStyleLighting())
+            {
+                setLightEditSubMode(LightEditSubMode::baked);
             }
             updateEditActions();
             syncUvEditorPanel();

@@ -158,7 +158,7 @@ void applyLight(sed::Level& level, const Json& operation, const bool add)
         light.color.r = static_cast<float>(boundedNumber(color[0], 0, 1, "rgb"));
         light.color.g = static_cast<float>(boundedNumber(color[1], 0, 1, "rgb"));
         light.color.b = static_cast<float>(boundedNumber(color[2], 0, 1, "rgb"));
-        if ( level.kind != sed::ProjectType::MOTS && !level.extendedRgbLightingForJk
+        if ( !level.usesMotsStyleLighting()
             && (light.color.r != 1.0f || light.color.g != 1.0f || light.color.b != 1.0f) )
         {
             refuse("entityColorRequiresMots", "Colored source-light authoring requires a MotS level");
@@ -175,7 +175,7 @@ void applyLight(sed::Level& level, const Json& operation, const bool add)
     if ( operation.find("rgbIntensity") )
     {
         light.rgbIntensity = nullableNumber(operation, "rgbIntensity", 0, 1000);
-        if ( level.kind != sed::ProjectType::MOTS && light.rgbIntensity )
+        if ( !level.usesMotsStyleLighting() && light.rgbIntensity )
         {
             refuse("entityColorRequiresMots", "Independent RGB source-light intensity requires a MotS level");
         }

@@ -327,14 +327,14 @@ WorkbenchDialog::WorkbenchDialog(
     lightRgbFollowsWhite_ = new QCheckBox(tr("RGB follows white (MotS)"), arrayPage);
     lightRgbFollowsWhite_->setObjectName(QStringLiteral("workbenchLightRgbFollowsWhite"));
     lightRgbFollowsWhite_->setChecked(true);
-    lightRgbFollowsWhite_->setEnabled(level_.kind == ProjectType::MOTS);
+    lightRgbFollowsWhite_->setEnabled(level_.usesMotsStyleLighting());
     arrayForm->addRow(lightRgbFollowsWhite_);
     addNumber(arrayForm, "workbenchLightRgbIntensity", tr("Independent RGB intensity"), 10.0, 0.0, 1000.0);
     auto* rgbIntensity = numbers_.at("workbenchLightRgbIntensity");
     rgbIntensity->setEnabled(false);
     connect(lightRgbFollowsWhite_, &QCheckBox::toggled, this, [this, rgbIntensity](const bool inherit)
     {
-        rgbIntensity->setEnabled(!inherit && level_.kind == ProjectType::MOTS);
+        rgbIntensity->setEnabled(!inherit && level_.usesMotsStyleLighting());
     });
     addNumber(arrayForm, "workbenchLightRange", tr("Light range"), 2.0, 0.0001, 100000.0);
     for ( const char channel : std::string("RGB") )

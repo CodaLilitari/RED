@@ -164,7 +164,7 @@ Json modelArchBake(const std::vector<std::string>& args)
     {
         throw AgentError{ kExitInput, std::string("Cannot load the MotS level: ") + error.what(), "motsJkLevelUnreadable" };
     }
-    if ( level.kind != sed::ProjectType::MOTS )
+    if ( !level.usesMotsStyleLighting() )
     {
         throw AgentError{ kExitRefusal, "ARCH records exist only in MotS levels", "motsArchNotMots" };
     }

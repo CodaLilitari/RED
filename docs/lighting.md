@@ -1711,8 +1711,19 @@ RED stores optional extended lighting authoring data in the `.sed` `lmet` sectio
   `FULLYLIT` stock textures or force emission with custom color, intensity, and range on specific materials.
 - **Directional spotlights:** any `SedLight` with `spotDirection` set applies smooth cone attenuation between
   `spotInnerConeDeg` and `spotOuterConeDeg` during baking.
-- **OpenJKDF2 extended RGB lighting for JKDF2:** opt-in `Level::extendedRgbLightingForJk` bakes MotS-style RGB channels
-  in a JKDF2 project and is explicitly flagged as non-retail by the Consistency Checker (`jk_extended_rgb_non_retail`).
+- **OpenJKDF2 / JKWeb extended RGB and ARCHLIGHTING mode for JKDF2:** opt-in `Level::extendedRgbLightingForJk`
+  enables MotS-style four-channel (`W R G B`) surface baking and JKL export, independent `rgbIntensity`, `0x20`
+  (`LF_AffectArchThings`) ARCHLIGHTING baking, interactive/agent `ARCHLIGHTING` authoring and validation, and
+  positional Thing `archlightIdx` + `Section: ARCHLIGHTING` export in a `ProjectType::JKDF2` project (matching
+  OpenJKDF2 / JKWeb's JK-mode stored-RGB and `ARCHLIGHTING` renderer paths). Exported JKLs append a checksum-free
+  editor marker `Section: SED_JK_EXTENDED_LIGHTING` (`VERSION 1`) so reloading keeps `ProjectType::JKDF2` and
+  `extendedRgbLightingForJk` intact without interfering with MotS auto-detection or game loading, while native `.sed`
+  projects persist the flag in the `lmet` extension alongside `ARCHLIGHTING` records and baselines. Default JKDF2
+  projects (`extendedRgbLightingForJk == false`) remain strictly scalar and retail `JK.EXE` compatible. Disabling
+  `extendedRgbLightingForJk` while `ARCHLIGHTING` records, baselines, provenance, or Thing bindings are still present
+  is refused (`jkExtendedRgbArchPresent`) until they are cleared. Enabled levels are explicitly flagged as non-retail
+  by the Consistency Checker (`jk_extended_rgb_non_retail`) and agent `validate` / MCP `sed_diagnose`
+  (`jk-extended-rgb-non-retail`).
 
 ### Compare exported MotS day and night bakes
 

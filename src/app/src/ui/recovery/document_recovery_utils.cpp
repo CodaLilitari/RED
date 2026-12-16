@@ -33,6 +33,7 @@
 #include <QUuid>
 
 #include "sed/assets/sed.hpp"
+#include "sed/assets/sed_extensions.hpp"
 #include "sed/level/thing.hpp"
 #include "sed/text.hpp"
 #include "ui/project/project_startup_utils.hpp"
@@ -1247,6 +1248,10 @@ QByteArray canonicalLevelDigest(
     hash.addData(canonicalLevelBytes);
     addJklCogImportStateDigest(hash, level);
     addSoundPreloadDigest(hash, soundPreloadPayload(level.jklSoundPreloads));
+    if ( level.extendedRgbLightingForJk )
+    {
+        hash.addData(QByteArrayView("lmet\x01", 5));
+    }
     return hash.result();
 }
 
@@ -5335,6 +5340,11 @@ bool decodeRecoveryHistory(
                         }
                         else
                         {
+                            if ( currentLevel && level->kind == ProjectType::JKDF2
+                                && currentLevel->extendedRgbLightingForJk )
+                            {
+                                level->extendedRgbLightingForJk = true;
+                            }
                             level->jklSoundPreloads = std::move(soundState);
                             if ( !level->jklSoundPreloads.rows.empty() )
                             {
@@ -5529,7 +5539,7 @@ bool decodeRecoveryHistory(
                     // snapshot because 0x20 baked output owns ARCH refs,
                     // records, and baseline provenance as well as lights.
                     const bool things = bit(editor::DocumentDirty::Things)
-                        || (lights && source.kind == ProjectType::MOTS);
+                        || (lights && source.usesMotsStyleLighting());
                     const bool cogs = bit(editor::DocumentDirty::Cogs);
                     const bool geometry = flags == static_cast<std::uint32_t>(
                         editor::DocumentDirty::LevelGeometry);
@@ -5607,7 +5617,7 @@ bool decodeRecoveryHistory(
                     if (lights)
                     {
                         retained.lights = source.lights;
-                        if (source.kind == ProjectType::MOTS)
+                        if (source.usesMotsStyleLighting())
                         {
                             retained.motsArchLighting = source.motsArchLighting;
                             retained.motsArchLightingBakeBaselines =
@@ -10607,6 +10617,10 @@ WriteResult writeRecoverySnapshot(WriteRequest request)
                     reinterpret_cast<const std::byte*>(historyPayload.constData()),
                     reinterpret_cast<const std::byte*>(historyPayload.constData())
                         + historyPayload.size()) });
+        }
+        if ( auto lmet = assets::makeSedLightingMetaSection(request.document.level()) )
+        {
+            optionalSections.push_back(std::move(*lmet));
         }
 
         const std::int64_t documentTimestamp = request.metadata.timestamp;

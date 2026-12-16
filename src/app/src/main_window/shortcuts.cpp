@@ -1188,7 +1188,7 @@ bool MainWindow::dispatchEditorShortcut(const int key, const Qt::KeyboardModifie
         {
             return triggerEnabled(lightEditSectorAction_);
         }
-        if ( document_.level().kind == ProjectType::MOTS
+        if ( document_.level().usesMotsStyleLighting()
             && matches(property("light.submode.architectural").value<QAction*>()) )
         {
             return triggerEnabled(lightEditArchitecturalAction_);

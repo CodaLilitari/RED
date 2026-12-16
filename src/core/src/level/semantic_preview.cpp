@@ -686,6 +686,7 @@ private:
         field(path, before, after, "exportBufferExtras", &sed::Level::exportBufferExtras);
         field(path, before, after, "jklSoundPreloads", &sed::Level::jklSoundPreloads);
         field(path, before, after, "kind", &sed::Level::kind);
+        field(path, before, after, "extendedRgbLightingForJk", &sed::Level::extendedRgbLightingForJk);
         field(path, before, after, "uvCoordinateSpace", &sed::Level::uvCoordinateSpace);
         // Imported/retained bookkeeping is disclosed by kExcludedFields, not walked.
         field(path, before, after, "sectors", &sed::Level::sectors);

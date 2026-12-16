@@ -18,11 +18,8 @@ namespace
 
 bool usesScalarAlphaLight(const Level& level) noexcept
 {
-    if ( level.kind == ProjectType::JKDF2 && level.extendedRgbLightingForJk )
-    {
-        return false;
-    }
-    return level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks;
+    return !level.usesMotsStyleLighting()
+        && (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks);
 }
 
 bool isFiniteColor(const ColorF& c) noexcept

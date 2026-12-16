@@ -2949,7 +2949,7 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
             {
                 if ((light.flags & sed::LF_Sun) != 0) ++sunLights;
                 else if ((light.flags & sed::LF_Multiply) != 0 && (light.flags & sed::LF_SunAnchor) == 0
-                    && level.kind != sed::ProjectType::MOTS) ++multiplyLights;
+                    && !level.usesMotsStyleLighting()) ++multiplyLights;
             }
             // E-17 bounce profile: optional one-bounce diffuse pass.
             double bounceStrength = 0.0;
@@ -4061,7 +4061,9 @@ bool isLightingOnlyPatch(const Json& operations)
     static constexpr std::string_view names[] = {
         "bakeLighting", "addLight", "setLight", "setLightRgb", "deleteLights",
         "translateLights", "rotateLights", "mirrorLights", "placeLightArray",
-        "placeSectorLights", "setVertexLight", "setSectorAmbient"
+        "placeSectorLights", "setVertexLight", "setSectorAmbient",
+        "setExtendedRgbLightingForJk", "bakeThingArchitecture",
+        "bindThingArchitecture", "rebindThingArchitecture", "clearThingArchitecture"
     };
     return std::ranges::all_of(operations.array, [](const Json& op)
     {
@@ -4102,7 +4104,7 @@ OpenedDocument openPatchDocument(const fs::path& inputPath, const fs::path& requ
 }
 
 // What a level carries that only a .sed project can store: one row per kind with its count.
-Json projectMetadataNotInOutput(const sed::Level& level)
+Json projectMetadataNotInOutput(const sed::Level& level, const bool isJklOutput = true)
 {
     Json rows = Json::makeArray();
     const auto row = [&rows](const char* kind, const std::size_t count)
@@ -4117,7 +4119,10 @@ Json projectMetadataNotInOutput(const sed::Level& level)
         [](const sed::SedLight& light) { return light.spotDirection.has_value(); })));
     row("lightingAdjustments", level.lightingAdjustments.size());
     row("emissiveOverrides", level.emissiveMaterialOverrides.size());
-    row("extendedRgbLightingForJk", level.extendedRgbLightingForJk ? 1u : 0u);
+    if ( !isJklOutput )
+    {
+        row("extendedRgbLightingForJk", level.extendedRgbLightingForJk ? 1u : 0u);
+    }
     row("selectionSets", level.selectionSets.size());
     row("linkedPrefabDefinitions", level.linkedPrefabDefinitions.size());
     row("linkedPrefabInstances", level.linkedPrefabInstances.size());
@@ -4958,7 +4963,7 @@ Json cmdValidate(const std::vector<std::string>& args)
             row.set("severity", Json::makeString("warning"));
             row.set("code", Json::makeString("jk-extended-rgb-non-retail"));
             row.set("message", Json::makeString(
-                "Extended RGB lighting is enabled on a JK level; retail JK ignores colored light RGB and targets OpenJKDF2."));
+                "Extended RGB and ARCHLIGHTING mode is enabled on a JK level; targets OpenJKDF2 / JKWeb and will not load in retail JK.EXE."));
             row.set("repairAuthorized", Json::makeBool(false));
             issues.array.push_back(std::move(row));
         }
@@ -5322,7 +5327,7 @@ Json cmdConvert(const std::vector<std::string>& args)
     {
         // Spotlights, lighting adjustments, selection sets, linked prefabs and the rest of a
         // project's own metadata live only in a .sed. Converting away from one leaves them behind.
-        if ( Json dropped = projectMetadataNotInOutput(doc.level); !dropped.array.empty() )
+        if ( Json dropped = projectMetadataNotInOutput(doc.level, outExt == ".jkl" || outExt == ".ndy"); !dropped.array.empty() )
         {
             Json loss = Json::makeObject();
             loss.set("kinds", std::move(dropped));

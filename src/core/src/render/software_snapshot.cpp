@@ -338,7 +338,8 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
 
     SoftwareSnapshotResult result{};
 
-    const bool monoCornerLight = level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks;
+    const bool monoCornerLight = !level.usesMotsStyleLighting()
+        && (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks);
     // Translucent world faces (face flag 0x2) are drawn after everything
     // opaque, farthest first, blended over what lies behind them at the
     // engine's fixed translucency: the face contributes 90/255 and the

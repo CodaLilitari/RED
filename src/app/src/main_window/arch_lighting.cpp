@@ -285,7 +285,7 @@ bool MainWindow::refreshArchitecturalLightingInteractiveOwner(
     clearArchitecturalLightingInteractiveState();
     if (editMode_ != EditMode::light
         || lightEditSubMode_ != LightEditSubMode::architectural
-        || document_.level().kind != ProjectType::MOTS
+        || !document_.level().usesMotsStyleLighting()
         || thingIndex < 0
         || static_cast<std::size_t>(thingIndex) >= document_.level().things.size())
     {
@@ -337,7 +337,7 @@ bool MainWindow::prepareArchitecturalLightingInteractiveSelection(
     if (vertices.empty()
         || editMode_ != EditMode::light
         || lightEditSubMode_ != LightEditSubMode::architectural
-        || document_.level().kind != ProjectType::MOTS
+        || !document_.level().usesMotsStyleLighting()
         || vertices.size() > 4096u)
     {
         return false;
@@ -1274,7 +1274,7 @@ bool MainWindow::commitArchitecturalLightingInteractiveEdit()
     if (!documentEditingAllowed()
         || editMode_ != EditMode::light
         || lightEditSubMode_ != LightEditSubMode::architectural
-        || document_.level().kind != ProjectType::MOTS
+        || !document_.level().usesMotsStyleLighting()
         || interactive.documentEpoch != recoveryDocumentEpoch_
         || interactive.undoSignature != document_.undoSignature()
         || interactive.resourceIdentity != resources_.previewCacheIdentity()
@@ -1360,7 +1360,7 @@ bool MainWindow::commitArchitecturalLightingInteractiveEdit()
                 documentEpoch, undoSignature, templatesDb](
                 editor::DocumentState& state) -> bool
             {
-                if (state.level.kind != ProjectType::MOTS
+                if (!state.level.usesMotsStyleLighting()
                     || documentEpoch != recoveryDocumentEpoch_
                     || undoSignature != document_.undoSignature()
                     || resourceIdentity != resources_.previewCacheIdentity())
@@ -1526,7 +1526,7 @@ bool MainWindow::commitArchitecturalLightingInteractiveEdit()
             sourceRecordIndex, baselineVertex, templatesDb](
             editor::DocumentState& state) -> bool
         {
-            if (state.level.kind != ProjectType::MOTS
+            if (!state.level.usesMotsStyleLighting()
                 || things[0] < 0
                 || static_cast<std::size_t>(things[0]) >= state.level.things.size())
             {
@@ -1636,7 +1636,7 @@ bool MainWindow::initializeArchitecturalLightingForSelection()
     if (!documentEditingAllowed()
         || editMode_ != EditMode::light
         || lightEditSubMode_ != LightEditSubMode::architectural
-        || document_.level().kind != ProjectType::MOTS)
+        || !document_.level().usesMotsStyleLighting())
     {
         return false;
     }
@@ -1737,7 +1737,7 @@ bool MainWindow::resetArchitecturalLightingForSelection()
     if (!documentEditingAllowed()
         || editMode_ != EditMode::light
         || lightEditSubMode_ != LightEditSubMode::architectural
-        || document_.level().kind != ProjectType::MOTS)
+        || !document_.level().usesMotsStyleLighting())
     {
         return false;
     }
@@ -1870,7 +1870,7 @@ bool MainWindow::copyArchitecturalLightingClipboard()
 {
     if (editMode_ != EditMode::light
         || lightEditSubMode_ != LightEditSubMode::architectural
-        || document_.level().kind != ProjectType::MOTS)
+        || !document_.level().usesMotsStyleLighting())
     {
         return false;
     }
@@ -1996,7 +1996,7 @@ bool MainWindow::pasteArchitecturalLightingClipboard()
     if (!documentEditingAllowed()
         || editMode_ != EditMode::light
         || lightEditSubMode_ != LightEditSubMode::architectural
-        || document_.level().kind != ProjectType::MOTS)
+        || !document_.level().usesMotsStyleLighting())
     {
         return false;
     }
@@ -2075,7 +2075,7 @@ bool MainWindow::pasteArchitecturalLightingClipboard()
             undoSignature, templatesDb, &pasteResult](
             editor::DocumentState& state) -> bool
         {
-            if (state.level.kind != ProjectType::MOTS
+            if (!state.level.usesMotsStyleLighting()
                 || resourceIdentity != resources_.previewCacheIdentity()
                 || undoSignature != document_.undoSignature())
             {

@@ -637,7 +637,7 @@ copyMotsArchLightingClipboard(
     clearError(error);
     try
     {
-        if (level.kind != ProjectType::MOTS)
+        if (!level.usesMotsStyleLighting())
         {
             setError(error, kProjectMessage);
             return std::nullopt;
@@ -959,7 +959,7 @@ MotsArchLightingClipboardResult pasteMotsArchLightingClipboard(
     clearError(error);
     try
     {
-        if (level.kind != ProjectType::MOTS)
+        if (!level.usesMotsStyleLighting())
         {
             return rejectedResult(kProjectMessage, error);
         }

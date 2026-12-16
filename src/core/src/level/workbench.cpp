@@ -1649,7 +1649,7 @@ PreparedLightArray prepareLightArray(
         return refuse(failure("unsupportedPlacementGame",
             "array authoring supports JK and MotS levels"));
     }
-    if ( rgbIntensity && level.kind != ProjectType::MOTS )
+    if ( rgbIntensity && !level.usesMotsStyleLighting() )
     {
         return refuse(failure("unsupportedPlacementGame",
             "independent light RGB intensity requires a MotS level"));
@@ -1710,7 +1710,7 @@ bool PreparedLightArray::apply(Level& level) const
     }
     if (!validPlacementGame(level) || !validLayer(level, layer)
         || !level.canAllocateIds(positions.size())
-        || (rgbIntensity && (level.kind != ProjectType::MOTS || !std::isfinite(*rgbIntensity)
+        || (rgbIntensity && (!level.usesMotsStyleLighting() || !std::isfinite(*rgbIntensity)
             || *rgbIntensity < 0.0 || *rgbIntensity > 1000.0)))
     {
         return false;

@@ -1319,17 +1319,40 @@ void MainWindow::setupEditEntityMenus(QMenu* editMenu)
         });
     lightMenu->addAction(emissiveOverridesAction);
 
-    QAction* const extendedRgbJkAction = new QAction("Extended &RGB Lighting (OpenJKDF2 / MotS-in-JK)", this);
+    QAction* const extendedRgbJkAction = new QAction("Extended &RGB && ARCH Lighting (OpenJKDF2 / JKWeb)", this);
     extendedRgbJkAction->setObjectName("edit.extended_rgb_jk");
     extendedRgbJkAction->setToolTip(
-        "Allow colored RGB lighting bake in JKDF2 projects targeting OpenJKDF2 (flagged as non-retail by the consistency checker).");
+        "Allow colored RGB surface lighting and ARCHLIGHTING in JKDF2 projects targeting OpenJKDF2 / JKWeb (flagged as non-retail by the consistency checker).");
     connect(extendedRgbJkAction, &QAction::triggered, this, [this]()
         {
-            if ( !documentEditingAllowed() )
+            if ( !documentEditingAllowed()
+                || document_.level().kind != ProjectType::JKDF2 )
             {
                 return;
             }
             const bool next = !document_.level().extendedRgbLightingForJk;
+            if ( !next && document_.level().kind == ProjectType::JKDF2 )
+            {
+                const Level& lvl = document_.level();
+                const bool hasArch = !lvl.motsArchLighting.empty()
+                    || !lvl.motsArchLightingBakeBaselines.empty()
+                    || !lvl.motsArchAuthoring.empty()
+                    || std::any_of(lvl.things.begin(), lvl.things.end(),
+                        [](const Thing& thing) noexcept
+                        {
+                            return thing.archLightingIndex >= 0;
+                        });
+                if ( hasArch )
+                {
+                    if ( glView_ )
+                    {
+                        glView_->showToast(
+                            QStringLiteral("Clear ARCHLIGHTING records before disabling extended RGB & ARCH lighting."),
+                            2800, GlView::ToastPlacement::BottomCenter);
+                    }
+                    return;
+                }
+            }
             (void)document_.applyUndoable("Lights: Toggle extended RGB JK lighting",
                 editor::DocumentDirty::LevelGeometry,
                 [next](editor::DocumentState& state) -> bool
@@ -1337,11 +1360,16 @@ void MainWindow::setupEditEntityMenus(QMenu* editMenu)
                     state.level.extendedRgbLightingForJk = next;
                     return true;
                 });
+            setLightEditSubMode(lightEditSubMode_);
+            updateEditActions();
+            rebuildProperties();
+            scheduleRebuildChecks(editor::DocumentDirty::Lights);
             if ( glView_ )
             {
+                glView_->notifyLevelGeometryChanged();
                 glView_->showToast(
-                    next ? QStringLiteral("Extended RGB lighting for JK enabled (non-retail)")
-                         : QStringLiteral("Extended RGB lighting for JK disabled"),
+                    next ? QStringLiteral("Extended RGB & ARCH lighting for JK enabled (OpenJKDF2 / JKWeb, non-retail)")
+                         : QStringLiteral("Extended RGB & ARCH lighting for JK disabled"),
                     2200, GlView::ToastPlacement::BottomCenter);
             }
         });

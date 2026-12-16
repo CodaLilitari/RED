@@ -63,6 +63,7 @@ public:
             header_ = text::iequalsAscii(name, "HEADER");
             copyright_ = text::iequalsAscii(name, "COPYRIGHT");
             hasArchLighting_ |= text::iequalsAscii(name, "ARCHLIGHTING");
+            hasJkExtendedLighting_ |= text::iequalsAscii(name, "SED_JK_EXTENDED_LIGHTING");
         }
         else if ( text::iequalsAscii(line, "END") )
         {
@@ -95,6 +96,11 @@ public:
         }
     }
 
+    bool hasJkExtendedLighting() const noexcept
+    {
+        return hasJkExtendedLighting_;
+    }
+
     ProjectType initialProjectType(ProjectType hint) const noexcept
     {
         // Imported UV space and defaults historically use the first VERSION.
@@ -109,6 +115,10 @@ public:
         if ( hint != ProjectType::MOTS && hint != ProjectType::IJIM && hasDroidCopyright_ )
         {
             hint = ProjectType::DroidWorks;
+        }
+        if ( hasJkExtendedLighting_ && hint != ProjectType::IJIM && hint != ProjectType::DroidWorks )
+        {
+            return ProjectType::JKDF2;
         }
         return hasArchLighting_ && hint != ProjectType::IJIM ? ProjectType::MOTS : hint;
     }
@@ -128,6 +138,7 @@ private:
     bool copyright_{};
     bool hasDroidCopyright_{};
     bool hasArchLighting_{};
+    bool hasJkExtendedLighting_{};
 };
 
 } // namespace sed::assets::detail

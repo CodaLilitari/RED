@@ -726,6 +726,7 @@ bool validateNativeTextStructure(
     int versionCount = 0;
     bool hasJkMarker = false;
     bool hasMotSMarker = false;
+    bool hasJkExtendedMarker = false;
 
     while (!file.atEnd())
     {
@@ -766,6 +767,8 @@ bool validateNativeTextStructure(
             if (currentSection == QByteArrayLiteral("JK")) hasJkMarker = true;
             if (currentSection == QByteArrayLiteral("ARCHLIGHTING"))
                 hasMotSMarker = true;
+            if (currentSection == QByteArrayLiteral("SED_JK_EXTENDED_LIGHTING"))
+                hasJkExtendedMarker = true;
             for (std::size_t index = 0; index < requiredSections.size(); ++index)
             {
                 if (currentSection == QByteArray(
@@ -847,7 +850,7 @@ bool validateNativeTextStructure(
             *error = QStringLiteral("MotS native text is missing its SECTION: ARCHLIGHTING marker");
         return false;
     }
-    if (expectedProject == ProjectType::JKDF2 && hasMotSMarker)
+    if (expectedProject == ProjectType::JKDF2 && hasMotSMarker && !hasJkExtendedMarker)
     {
         if (error)
             *error = QStringLiteral("JKDF2 native text unexpectedly contains a MotS ARCHLIGHTING marker");

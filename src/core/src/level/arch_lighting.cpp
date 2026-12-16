@@ -879,7 +879,7 @@ bool isMotsArchThing(
     const Thing& thing,
     const assets::Templates* templates) noexcept
 {
-    return level.kind == ProjectType::MOTS
+    return level.usesMotsStyleLighting()
         && (thingFlags(level, templates, thing) & kArchFlag) != 0;
 }
 
@@ -929,7 +929,7 @@ MotsArchLightingEditResult applyMotsArchLightingEdit(
     const MotsArchLightingEdit& edit,
     const assets::Templates* templates)
 {
-    if (level.kind != ProjectType::MOTS)
+    if (!level.usesMotsStyleLighting())
     {
         return resultWith(MotsArchLightingEditStatus::Rejected, kProjectMessage);
     }
@@ -1875,7 +1875,7 @@ MotsArchLightingEditResult copyMotsArchLighting(
     const std::span<const MotsArchLightingCopyTarget> targets,
     const assets::Templates* templates)
 {
-    if (level.kind != ProjectType::MOTS)
+    if (!level.usesMotsStyleLighting())
     {
         return resultWith(MotsArchLightingEditStatus::Rejected, kProjectMessage);
     }

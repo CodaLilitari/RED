@@ -84,13 +84,13 @@ bool hasDirty(const std::uint32_t dirtyFlags, const editor::DocumentDirty flag)
 
 bool hasMotsArchLighting(const Level& level) noexcept
 {
-    return level.kind == ProjectType::MOTS
+    return level.usesMotsStyleLighting()
         && !level.motsArchLighting.empty();
 }
 
 bool hasMotsArchBakeState(const Level& level) noexcept
 {
-    if (level.kind != ProjectType::MOTS)
+    if (!level.usesMotsStyleLighting())
     {
         return false;
     }
@@ -2491,6 +2491,11 @@ void MainWindow::jumpToUndoDepth(
         | editor::DocumentDirty::Lights
         | editor::DocumentDirty::Cogs
         | editor::DocumentDirty::Structure);
+    if ( lightEditSubMode_ == LightEditSubMode::architectural
+        && !document_.level().usesMotsStyleLighting() )
+    {
+        setLightEditSubMode(LightEditSubMode::baked);
+    }
     rebuildProperties();
     updateEditActions();
     syncUvEditorPanel();
@@ -2674,7 +2679,7 @@ bool MainWindow::goToHistoryDepth(
     else if (mode == HistoryTargetMode::thing)
     {
         if (lightEditSubMode_ == LightEditSubMode::architectural
-            && document_.level().kind == ProjectType::MOTS)
+            && document_.level().usesMotsStyleLighting())
         {
             setLightEditSubMode(LightEditSubMode::architectural);
             setEditMode(EditMode::light);
