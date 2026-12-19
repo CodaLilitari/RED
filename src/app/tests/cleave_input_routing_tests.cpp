@@ -880,6 +880,45 @@ void testUvKeyReleaseRouting()
         "UV G Move Escape restores exact working UVs without a Level edit");
 }
 
+bool requireCanvasPointer(MainWindow& window, GlView& view, QWidget& canvas,
+    const char* const phase, const int code, const QPoint requested)
+{
+    // Cocoa may report the previous native cursor position immediately after a warp.
+    const bool ready = QTest::qWaitFor([&]()
+    {
+        const QPoint actual = QCursor::pos();
+        return canvas.isVisible()
+            && canvas.rect().contains(canvas.mapFromGlobal(actual))
+            && !view.rect().contains(view.mapFromGlobal(actual));
+    });
+    check(ready, "UV pointer ownership requires actual canvas hover before key dispatch");
+    if ( !ready )
+    {
+        uvRoutingDiagnostic(window, view, canvas, phase, code);
+        std::cerr << "UV requested pointer=(" << requested.x() << ',' << requested.y() << ")\n";
+#ifdef Q_OS_WIN
+        POINT nativeCursor{};
+        RECT clip{};
+        const bool cursorAvailable = GetCursorPos(&nativeCursor) != FALSE;
+        const bool clipAvailable = GetClipCursor(&clip) != FALSE;
+        const HWND foreground = GetForegroundWindow();
+        GUITHREADINFO input{};
+        input.cbSize = static_cast<DWORD>(sizeof(input));
+        const DWORD thread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+        const bool inputAvailable = thread && GetGUIThreadInfo(thread, &input) != FALSE;
+        std::cerr << "UV native pointer: available=" << cursorAvailable
+                  << " cursor=(" << nativeCursor.x << ',' << nativeCursor.y << ")"
+                  << " clipAvailable=" << clipAvailable << " clip=(" << clip.left << ','
+                  << clip.top << ',' << clip.right << ',' << clip.bottom << ")"
+                  << " capture=" << static_cast<void*>(GetCapture())
+                  << " foreground=" << static_cast<void*>(foreground)
+                  << " foregroundInput=" << inputAvailable
+                  << " foregroundCapture=" << static_cast<void*>(input.hwndCapture) << '\n';
+#endif
+    }
+    return ready;
+}
+
 void testUvPointerShortcutOwnership()
 {
     MainWindow window(nullptr, true);
@@ -919,44 +958,6 @@ void testUvPointerShortcutOwnership()
     const auto tool = view->transformTool();
     const auto baseline = view->captureStagedCleaveDraftState();
     const auto uvBefore = window.uvEditorStoredPointsForTest({0, 0});
-    const auto requireCanvasPointer = [&](const char* const phase, const int code,
-                                          const QPoint requested)
-    {
-        // Cocoa may report the previous native cursor position immediately after a warp.
-        const bool ready = QTest::qWaitFor([&]()
-        {
-            const QPoint actual = QCursor::pos();
-            return canvas->isVisible()
-                && canvas->rect().contains(canvas->mapFromGlobal(actual))
-                && !view->rect().contains(view->mapFromGlobal(actual));
-        });
-        check(ready, "UV pointer ownership requires actual canvas hover before key dispatch");
-        if ( !ready )
-        {
-            uvRoutingDiagnostic(window, *view, *canvas, phase, code);
-            std::cerr << "UV requested pointer=(" << requested.x() << ',' << requested.y() << ")\n";
-#ifdef Q_OS_WIN
-            POINT nativeCursor{};
-            RECT clip{};
-            const bool cursorAvailable = GetCursorPos(&nativeCursor) != FALSE;
-            const bool clipAvailable = GetClipCursor(&clip) != FALSE;
-            const HWND foreground = GetForegroundWindow();
-            GUITHREADINFO input{};
-            input.cbSize = static_cast<DWORD>(sizeof(input));
-            const DWORD thread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
-            const bool inputAvailable = thread && GetGUIThreadInfo(thread, &input) != FALSE;
-            std::cerr << "UV native pointer: available=" << cursorAvailable
-                      << " cursor=(" << nativeCursor.x << ',' << nativeCursor.y << ")"
-                      << " clipAvailable=" << clipAvailable << " clip=(" << clip.left << ','
-                      << clip.top << ',' << clip.right << ',' << clip.bottom << ")"
-                      << " capture=" << static_cast<void*>(GetCapture())
-                      << " foreground=" << static_cast<void*>(foreground)
-                      << " foregroundInput=" << inputAvailable
-                      << " foregroundCapture=" << static_cast<void*>(input.hwndCapture) << '\n';
-#endif
-        }
-        return ready;
-    };
     for ( const int code : {Qt::Key_G, Qt::Key_R, Qt::Key_S} )
     {
         view->setStagedCleaveTransformMode(code == Qt::Key_S
@@ -969,7 +970,7 @@ void testUvPointerShortcutOwnership()
         QCursor::setPos(canvasCenter);
         QKeyEvent overrideEvent(QEvent::ShortcutOverride, code, Qt::NoModifier);
         overrideEvent.setAccepted(false);
-        if ( !requireCanvasPointer("before ShortcutOverride", code, canvasCenter) )
+        if ( !requireCanvasPointer(window, *view, *canvas, "before ShortcutOverride", code, canvasCenter) )
         {
             return;
         }
@@ -981,7 +982,7 @@ void testUvPointerShortcutOwnership()
         check(overrideEvent.isAccepted(),
             "UV pointer claims bare G/R/S ShortcutOverride even when no island is selected");
         QKeyEvent press(QEvent::KeyPress, code, Qt::NoModifier);
-        if ( !requireCanvasPointer("before KeyPress", code, canvasCenter) )
+        if ( !requireCanvasPointer(window, *view, *canvas, "before KeyPress", code, canvasCenter) )
         {
             return;
         }
@@ -1371,7 +1372,13 @@ void testCustomCleaveKeysRespectUvCommands()
         const QPoint center = visiblePointerCenter(*canvas);
         mouse(*canvas, QEvent::MouseMove, center);
         focus(*view);
-        QCursor::setPos(canvas->mapToGlobal(center));
+        const QPoint canvasCenter = canvas->mapToGlobal(center);
+        QCursor::setPos(canvasCenter);
+        if ( !requireCanvasPointer(window, *view, *canvas, "before custom UV gesture",
+                command == Qt::Key_A ? command : Qt::Key_G, canvasCenter) )
+        {
+            return;
+        }
         if (command != Qt::Key_A)
         {
             key(*view, Qt::Key_G);
@@ -1384,7 +1391,12 @@ void testCustomCleaveKeysRespectUvCommands()
         {
             view->setFocus(Qt::OtherFocusReason);
         }
-        QCursor::setPos(canvas->mapToGlobal(center));
+        const QPoint commandCenter = canvas->mapToGlobal(center);
+        QCursor::setPos(commandCenter);
+        if ( !requireCanvasPointer(window, *view, *canvas, "before custom UV command", command, commandCenter) )
+        {
+            return;
+        }
         if (command != Qt::Key_A)
         {
             check(window.uvEditorStoredPointsForTest({0, 0}) == preview && preview != before,
