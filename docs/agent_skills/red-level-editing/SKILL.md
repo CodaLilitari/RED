@@ -20,7 +20,7 @@ stale file is refused instead of being edited blind. Work in this loop:
    `snapshot <new.jkl> <request.json> <new.png>` to look at it. Look at the picture before calling the work done.
 5. **Package.** `dependencies` lists what the level needs from which archives. `package-plan`, then `package-apply`
    with the planned hash, writes the level's GOB. `launch-plan` prepares a test run.
-6. **Test in the game** (below). RED is a stand-in for the game.
+6. **Test in the game** (below). Use the staged level and the target executable.
 
 ## Rules that save you
 
@@ -35,6 +35,10 @@ stale file is refused instead of being edited blind. Work in this loop:
   reopen it after.
 - Before shipping, review what the package holds: the level, its colormaps, scripts and custom strings (`.uni`).
   Stock resources are referenced, not packed.
+- When a level introduces an animated actor or a held prop, hand the model author the actor template, effective
+  puppet/COG and resource names from the package that wins load order. Use the [RED model workflow](../red-model-authoring/SKILL.md)
+  for the layered KEY and crossfade checks. Back in the staged level, trigger the actual action and inspect the
+  contact or rotation at the flagged time. Record the game and renderer alongside the package hashes.
 - Over MCP, the same work is `sed_inspect`, `sed_plan`, `sed_apply`, `sed_diagnose` (validation), `sed_snapshot`,
   `sed_package_plan` and the rest. Paths must be inside the workspace or a resource root, and write tools take an
   `operationId` so a retried call is not applied twice.
