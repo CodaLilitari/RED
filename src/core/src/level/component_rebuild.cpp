@@ -1,7 +1,7 @@
 #include "sed/level/component_rebuild.hpp"
 
+#include "cleave_index_utils.hpp"
 #include "cog_reference_utils.hpp"
-#include "sed/level/cleave.hpp"
 #include "sed/level/geometry.hpp"
 
 #include <algorithm>
@@ -322,13 +322,25 @@ BuildSectorResult levelBuildSectorFromSurfaces(Level& level, const std::span<con
                 }
             }
         }
-        references.publish(level);
-
-        if ( sourceSector.surfaces.empty() && levelDeleteSector(level, sourceIndex) )
+        const bool replaceSource = sourceSector.surfaces.empty();
+        if ( replaceSource )
         {
-            return { ComponentRebuildError::None, newSectorIndex - 1, true };
+            // Assign the appended index before compaction shifts the sector
+            // and its Thing references together.
+            for ( Thing& thing : level.things )
+            {
+                if ( thing.sector == sourceIndex )
+                {
+                    thing.sector = newSectorIndex;
+                }
+            }
+            // The source is still present and its index was validated above.
+            // Reuse the original capture instead of allocating a second one.
+            detail::deleteSectorGeometry(level, sourceIndex);
+            references.eraseSector(sourceIndex, newSectorIndex - 1);
         }
-        return { ComponentRebuildError::None, newSectorIndex, false };
+        references.publish(level);
+        return { ComponentRebuildError::None, replaceSource ? newSectorIndex - 1 : newSectorIndex, replaceSource };
     }
     catch (...)
     {

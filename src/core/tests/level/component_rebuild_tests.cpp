@@ -164,6 +164,11 @@ void testBuildSectorSplitsSelectedFaces()
     addSurfaceCog(level, SurfaceRef{ 0, 7 });
     addSurfaceCog(level, SurfaceRef{ 0, 2 });
     addSurfaceCog(level, SurfaceRef{ 1, 3 });
+    CogValue sourceOwner{};
+    sourceOwner.type = ValueType::ptr;
+    sourceOwner.cogType = CogType::sec;
+    sourceOwner.intValue = 0;
+    level.newCog().values.push_back(sourceOwner);
     const std::array<SurfaceRef, 6> faces{ SurfaceRef{ 0, 11 }, SurfaceRef{ 0, 6 }, SurfaceRef{ 0, 7 },
         SurfaceRef{ 0, 8 }, SurfaceRef{ 0, 9 }, SurfaceRef{ 0, 10 } };
     const level::BuildSectorResult result = level::levelBuildSectorFromSurfaces(level, faces);
@@ -204,6 +209,7 @@ void testBuildSectorSplitsSelectedFaces()
             && level.cogs[2].values[0].intValue == level.getGlobalSurfaceNumber(1, 3),
         "Build Sector keeps COG surface references on the same faces");
     check(level.things[0].sector == 0, "Build Sector leaves Things in their sector, like the legacy command");
+    check(level.cogs[3].values[0].intValue == 0, "Build Sector leaves sector references on a surviving source");
 }
 
 void testBuildSectorFromEveryFaceReplacesTheSource()
@@ -221,6 +227,42 @@ void testBuildSectorFromEveryFaceReplacesTheSource()
     check(result.error == ComponentRebuildError::None && result.sourceSectorDeleted && result.sector == 1
             && level.sectors.size() == 2u && level.sectors[1].surfaces.size() == 5u && level.sectors[1].num == 1,
         "Build Sector deletes an emptied source sector and reports the shifted index");
+}
+
+void testBuildSectorTransfersOwnersOnFullReplacement()
+{
+    Level level = twoCubeSectorLevel();
+    level.newThing().sector = 1;
+    for ( const std::int32_t sector : { 0, 1 } )
+    {
+        CogValue value{};
+        value.type = ValueType::ptr;
+        value.cogType = CogType::sec;
+        value.intValue = sector;
+        value.stringValue = std::to_string(sector);
+        level.newCog().values.push_back(value);
+    }
+    addSurfaceCog(level, { 0, 6 });
+    addSurfaceCog(level, { 1, 1 });
+    std::vector<SurfaceRef> faces{};
+    for ( std::int32_t i = 0; i < 12; ++i )
+    {
+        faces.push_back({ 0, i });
+    }
+    const auto result = level::levelBuildSectorFromSurfaces(level, faces);
+    check(result.error == ComponentRebuildError::None && result.sourceSectorDeleted && result.sector == 1,
+        "Build Sector replaces the selected room and shifts its neighbor");
+    check(level.things[0].sector == 1 && level.things[1].sector == 0,
+        "Build Sector transfers Things to the replacement and shifts later owners once");
+    check(level.cogs[0].values[0].intValue == 1 && level.cogs[1].values[0].intValue == 0
+            && level.cogs[0].values[0].stringValue.empty() && level.cogs[1].values[0].stringValue.empty(),
+        "Build Sector transfers typed sector arguments and removes stale text");
+    check(level.cogs[2].values[0].intValue == level.getGlobalSurfaceNumber(1, 6)
+            && level.cogs[3].values[0].intValue == level.getGlobalSurfaceNumber(0, 1)
+            && level.sectors[1].surfaces.size() == 12u && level.sectors[0].surfaces.size() == 6u
+            && level.sectors[1].surfaces[6].adjoin == SurfaceRef{ 0, 1 }
+            && level.sectors[0].surfaces[1].adjoin == SurfaceRef{ 1, 6 },
+        "Build Sector preserves moved and shifted surface arguments and reciprocal adjoins");
 }
 
 void testBuildSectorRejectsInvalidSelections()
@@ -253,6 +295,7 @@ void runComponentRebuildTests()
     testBuildSurfaceRejectsInvalidSelections();
     testBuildSectorSplitsSelectedFaces();
     testBuildSectorFromEveryFaceReplacesTheSource();
+    testBuildSectorTransfersOwnersOnFullReplacement();
     testBuildSectorRejectsInvalidSelections();
 }
 

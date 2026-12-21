@@ -133,14 +133,17 @@ class GeometryCogReferences
         }
     }
 
-    void eraseSector(const std::int32_t removed) noexcept
+    // For a full rebuild only, sector arguments follow the replacement at
+    // its final compacted index. Faces already followed their own remap.
+    void eraseSector(const std::int32_t removed, const std::int32_t replacementAfterErase = -1) noexcept
     {
         for ( auto& reference : references_ )
         {
             auto& owner = reference.type == CogType::sec ? reference.sector : reference.surface.sector;
             if ( owner >= removed )
             {
-                owner = owner == removed ? -1 : owner - 1;
+                const auto replacement = reference.type == CogType::sec ? replacementAfterErase : -1;
+                owner = owner == removed ? replacement : owner - 1;
                 reference.remapped = true;
             }
         }

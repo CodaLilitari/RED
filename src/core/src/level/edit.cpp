@@ -207,6 +207,13 @@ bool levelDeleteSectorVertex(Level& level, const std::int32_t sectorIndex, const
             continue;
         }
 
+        // This command edits only one sector. Removing a corner of a portal
+        // here would leave its reciprocal polygon with an unmatched corner.
+        if ( surface.adjoin )
+        {
+            return false;
+        }
+
         // Safe Delete validates one topological occurrence per polygon. A
         // malformed/recovered polygon that repeats the same global vertex can
         // have different neighbours at each occurrence, so removing all of

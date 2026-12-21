@@ -962,9 +962,10 @@ deleted face. The vertex selection has no order, so RED orders the corners aroun
 normal points into the Sector; the face gets the default material and flags. In Surface Face mode it moves four or more
 selected faces of one Sector into a new Sector that copies the source Sector's properties. Moved faces keep their
 materials, UVs, and adjoins, both sides of each adjoin and COG surface references follow the move, and the moved faces
-stay selected. Vertices used only by the moved faces leave the source Sector, and Things stay in their Sector. If every
-face moves, the emptied source Sector is deleted. Each build is one Undo step. Vertices or faces from different
-Sectors, collinear vertices, and a vertex set that already forms a face are refused without changing the level.
+stay selected. Vertices used only by the moved faces leave the source Sector. Things and typed COG Sector references
+stay with the source Sector while it has faces. If every face moves, they follow the new Sector and RED removes the
+empty one. Each build is one Undo step. Vertices or faces from different Sectors, collinear vertices, and a vertex
+set that already forms a face are refused without changing the level.
 
 **Surface > Calculate Angle** needs exactly two selected surfaces. The active surface is the reference. RED reports the
 angle between them, centres the construction grid on their shared edge, and aligns the grid so its normal runs along that
@@ -1486,9 +1487,10 @@ Normal Delete in Surface Vertex mode is conservative. It removes only:
 - a vertex unused by every surface, or
 - a redundant collinear vertex lying between its neighbors where every sharing face restores the same unsplit edge.
 
-On a shared edge, both faces and their matching UV corners are updated together. Area-selecting a mixture of redundant
-and structural vertices removes the safe vertices and leaves the structural ones; it never turns the owning face
-selection into a polygon-delete command.
+Normal Delete skips vertices on an adjoined face so both sides of the portal keep matching corners.
+On a shared edge within a Sector, both faces and their matching UV corners are updated together.
+If you select both redundant and structural vertices, RED removes only the safe vertices and retains the owning
+faces.
 
 > ⚠️ **Force deletion can damage geometry.** If a selected vertex is structurally required, normal Delete leaves it in
 > place. Shift Delete is the explicit force operation. It asks for confirmation because it removes the selected vertex

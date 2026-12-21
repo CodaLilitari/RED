@@ -312,6 +312,28 @@ void runLevelEditTests()
     }
 
     {
+        // Selecting just one midpoint in the Outliner must not leave the
+        // mirrored portal with a different number of corners.
+        Level level{};
+        level.sectors = { makeLitTestCubeSector(0.0, ColorWhite), makeLitTestCubeSector(2.0, ColorWhite) };
+        level.sectors[1].num = 1;
+        level.sectors[0].surfaces[0].adjoin = SurfaceRef{ 1, 1 };
+        level.sectors[1].surfaces[1].adjoin = SurfaceRef{ 0, 0 };
+        const bool split = level::levelCleaveEdge(level, { 0, 0 }, 0, TVector::up, 1.0, -1.0, 0.0);
+        const std::int32_t midpoint = level.sectors[0].findVertex(1.0, -1.0, 0.0);
+        check(split && midpoint >= 0 && level.sectors[1].findVertex(1.0, -1.0, 0.0) >= 0,
+            "Level.deleteSectorVertex.portal: edge cleave inserts reciprocal midpoints");
+        const bool deleted = level::levelDeleteSectorVertex(level, 0, midpoint);
+        const Surface& nearFace = level.sectors[0].surfaces[0];
+        const Surface& farFace = level.sectors[1].surfaces[1];
+        check(!deleted && nearFace.vertices.size() == 5u && farFace.vertices.size() == 5u
+                && nearFace.texVertices.size() == 5u && farFace.texVertices.size() == 5u
+                && nearFace.adjoin == SurfaceRef{ 1, 1 } && farFace.adjoin == SurfaceRef{ 0, 0 }
+                && level::surfaceBoundariesMatchForDiagnostics(level.sectors[0], nearFace, level.sectors[1], farFace),
+            "Level.deleteSectorVertex.portal: ordinary Delete preserves both portal boundaries");
+    }
+
+    {
         // Reproduce the editor command chain rather than hand-authoring its
         // output: Edge Cleave inserts one sector vertex into both polygon
         // owners, and safe Delete must collapse that subdivision again.

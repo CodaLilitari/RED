@@ -2208,10 +2208,14 @@ Neither interchange format carries editor-only sector metadata; 3DO also has
 no sector-adjoin relationship, so compatible portals are rediscovered on
 split re-import.
 
+**Build Sector** remaps moved faces first. When every face moves, Things follow the new Sector before index
+compaction, and typed COG Sector arguments follow its final index. Partial moves keep both with the original Sector.
+
 Surface Face **Delete** removes selected polygons and may leave an open Sector. Surface Vertex **Delete** is
 topology-preserving: an authored vertex is removed
 only when it is unused or lies strictly inside a straight polygon edge and both
-two-face owners restore the same unsplit endpoint pair. Ordinary closed sectors
+two-face owners restore the same unsplit endpoint pair. A vertex used by an adjoined face is retained because
+the operation edits only one Sector and must keep reciprocal portal boundaries matched. Ordinary closed sectors
 retain reciprocal edge incidence; equal-winding recovered/imported owners are
 not rejected merely because of winding. All owner polygons and their matching
 per-corner UV entries are validated on a cloned Sector and committed together.

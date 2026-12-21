@@ -55,7 +55,7 @@ bool coordinateLineParameter(
     double deviationLimit) noexcept;
 }
 
-static bool deleteSectorGeometry(Level&, std::int32_t) noexcept;
+using detail::deleteSectorGeometry;
 
 static bool levelCleaveSectorImpl(
     Level& level,
@@ -10547,7 +10547,7 @@ bool levelConnectSectorSurfaceCandidates(
     }
 }
 
-static bool deleteSectorGeometry(Level& level, const std::int32_t sectorIndex) noexcept
+bool detail::deleteSectorGeometry(Level& level, const std::int32_t sectorIndex) noexcept
 {
     static_assert(std::is_nothrow_move_assignable_v<Sector>);
     // Step 1: validate and clear direct references before erasing the sector from the vector.
