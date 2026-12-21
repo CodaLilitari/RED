@@ -52,18 +52,77 @@ std::int32_t ensureLevelMaterial(Level& level, const std::string& matName)
     return static_cast<std::int32_t>(level.materials.size() - 1u);
 }
 
-void registerOrUpdateLevelTemplate(Level& level, const ThingTemplate& tpl)
+// Avoid taking over unresolved references as well as existing definitions. JKL
+// parameters can still be untyped, and a resource path also resolves by basename.
+class DestructibleWallNames
 {
-    for ( auto& existing : level.templates )
+public:
+    explicit DestructibleWallNames(const Level& level)
     {
-        if ( sed::text::iequalsAscii(existing.name, tpl.name) )
+        const auto remember = [&](std::string_view name)
         {
-            existing = tpl;
-            return;
+            name = text::trimView(name);
+            const auto separator = name.find_last_of("/\\");
+            if ( separator != std::string_view::npos )
+            {
+                name.remove_prefix(separator + 1u);
+            }
+            if ( !name.empty() )
+            {
+                used_.insert(text::lowerAscii(name.substr(0, kMaxNameLength)));
+            }
+        };
+        const auto rememberValues = [&](const auto& owner)
+        {
+            remember(owner.name);
+            for ( const auto& value : owner.values )
+            {
+                remember(value.stringValue);
+            }
+        };
+        for ( const auto& tpl : level.templates )
+        {
+            remember(tpl.parent);
+            rememberValues(tpl);
+        }
+        for ( const auto& thing : level.things )
+        {
+            remember(thing.templateName);
+            rememberValues(thing);
+        }
+        for ( const auto& cog : level.cogs )
+        {
+            rememberValues(cog);
         }
     }
-    level.templates.push_back(tpl);
-}
+
+    std::string reserve(const std::string_view preferred)
+    {
+        const auto dot = preferred.rfind('.');
+        const auto stem = preferred.substr(0, dot);
+        const auto extension = preferred.substr(stem.size());
+        for ( std::size_t ordinal = 1; ; ++ordinal )
+        {
+            const std::string suffix = ordinal == 1 ? "" : "_" + std::to_string(ordinal);
+            std::string name(stem.substr(0, kMaxNameLength - extension.size() - suffix.size()));
+            name += suffix;
+            // Resource lookups can also supply the extension for a bare name.
+            if ( !extension.empty() && used_.contains(name) )
+            {
+                continue;
+            }
+            name += extension;
+            if ( used_.insert(name).second )
+            {
+                return name;
+            }
+        }
+    }
+
+private:
+    static constexpr std::size_t kMaxNameLength = 31; // Retail 32-byte name slots include the terminator.
+    std::unordered_set<std::string> used_{};
+};
 
 CogValue makeCogPtrVal(std::string name, const CogType cogType, const std::int32_t index)
 {
@@ -689,18 +748,15 @@ DestructibleWallResult levelMakeDestructibleWall(
     }
     const TVector wallCenter = wallCenterSum.Scaled(1.0 / static_cast<double>(uniqueSectors.size()));
 
-    std::string prefix = options.namePrefix.empty() ? "dwall" : sed::text::lowerAscii(options.namePrefix);
+    std::string prefix = options.namePrefix.empty() ? "dwall" : sed::text::lowerAscii(options.namePrefix.substr(0, 14));
     for ( char& ch : prefix )
     {
-        if ( !(std::isalnum(static_cast<unsigned char>(ch)) || ch == '_') )
+        if ( !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_') )
         {
             ch = '_';
         }
     }
-    if ( prefix.size() > 14u )
-    {
-        prefix.resize(14u);
-    }
+    DestructibleWallNames names(level);
 
     // Build intact _walkstruct 3DO from the selected sector polyhedra.
     assets::Model3do intactModel = buildModel3doFromPolyhedra(sectorPolys, materialTable, wallCenter, prefix);
@@ -816,8 +872,8 @@ DestructibleWallResult levelMakeDestructibleWall(
 
             GeneratedDebrisShard sh{};
             sh.shardIndex = shardIdx;
-            sh.modelFileName = shardBase + ".3do";
-            sh.templateName = "+" + shardBase;
+            sh.modelFileName = names.reserve(shardBase + ".3do");
+            sh.templateName = names.reserve("+" + shardBase);
             sh.localOffset = shardCenter - wallCenter;
             sh.impulseVelocity = outDir.Scaled(options.shardOutwardSpeed);
             sh.radius = shardModel.radius;
@@ -879,8 +935,8 @@ DestructibleWallResult levelMakeDestructibleWall(
     }
 
     // Register intact _walkstruct template & throwable shard templates.
-    const std::string intactModelFile = prefix + "_intact.3do";
-    const std::string intactTplName = prefix + "_wall";
+    const std::string intactModelFile = names.reserve(prefix + "_intact.3do");
+    const std::string intactTplName = names.reserve(prefix + "_wall");
     std::vector<ThingTemplate> regTpls{};
 
     {
@@ -895,7 +951,7 @@ DestructibleWallResult levelMakeDestructibleWall(
             deserializeTplValue("collide", "3"),
             deserializeTplValue("thingflags", "0x400448"),
         };
-        registerOrUpdateLevelTemplate(candidate, wallTpl);
+        candidate.templates.push_back(wallTpl);
         regTpls.push_back(std::move(wallTpl));
     }
 
@@ -916,7 +972,7 @@ DestructibleWallResult levelMakeDestructibleWall(
             deserializeTplValue("size", radStr),
             deserializeTplValue("movesize", radStr),
         };
-        registerOrUpdateLevelTemplate(candidate, shTpl);
+        candidate.templates.push_back(shTpl);
         regTpls.push_back(std::move(shTpl));
     }
 
@@ -943,8 +999,9 @@ DestructibleWallResult levelMakeDestructibleWall(
     const std::size_t cogShardCount = std::min<std::size_t>(shards.size(), 24u);
     const std::string breakSnd = options.breakSound.empty() ? "exp_rock.wav" : options.breakSound;
 
+    const std::string scriptName = names.reserve(kDestructibleAssistantScript);
     std::ostringstream cog;
-    cog << "# red_destructible.cog\n";
+    cog << "# " << scriptName << '\n';
     cog << "symbols\n";
     cog << "message damaged\n";
     cog << "thing wall_obj linkid=1 mask=0xfff\n";
@@ -1002,7 +1059,6 @@ DestructibleWallResult levelMakeDestructibleWall(
     cog << "end\n";
 
     const std::string scriptText = cog.str();
-    const std::string scriptName(kDestructibleAssistantScript);
     if ( !validateGeneratedCogZeroWarnings(candidate, scriptName, scriptText, res.error) )
     {
         return res;

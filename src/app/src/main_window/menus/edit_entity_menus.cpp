@@ -1434,34 +1434,94 @@ void MainWindow::setupEditEntityMenus(QMenu* editMenu)
     connect(flowingWaterAction, &QAction::triggered, this, [this]()
         {
             if ( !documentEditingAllowed() ) return;
-            const editor::Selection& sel = document_.selection();
-            if ( sel.sectors.empty() )
+            const auto title = tr("Flowing Water Channel");
+            const auto path = currentPath_;
+            if ( path.empty() )
             {
-                QMessageBox::information(this, "Flowing Water Channel", "Select one or more sectors first.");
+                QMessageBox::information(this, title, tr("Save the level first so RED can write the script to its project."));
+                return;
+            }
+            const auto sectors = document_.selection().sectors;
+            const std::vector<std::int32_t> selected(sectors.begin(), sectors.end());
+            auto chain = level::levelOrderFlowingWaterChain(document_.level(), selected);
+            if ( !chain.ok )
+            {
+                QMessageBox::information(this, title, QString::fromStdString(chain.error));
                 return;
             }
             level::FlowingWaterOptions opts{};
-            opts.sectorChain.assign(sel.sectors.begin(), sel.sectors.end());
-            std::sort(opts.sectorChain.begin(), opts.sectorChain.end());
-            level::FlowingWaterResult res{};
-            const bool applied = document_.applyUndoable("Sectors: Build flowing water channel",
-                editor::DocumentDirty::LevelGeometry,
-                [&](editor::DocumentState& state) -> bool
+            opts.sectorChain = std::move(chain.sectorChain);
+            if ( opts.sectorChain.size() > 1 )
+            {
+                const auto first = opts.sectorChain.front();
+                const auto last = opts.sectorChain.back();
+                const QStringList directions{ tr("Sector %1 to sector %2").arg(first).arg(last),
+                                              tr("Sector %1 to sector %2").arg(last).arg(first) };
+                const auto context = resourceEditorDocumentContextGeneration_;
+                const auto history = document_.undoSignature();
+                bool ok = false;
+                const auto choice = QInputDialog::getItem(this, title,
+                    tr("Choose the flow direction. RED will save the script in cog/."), directions, 0, false, &ok);
+                if ( !ok ) return;
+                if ( path != currentPath_ || context != resourceEditorDocumentContextGeneration_
+                    || history != document_.undoSignature() || sectors != document_.selection().sectors
+                    || !documentEditingAllowed() )
                 {
-                    res = level::levelBuildFlowingWaterChannel(state.level, opts);
-                    return res.ok;
-                });
-            if ( applied && glView_ )
+                    QMessageBox::warning(this, title, tr("The level or selection changed. Review the channel again."));
+                    return;
+                }
+                if ( choice == directions.back() )
+                {
+                    std::reverse(opts.sectorChain.begin(), opts.sectorChain.end());
+                }
+            }
+            const auto dirty = editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Cogs
+                | editor::DocumentDirty::Structure;
+            level::FlowingWaterResult res{};
+            try
+            {
+                // A first Save As can assign the level path before the next resource reload.
+                if ( std::ranges::find(resources_.roots(), path.parent_path()) == resources_.roots().end() )
+                {
+                    rebuildResourceLocator(path);
+                }
+                const auto project = ui::episode::projectDirectoryForLevel(path);
+                ui::episode::recoverGameplayFiles(project, recoveryDirectory());
+                const bool applied = document_.applyUndoable("Sectors: Build flowing water channel", dirty,
+                    [&](editor::DocumentState& state)
+                    {
+                        res = level::levelBuildFlowingWaterChannel(state.level, opts);
+                        if ( !res.ok ) return false;
+                        ui::episode::publishGeneratedGameplayFiles(project, recoveryDirectory(), resources_,
+                            {{std::filesystem::path("cog") / res.generatedScriptName, std::nullopt,
+                              std::move(res.generatedScriptText)}});
+                        return true;
+                    });
+                if ( !applied )
+                {
+                    QMessageBox::information(this, title, QString::fromStdString(res.error));
+                    return;
+                }
+            }
+            catch ( const std::exception& error )
+            {
+                QMessageBox::warning(this, title, tr("The channel was not built.\n%1").arg(QString::fromUtf8(error.what())));
+                return;
+            }
+            publishResourceLocatorSnapshot();
+            syncCogScriptWatches();
+            rebuildOutliner();
+            rebuildProperties();
+            updateEditActions();
+            scheduleRebuildChecks(dirty);
+            refreshWindowTitle();
+            if ( glView_ )
             {
                 glView_->notifyLevelGeometryChanged();
-                rebuildProperties();
                 glView_->showToast(
-                    QStringLiteral("Built flowing water channel (%1 sectors)").arg(res.sectorsConfigured),
-                    2400, GlView::ToastPlacement::BottomCenter);
-            }
-            else if ( !res.error.empty() )
-            {
-                QMessageBox::information(this, "Flowing Water Channel", QString::fromStdString(res.error));
+                    tr("Built channel (%1 sectors). Saved cog/%2.").arg(res.sectorsConfigured)
+                        .arg(QString::fromStdString(res.generatedScriptName)),
+                    3000, GlView::ToastPlacement::BottomCenter);
             }
         });
     sectorMenu->addAction(flowingWaterAction);

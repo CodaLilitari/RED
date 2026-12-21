@@ -975,6 +975,7 @@ list(FILTER SED_APP_MAIN_WINDOW_TEST_SOURCES EXCLUDE REGEX "src/main\\.cpp$")
 
 add_executable(sed_app_main_window_tests
   tests/main_window_event_filter_test_main.cpp
+  tests/generated_gameplay_tests.cpp
   tests/scripted_surface_merge_parity_tests.cpp
   tests/template_geometry_restore_tests.cpp
   tests/native_caption_visibility_tests.cpp
@@ -1128,6 +1129,8 @@ if (MSVC)
 endif()
 
 add_test(NAME sed_app_main_window_tests COMMAND sed_app_main_window_tests)
+add_test(NAME sed_app_generated_gameplay
+  COMMAND sed_app_main_window_tests --generated-gameplay)
 if(WIN32)
   add_test(NAME sed_app_native_caption_visibility
     COMMAND sed_app_main_window_tests --native-caption-visibility)
@@ -1446,6 +1449,7 @@ set_tests_properties(
 )
 set_tests_properties(
   sed_app_main_window_tests
+  sed_app_generated_gameplay
   sed_app_surface_selection_history
   sed_app_entity_clipboard_routing
   sed_app_cleave_chain_origin

@@ -1,5 +1,6 @@
 #include "sed/level/terrain_water_tools.hpp"
 
+#include "portal_graph.hpp"
 #include "sed/assets/cog_compiler.hpp"
 #include "sed/level/build.hpp"
 #include "sed/level/cleave.hpp"
@@ -10,13 +11,18 @@
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <map>
+#include <set>
 #include <sstream>
 #include <unordered_set>
+#include <utility>
 
 namespace sed::level
 {
 namespace
 {
+
+constexpr std::size_t kMaxFlowingWaterSectors = 64;
 
 bool validTerrainParams(const TerrainParameters& p) noexcept
 {
@@ -421,13 +427,93 @@ std::size_t terrainSculptHeights(
     return modified;
 }
 
+FlowingWaterChainResult levelOrderFlowingWaterChain(
+    const Level& level,
+    const std::span<const std::int32_t> selectedSectors)
+{
+    if ( selectedSectors.empty() || selectedSectors.size() > kMaxFlowingWaterSectors )
+    {
+        return { false, {}, "Select between 1 and 64 sectors for the water channel." };
+    }
+
+    // A split portal can have several faces leading to the same neighbor.
+    std::map<std::int32_t, std::set<std::int32_t>> neighbors;
+    for ( const std::int32_t index : selectedSectors )
+    {
+        if ( !portal_detail::inRange(index, level.sectors.size()) || !neighbors.try_emplace(index).second )
+        {
+            return { false, {}, "The water channel contains a missing or duplicate sector." };
+        }
+    }
+    if ( neighbors.size() == 1 )
+    {
+        return { true, { selectedSectors.front() }, {} };
+    }
+
+    std::int32_t start = -1;
+    for ( auto& [index, adjacent] : neighbors )
+    {
+        const auto& faces = level.sectors[static_cast<std::size_t>(index)].surfaces;
+        for ( std::size_t f = 0; f < faces.size(); ++f )
+        {
+            const auto& peer = faces[f].adjoin;
+            if ( !peer || !neighbors.contains(peer->sector) )
+            {
+                continue;
+            }
+            const SurfaceRef from{ index, static_cast<std::int32_t>(f) };
+            if ( peer->sector == index || !portal_detail::referenceProblem(level, from, *peer).empty() )
+            {
+                return { false, {}, "Repair the broken adjoin between selected water sectors." };
+            }
+            adjacent.insert(peer->sector);
+            if ( adjacent.size() > 2 )
+            {
+                return { false, {}, "The water channel branches. Select one path through the junction." };
+            }
+        }
+        if ( adjacent.empty() )
+        {
+            return { false, {}, "The water channel is disconnected. Select adjoining sectors." };
+        }
+        if ( adjacent.size() == 1 && start < 0 )
+        {
+            start = index;
+        }
+    }
+    if ( start < 0 )
+    {
+        return { false, {}, "The water channel forms a loop. Select a path with two ends." };
+    }
+
+    // Starting at an endpoint of a reciprocal, non-branching path leaves
+    // only one possible next sector at every step.
+    std::vector<std::int32_t> chain;
+    std::int32_t previous = -1;
+    std::int32_t current = start;
+    while ( current >= 0 )
+    {
+        chain.push_back(current);
+        const auto& adjacent = neighbors.at(current);
+        const auto next = std::find_if(adjacent.begin(), adjacent.end(),
+            [previous](const std::int32_t index) { return index != previous; });
+        previous = current;
+        current = next == adjacent.end() ? -1 : *next;
+    }
+    if ( chain.size() != neighbors.size() )
+    {
+        return { false, {}, "The water channel is disconnected. Select one continuous path." };
+    }
+    return { true, std::move(chain), {} };
+}
+
 FlowingWaterResult levelBuildFlowingWaterChannel(
     Level& level,
     const FlowingWaterOptions& options)
 {
     FlowingWaterResult out{};
     if ( options.sectorChain.empty() || !std::isfinite(options.thrustSpeed)
-        || !std::isfinite(options.surfaceScrollSpeed) || options.sectorChain.size() > 64 )
+        || !std::isfinite(options.surfaceScrollSpeed) || options.sectorChain.size() > kMaxFlowingWaterSectors )
     {
         out.error = "Invalid flowing water sector chain or speed.";
         return out;

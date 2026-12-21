@@ -1258,35 +1258,89 @@ void MainWindow::setupMapMenu(QMenu *mapMenu, QMenu *editMenu) {
       QMessageBox::information(this, QStringLiteral("Destructible Wall"), QStringLiteral("Select one or more wall sectors first."));
       return;
     }
+    const auto title = tr("Destructible Wall");
+    const auto path = currentPath_;
+    if ( path.empty() )
+    {
+      QMessageBox::information(this, title, tr("Save the level first so RED can write the models and script to its project."));
+      return;
+    }
+    const auto sectors = document_.selection().sectors;
+    const auto context = resourceEditorDocumentContextGeneration_;
+    const auto history = document_.undoSignature();
     bool ok = false;
-    const int shards = QInputDialog::getInt(this, QStringLiteral("Destructible Wall"),
-        QStringLiteral("Voronoi debris shard count (8..64):"), 12, 8, 64, 1, &ok);
+    const int shards = QInputDialog::getInt(this, title,
+        tr("Voronoi debris shard count (8–64)\nRED will save the models in 3do/ and the script in cog/."), 12, 8, 64, 1, &ok);
     if ( !ok ) return;
-    std::vector<std::int32_t> secVec(document_.selection().sectors.begin(), document_.selection().sectors.end());
+    if ( path != currentPath_ || context != resourceEditorDocumentContextGeneration_
+        || history != document_.undoSignature() || sectors != document_.selection().sectors || !documentEditingAllowed() )
+    {
+      QMessageBox::warning(this, title, tr("The level or selection changed. Review the wall sectors again."));
+      return;
+    }
+
+    const std::vector<std::int32_t> selected(sectors.begin(), sectors.end());
+    const auto dirty = editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Things
+        | editor::DocumentDirty::Cogs | editor::DocumentDirty::Structure;
     level::DestructibleWallResult res{};
-    const bool applied = document_.applyUndoable(
-        "Assistant: Destructible Wall",
-        editor::DocumentDirty::LevelGeometry | editor::DocumentDirty::Things | editor::DocumentDirty::Cogs,
-        [&secVec, shards, &res](editor::DocumentState &state) -> bool {
-          level::DestructibleWallOptions opts{};
-          opts.shardCount = shards;
-          res = level::levelMakeDestructibleWall(state.level, secVec, opts);
-          return res.ok;
-        });
-    if ( applied )
+    try
     {
-      glView_->notifyLevelGeometryChanged();
-      rebuildOutliner();
-      rebuildProperties();
-      updateEditActions();
-      QMessageBox::information(this, QStringLiteral("Destructible Wall"),
-          QStringLiteral("Created destructible wall Thing #%1 with %2 Voronoi debris shards (%3).")
-              .arg(res.wallThingIndex).arg(res.shards.size()).arg(QString::fromStdString(res.generatedScriptName)));
+      // A first Save As can assign the level path before the next resource reload.
+      if ( std::ranges::find(resources_.roots(), path.parent_path()) == resources_.roots().end() )
+      {
+          rebuildResourceLocator(path);
+      }
+      const auto project = ui::episode::projectDirectoryForLevel(path);
+      ui::episode::recoverGameplayFiles(project, recoveryDirectory());
+      const bool applied = document_.applyUndoable("Assistant: Destructible Wall", dirty,
+          [&](editor::DocumentState& state)
+          {
+            level::DestructibleWallOptions opts{};
+            opts.shardCount = shards;
+            res = level::levelMakeDestructibleWall(state.level, selected, opts);
+            if ( !res.ok ) return false;
+            for ( const auto& tpl : res.registeredTemplates )
+            {
+              if ( templates_.find(tpl.name) )
+              {
+                throw std::runtime_error("The project template library already defines " + tpl.name);
+              }
+            }
+            std::vector<ui::episode::GameplayFileChange> files;
+            files.push_back({std::filesystem::path("3do") / res.intactModelFileName, std::nullopt,
+                std::move(res.intactModel3doText)});
+            for ( auto& shard : res.shards )
+            {
+              files.push_back({std::filesystem::path("3do") / shard.modelFileName, std::nullopt,
+                  std::move(shard.model3doText)});
+            }
+            files.push_back({std::filesystem::path("cog") / res.generatedScriptName, std::nullopt,
+                std::move(res.generatedScriptText)});
+            ui::episode::publishGeneratedGameplayFiles(project, recoveryDirectory(), resources_, files);
+            return true;
+          });
+      if ( !applied )
+      {
+        QMessageBox::warning(this, title, QString::fromStdString(res.error));
+        return;
+      }
     }
-    else
+    catch ( const std::exception& error )
     {
-      QMessageBox::warning(this, QStringLiteral("Destructible Wall"), QString::fromStdString(res.error));
+      QMessageBox::warning(this, title, tr("The wall was not placed.\n%1").arg(QString::fromUtf8(error.what())));
+      return;
     }
+    publishResourceLocatorSnapshot();
+    syncCogScriptWatches();
+    if ( glView_ ) glView_->notifyLevelGeometryChanged();
+    rebuildOutliner();
+    rebuildProperties();
+    updateEditActions();
+    scheduleRebuildChecks(dirty);
+    refreshWindowTitle();
+    QMessageBox::information(this, title,
+        tr("Created wall Thing #%1 with %2 shards. Saved models in 3do/ and %3 in cog/.")
+            .arg(res.wallThingIndex).arg(res.shards.size()).arg(QString::fromStdString(res.generatedScriptName)));
   });
   geosithMenu->addAction(destructibleWallAction);
 

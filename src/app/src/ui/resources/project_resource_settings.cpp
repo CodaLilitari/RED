@@ -628,13 +628,21 @@ void configureResourceLocator(
         return;
     }
 
-    const std::vector<std::filesystem::path> roots = locator.roots();
-    if (std::find(roots.begin(), roots.end(), levelDir) != roots.end())
+    const auto addOnce = [&](const std::filesystem::path& root)
     {
-        return;
+        const auto& roots = locator.roots();
+        if ( !root.empty() && std::find(roots.begin(), roots.end(), root) == roots.end() )
+        {
+            locator.addRoot(root);
+        }
+    };
+    addOnce(levelDir);
+    // In a standard episode layout, cog/ and 3do/ are siblings of jkl/.
+    // Keep configured roots and the level directory ahead of this fallback.
+    if ( QString::fromStdU16String(levelDir.filename().u16string()).compare(QStringLiteral("jkl"), Qt::CaseInsensitive) == 0 )
+    {
+        addOnce(levelDir.parent_path());
     }
-
-    locator.addRoot(levelDir);
 }
 
 } // namespace sed::ui::resources

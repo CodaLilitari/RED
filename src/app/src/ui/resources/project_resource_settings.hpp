@@ -101,7 +101,7 @@ std::vector<std::filesystem::path> collectGobsInDir(
     const std::filesystem::path& dir,
     std::optional<ProjectType> kindFilter);
 
-/// Adds the edited level's parent directory as a resource root if it is not already present.
+/// Append the level directory and, for a level in jkl/, its episode root once each.
 void configureResourceLocator(
     assets::ResourceLocator& locator,
     const std::filesystem::path& levelPath,
