@@ -113,6 +113,80 @@ void runJklExportTransactionTests()
     check(!error, "JKL transaction: temporary directory is created");
 
     {
+        Level level = loadTransactionLevel();
+        assets::JklSaveOptions options{};
+        options.stripDoNotExport = true;
+        const auto original = assets::buildJklExport(level, options);
+        check(!original.unfilteredSectorCount && original.text == assets::buildJklExport(level).text,
+            "JKL guides: ordinary levels still commit their registrations");
+        Thing& guide = level.newThing();
+        guide.sector = 0;
+        guide.editorFlags = EF_DoNotExport;
+        const auto built = assets::buildJklExport(level, options);
+        const auto baseline = level.retainedJklSourceHash;
+        assets::commitJklExport(level, built, root / "thing-only.jkl");
+        check(built.text == original.text && level.things.size() == 1
+                && level.retainedJklSourceHash == baseline,
+            "JKL guides: removing only Things also preserves the authoring baseline");
+    }
+
+    {
+        Level level = loadTransactionLevel();
+        level.newSector().editorFlags = EF_DoNotExport;
+        Thing& guide = level.newThing();
+        guide.name = "scale_guide";
+        guide.sector = 1;
+        guide.editorFlags = EF_DoNotExport | EF_Pinned;
+        const auto baseline = level.retainedJklSourceText;
+        const auto materials = level.materials;
+        assets::JklSaveOptions options{};
+        options.stripDoNotExport = true;
+        const auto report = assets::inspectJklExportBuffers(level, options);
+        const auto built = assets::buildJklExport(level, options);
+        std::ostringstream streamed;
+        assets::saveToJKL(level, streamed, options);
+        check(report.things.collected == 0 && built.buffers == report,
+            "JKL guides: preview and build exclude pinned guide Things");
+        check(built.text == streamed.str() && built.sectorColormapIndices.size() == 1,
+            "JKL guides: build and stream omit the same guide sector");
+        const auto path = root / "filtered.jkl";
+        assets::commitJklExport(level, built, path);
+        check(readTextFile(path) == streamed.str(),
+            "JKL guides: commit publishes the filtered bytes");
+        check(level.sectors.size() == 2 && level.things.size() == 1
+                && level.materials == materials && level.retainedJklSourceText == baseline,
+            "JKL guides: filtered slots and source never replace the authoring baseline");
+
+        level.things[0].editorFlags = 0;
+        bool refused = false;
+        try
+        {
+            assets::saveToJKL(level, path, options);
+        }
+        catch (const std::runtime_error& e)
+        {
+            refused = std::string_view(e.what()).find("guide sector") != std::string_view::npos;
+        }
+        check(refused && readTextFile(path) == streamed.str(),
+            "JKL guides: a retained Thing in a guide sector blocks replacement");
+
+        level.things[0].editorFlags = EF_DoNotExport;
+        level.newCog().name = "unknown.cog";
+        level.importedJklCogRowsPresent = true;
+        check(level.hasPendingJklCogValues(), "JKL guides: unresolved import fixture");
+        refused = false;
+        try
+        {
+            (void)assets::buildJklExport(level, options);
+        }
+        catch (const std::runtime_error& e)
+        {
+            refused = std::string_view(e.what()).find("COG") != std::string_view::npos;
+        }
+        check(refused, "JKL guides: unresolved COG parameters block renumbering");
+    }
+
+    {
         sed::Level level = loadTransactionLevel();
         const std::vector<std::string> materialsBefore = level.materials;
         const std::vector<std::string> colormapsBefore = level.colormaps;

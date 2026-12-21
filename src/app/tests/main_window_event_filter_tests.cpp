@@ -7016,6 +7016,105 @@ void runSurfaceStrictOptionsOverlayUiTests()
     restoreSettings.sync();
 }
 
+void checkPinnedSelectionDelete(const bool sectors, const bool mixed)
+{
+    auto window = std::make_unique<MainWindow>();
+    window->setAttribute(Qt::WA_DontShowOnScreen);
+    editor::DocumentState state{};
+    state.level.kind = ProjectType::JKDF2;
+    state.level.layers.emplace_back("Layer0");
+    for ( int i = 0; i < 2; ++i )
+    {
+        level::levelCreateCube(state.level, i * 4.0, 0.0, 0.0, TVector::up, TVector::right).layer = 0;
+        Thing& thing = state.level.newThing();
+        thing.layer = 0;
+        thing.sector = i;
+        thing.x = i * 4.0;
+        thing.templateName = "crate";
+    }
+    if ( sectors )
+    {
+        window->activateSectorEditModeForTest();
+        state.selection.sectors.insert(0);
+    }
+    else
+    {
+        window->activateThingEditModeForTest();
+        state.selection.things.insert(0);
+    }
+    window->setDocumentStateForTest(std::move(state));
+    window->updateEditActionsForTest();
+
+    QAction* pin = window->findChild<QAction*>("selection.toggle_pin");
+    QAction* remove = window->findChild<QAction*>("edit.delete");
+    QAction* proxy = window->findChild<QAction*>(sectors ? "edit.sector.delete" : "edit.thing.delete");
+    check(pin && remove && proxy && remove->isEnabled() && proxy->isEnabled(),
+        "An ordinary unpinned selection enables Delete and the corresponding entity menu");
+    if ( !pin || !remove || !proxy )
+    {
+        return;
+    }
+
+    pin->trigger();
+    const auto& current = window->documentStateForTest();
+    const auto pinned = [&]()
+    {
+        return ((sectors ? current.level.sectors.at(0).editorFlags : current.level.things.at(0).editorFlags)
+            & EF_Pinned) != 0u;
+    };
+    check(pinned() && !remove->isEnabled() && !proxy->isEnabled(),
+        "Toggle Pin Lock immediately disables both Delete actions");
+    const auto depth = window->undoDepthForTest();
+    const editor::Selection original = current.selection;
+    editor::Selection expected = original;
+    if ( mixed )
+    {
+        auto& targets = sectors ? expected.sectors : expected.things;
+        targets.insert(1);
+    }
+    window->mutableDocumentStateForTest().selection = expected;
+    window->updateEditActionsForTest();
+    check(!remove->isEnabled() && !proxy->isEnabled(),
+        "A pinned target blocks the entire Delete selection");
+
+    // A stale action can still reach the shared slot after enablement changes.
+    QAction* stale = mixed ? remove : proxy;
+    stale->setEnabled(true);
+    stale->trigger();
+    const bool intact = current.level.sectors.size() == 2u && current.level.things.size() == 2u
+        && current.selection.sectors == expected.sectors && current.selection.things == expected.things
+        && window->undoDepthForTest() == depth && pinned();
+    check(intact, "A stale Delete preserves every target, the selection and Undo history");
+    if ( !intact )
+    {
+        return;
+    }
+
+    window->mutableDocumentStateForTest().selection = original;
+    window->updateEditActionsForTest();
+    pin->trigger();
+    check(!pinned() && remove->isEnabled() && proxy->isEnabled(),
+        "Unpin immediately restores ordinary Delete");
+    proxy->trigger();
+    const auto count = [&]() { return sectors ? current.level.sectors.size() : current.level.things.size(); };
+    check(count() == 1u && current.selection.empty() && window->undoDepthForTest() == depth + 2u,
+        "Unpinned Delete removes one target in one undo step");
+    check(window->undoDocumentForTest() && count() == 2u && !pinned()
+            && current.selection.sectors == original.sectors && current.selection.things == original.things
+            && window->undoDocumentForTest() && pinned()
+            && window->redoDocumentForTest() && !pinned() && window->redoDocumentForTest() && count() == 1u,
+        "Undo and Redo restore the target, selection and independent pin transaction");
+}
+
+void runPinnedSelectionDeleteTests()
+{
+    for ( const bool sectors : {true, false} )
+    {
+        checkPinnedSelectionDelete(sectors, false);
+        checkPinnedSelectionDelete(sectors, true);
+    }
+}
+
 void runReadOnlyLayerViewportUiTests()
 {
     auto window = std::make_unique<MainWindow>();
@@ -54606,6 +54705,7 @@ void runMainWindowEventFilterTests()
     runMainWindowSurfaceExtrudeUvPreservationTests();
     runViewportSelectionOwnershipTests();
     runSurfaceStrictOptionsOverlayUiTests();
+    runPinnedSelectionDeleteTests();
     runReadOnlyLayerViewportUiTests();
     runReadOnlyLayerPropertyUiTests();
     runViewportModificationRestoreTests();

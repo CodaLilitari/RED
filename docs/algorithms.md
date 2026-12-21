@@ -3277,6 +3277,10 @@ Rules:
 - one centralized selection traversal resolves Sector owners for Surface/vertex selections, Thing owners for Frame
   selections, and direct Sector/Thing/light layers. Mutation actions, properties, UV tools, transform gestures,
   extrude, Delete, and viewport click-tools all consume its hidden-or-locked editability result
+- ordinary entity Delete also checks each directly selected Sector and Thing for **Pin Lock**. A single pin disables
+  Delete for the whole batch. The shared handler checks again before confirmation or history changes. Commands that
+  only remove a sub-object (such as a frame or thrust vector) retain their own behavior. Guide stripping operates
+  on an export copy and can still remove pinned guides
 - read-only selection does not make the viewport controls disappear. The edit-mode strip, Select-capable transform
   strip, and applicable left tool strip remain in place; mutating controls are disabled and an amber lock badge names
   **Hidden layer**, **Locked layer**, or **Hidden + locked**. Entering this state cancels placement/click tools, switches

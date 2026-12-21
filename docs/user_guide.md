@@ -3297,8 +3297,11 @@ incomplete layouts and shared roots containing resources from multiple supported
   **Clear Lighting Adjustments**, **Emissive Material Overrides…**, **Extended RGB Lighting (OpenJKDF2 / MotS-in-JK)**,
   and **Map → Compile Multi-State Lighting COGs…** for runtime crossfade lighting states.
 - **Workspace & isolation:** Under **View → Selection Sets**, use **Isolate Within N Adjoin Hops…**, **Toggle Pin Lock
-  on Selection**, and **Toggle Guide / Do-Not-Export Flag** to keep scale guides in `.sed` while stripping them from
-  runtime JKL exports. Toggle **View → Persist Angled Grid Across Views** and **View → Quad Multi-Viewport Layout** for
+  on Selection**, and **Toggle Guide / Do-Not-Export Flag**. If a selected Sector or Thing is pinned, **Delete** leaves
+  the entire selection intact. Deselect pinned objects or toggle their pins off to delete. JKL and NDY export
+  omit guides, including pinned ones, and keep them in `.sed`. Move ordinary Things out of guide sectors or mark
+  them as guides too. Resolve any pending imported COG parameters before exporting a level with guides.
+  Toggle **View → Persist Angled Grid Across Views** and **View → Quad Multi-Viewport Layout** for
   angled construction grids and simultaneous Perspective/Top/Front/Side views.
 - **Geometry, water, prefabs, and placement tools:** Use **Sector → Linked Prefabs** (**Register**, **Place**,
   **Detach**), **Map → Capture / Mount Wall Assembly Preset (.redpreset)…**, **Sector → Compile CSG Box Brush…**,

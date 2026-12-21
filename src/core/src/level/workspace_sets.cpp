@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <queue>
 #include <set>
+#include <stdexcept>
 #include <unordered_set>
 
 namespace sed::level
@@ -203,21 +204,67 @@ bool levelIsThingPinned(const Level& level, const std::int32_t thingIndex) noexc
     return (level.things[static_cast<std::size_t>(thingIndex)].editorFlags & EF_Pinned) != 0u;
 }
 
+bool levelHasDoNotExportEntities(const Level& level) noexcept
+{
+    const auto isGuide = [](const auto& entity)
+    {
+        return (entity.editorFlags & EF_DoNotExport) != 0u;
+    };
+    return std::any_of(level.things.begin(), level.things.end(), isGuide)
+        || std::any_of(level.sectors.begin(), level.sectors.end(), isGuide);
+}
+
 Level levelStripDoNotExportEntities(const Level& level)
 {
+    if ( !levelHasDoNotExportEntities(level) )
+    {
+        return level;
+    }
+    if ( level.hasPendingJklCogValues() )
+    {
+        throw std::runtime_error(
+            "Resolve imported COG parameters before removing guides from the export.");
+    }
+    for ( std::size_t i = 0; i < level.things.size(); ++i )
+    {
+        const Thing& thing = level.things[i];
+        if ( (thing.editorFlags & EF_DoNotExport) == 0u && thing.sector >= 0
+            && static_cast<std::size_t>(thing.sector) < level.sectors.size()
+            && (level.sectors[static_cast<std::size_t>(thing.sector)].editorFlags & EF_DoNotExport) != 0u )
+        {
+            throw std::runtime_error("Thing " + std::to_string(i) + " is in guide sector "
+                + std::to_string(thing.sector) + ". Move it or mark it as a guide before export.");
+        }
+    }
     Level out = level;
     for ( std::ptrdiff_t i = static_cast<std::ptrdiff_t>(out.things.size()) - 1; i >= 0; --i )
     {
         if ( (out.things[static_cast<std::size_t>(i)].editorFlags & EF_DoNotExport) != 0u )
         {
-            (void)levelDeleteThing(out, static_cast<std::int32_t>(i));
+            if ( !levelDeleteThing(out, static_cast<std::int32_t>(i)) )
+            {
+                throw std::runtime_error("Could not remove a guide Thing from the export.");
+            }
         }
     }
     for ( std::ptrdiff_t i = static_cast<std::ptrdiff_t>(out.sectors.size()) - 1; i >= 0; --i )
     {
         if ( (out.sectors[static_cast<std::size_t>(i)].editorFlags & EF_DoNotExport) != 0u )
         {
-            (void)levelDeleteSector(out, static_cast<std::int32_t>(i));
+            if ( !levelDeleteSector(out, static_cast<std::int32_t>(i)) )
+            {
+                throw std::runtime_error("Could not remove a guide sector from the export.");
+            }
+            // The writer indexes these rows by current sector even when
+            // topology changes invalidate the original geometry numbering.
+            if ( static_cast<std::size_t>(i) < out.retainedJklSectorUnknownLines.size() )
+            {
+                out.retainedJklSectorUnknownLines.erase(out.retainedJklSectorUnknownLines.begin() + i);
+            }
+            if ( static_cast<std::size_t>(i) < out.importedGeoMaterialIndices.size() )
+            {
+                out.importedGeoMaterialIndices.erase(out.importedGeoMaterialIndices.begin() + i);
+            }
         }
     }
     return out;

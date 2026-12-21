@@ -129,6 +129,23 @@ void runJklGeoPreservationTests()
     std::filesystem::create_directories(root, error);
     check(!error, "JKL GEO preservation: temporary directory is created");
 
+    {
+        Level level = loadGeoLevel();
+        level.sectors[0].editorFlags = EF_DoNotExport;
+        assets::JklSaveOptions options{};
+        options.stripDoNotExport = true;
+        std::ostringstream output;
+        assets::saveToJKL(level, output, options);
+        std::istringstream input(output.str());
+        const auto saved = assets::loadFromJKL(input);
+        check(saved.sectors.size() == 1
+                && output.str().find("X-FUTURE-SECTOR 9") == std::string::npos,
+            "JKL guides: a removed room's extra fields stay out of its neighbor");
+        check(saved.importedGeoMaterialIndices.size() == 1
+                && saved.importedGeoMaterialIndices[0] == std::vector<std::int32_t>{ 0 },
+            "JKL guides: surviving room keeps its own duplicate material slot");
+    }
+
     // (a)+(b)+(c): a non-topology edit keeps every imported wire slot.
     {
         sed::Level level = loadGeoLevel();

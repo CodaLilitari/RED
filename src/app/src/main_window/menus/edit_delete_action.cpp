@@ -1,6 +1,7 @@
 #include "main_window/common.hpp"
 #include "app_logging.hpp"
 #include "render/gizmos/light_category_gizmo_utils.hpp"
+#include "sed/level/workspace_sets.hpp"
 #include "thing/thing_light_authoring_utils.hpp"
 
 namespace sed
@@ -192,6 +193,16 @@ void MainWindow::setupEditDeleteAction()
 
     connect(deleteAction_, &QAction::triggered,
         this, &MainWindow::deleteSelection);
+}
+
+bool MainWindow::selectionHasPinnedEntity() const
+{
+    const editor::Selection& selection = document_.selection();
+    const Level& level = document_.level();
+    return std::any_of(selection.sectors.begin(), selection.sectors.end(),
+        [&](const std::int32_t index) { return level::levelIsSectorPinned(level, index); })
+        || std::any_of(selection.things.begin(), selection.things.end(),
+            [&](const std::int32_t index) { return level::levelIsThingPinned(level, index); });
 }
 
 void MainWindow::deleteSelection()
@@ -558,7 +569,8 @@ void MainWindow::deleteSelection()
 
             const std::size_t selectedCount = selection.sectors.size() + selection.surfaces.size()
                 + selection.things.size() + selection.lights.size() + selection.cogs.size();
-            if (selectedCount == 0)
+            // Recheck the whole batch before any confirmation or undo transaction.
+            if ( selectedCount == 0 || selectionHasPinnedEntity() )
             {
                 return;
             }

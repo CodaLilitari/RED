@@ -2661,6 +2661,7 @@ void MainWindow::setupViewportOverlay() {
                 BufferInspectionResult result{};
                 try {
                   assets::JklSaveOptions options{};
+                  options.stripDoNotExport = true;
                   options.resources = resourcesSnapshot.get();
                   options.templatesDb = templatesSnapshot->size() > 0
                       ? templatesSnapshot.get()

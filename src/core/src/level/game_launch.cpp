@@ -162,7 +162,16 @@ PlayFromHereResult levelCreatePlayFromHereCopy(
         return out;
     }
 
-    Level copy = stripDoNotExport ? levelStripDoNotExportEntities(level) : level;
+    Level copy;
+    try
+    {
+        copy = stripDoNotExport ? levelStripDoNotExportEntities(level) : level;
+    }
+    catch ( const std::runtime_error& error )
+    {
+        out.error = error.what();
+        return out;
+    }
     if ( copy.sectors.empty() )
     {
         out.error = "Level has no exportable sectors to spawn in.";

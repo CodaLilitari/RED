@@ -275,6 +275,12 @@ void runInteropMetricsCutsceneTests()
         check(authored.things.size() == 2 && authored.things[0].sector == 0 && std::abs(authored.things[0].x - 1.0) < 1e-6,
             "interop-metrics-cutscene: authored Level untouched by Play-From-Here");
 
+        Level blockedSpawn = authored;
+        blockedSpawn.sectors[0].editorFlags = EF_DoNotExport;
+        const auto blocked = level::levelCreatePlayFromHereCopy(blockedSpawn, { 6, 2, 1.5 }, 135.0, true);
+        check(!blocked.ok && blocked.error.find("guide sector") != std::string::npos,
+            "interop-metrics-cutscene: Play-From-Here reports a retained spawn in a guide sector");
+
         // A start with a template of the level's own (type=player) is the one moved, not joined by a second.
         Level custom = authored;
         custom.things[0].templateName = "mpstart";
