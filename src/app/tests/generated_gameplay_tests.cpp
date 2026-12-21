@@ -1,5 +1,6 @@
 #include "test_common.hpp"
 #include "main_window/main_window.hpp"
+#include "ui/resources/project_resource_settings.hpp"
 #include "sed/assets/jkl.hpp"
 #include "sed/assets/sed.hpp"
 #include "sed/level/build.hpp"
@@ -238,6 +239,30 @@ void testPlacement(bool wall, bool reverse, bool conflict)
 
 void runGeneratedGameplayTests()
 {
+    QTemporaryDir project;
+    check(project.isValid(), "resource search order test creates a project");
+    if ( project.isValid() )
+    {
+        const fs::path root(project.path().toStdU16String());
+        const auto levelDir = root / "JKL";
+        const auto configured = root / "configured";
+        for ( const auto& folder : { root, levelDir, configured } )
+        {
+            fs::create_directories(folder / "cog");
+            std::ofstream(folder / "cog/shared.cog") << "shared";
+        }
+        std::ofstream(root / "cog/override.cog") << "fallback";
+        std::ofstream(configured / "cog/override.cog") << "configured";
+        assets::ResourceLocator locator;
+        locator.addRoot(configured);
+        ui::resources::configureResourceLocator(locator, levelDir / "scene.sed", ProjectType::JKDF2);
+        ui::resources::configureResourceLocator(locator, levelDir / "scene.sed", ProjectType::JKDF2);
+        check(locator.roots().size() == 3
+                && locator.findOnDisk("shared.cog") == levelDir / "cog/shared.cog"
+                && locator.findOnDisk("override.cog") == configured / "cog/override.cog",
+            "sibling project assets are fallbacks to existing level and configured roots");
+    }
+
     for ( const bool wall : { true, false } )
     {
         testPlacement(wall, false, false);

@@ -628,20 +628,26 @@ void configureResourceLocator(
         return;
     }
 
-    const auto addOnce = [&](const std::filesystem::path& root)
+    const auto& roots = locator.roots();
+    const auto project = levelDir.parent_path();
+    const auto folder = QString::fromStdU16String(levelDir.filename().u16string());
+    if ( !project.empty() && folder.compare(QStringLiteral("jkl"), Qt::CaseInsensitive) == 0
+        && std::find(roots.begin(), roots.end(), project) == roots.end() )
     {
-        const auto& roots = locator.roots();
-        if ( !root.empty() && std::find(roots.begin(), roots.end(), root) == roots.end() )
+        // In an episode, cog/ and 3do/ are siblings of jkl/. Lookups search
+        // roots in reverse order, so prepend the fallback below all existing roots.
+        auto staged = locator;
+        staged.clearRoots();
+        staged.addRoot(project);
+        for ( const auto& root : roots )
         {
-            locator.addRoot(root);
+            staged.addRoot(root);
         }
-    };
-    addOnce(levelDir);
-    // In a standard episode layout, cog/ and 3do/ are siblings of jkl/.
-    // Keep configured roots and the level directory ahead of this fallback.
-    if ( QString::fromStdU16String(levelDir.filename().u16string()).compare(QStringLiteral("jkl"), Qt::CaseInsensitive) == 0 )
+        locator = std::move(staged);
+    }
+    if ( std::ranges::find(locator.roots(), levelDir) == locator.roots().end() )
     {
-        addOnce(levelDir.parent_path());
+        locator.addRoot(levelDir);
     }
 }
 
