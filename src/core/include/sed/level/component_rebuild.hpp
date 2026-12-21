@@ -52,8 +52,9 @@ BuildSurfaceResult levelBuildSurfaceFromVertices(
  * source sector's properties. Moved surfaces keep their properties, UVs and
  * adjoins; reciprocal adjoins and COG references are redirected. Vertices that
  * only the moved surfaces used are removed from the source. When the source is
- * left with no surfaces it is deleted, as in the legacy command, and the
- * returned index accounts for that. On error the level is unchanged.
+ * left with no surfaces it is deleted. Its Things and typed sector COG
+ * references follow the replacement, and the returned index accounts for
+ * compaction. On error the level is unchanged.
  */
 BuildSectorResult levelBuildSectorFromSurfaces(Level& level, std::span<const SurfaceRef> surfaces) noexcept;
 
