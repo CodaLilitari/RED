@@ -5004,13 +5004,25 @@ void validateJklCogValues(const Level& level)
 }
 
 static void saveToJklImpl(
-    const Level& level,
+    const Level& source,
     std::ostream& out,
     const JklSaveOptions& options,
     JklExportBufferReport* const bufferReport,
     const bool reportOnly,
     JklBuiltExport* const builtExport)
 {
+    // Buffer inspection, direct saves and staged exports must all see the
+    // same runtime entities. Avoid copying the level when it has no guides.
+    std::optional<Level> filtered;
+    if (options.stripDoNotExport && level::levelHasDoNotExportEntities(source))
+    {
+        filtered.emplace(level::levelStripDoNotExportEntities(source));
+        if (builtExport)
+        {
+            builtExport->unfilteredSectorCount = source.sectors.size();
+        }
+    }
+    const Level& level = filtered ? *filtered : source;
     if (level.hasAmbiguousPendingJklCogSurfaceReferences())
     {
         throw std::runtime_error(
@@ -8310,15 +8322,7 @@ static std::string serializeJklText(
     const JklSaveOptions& options)
 {
     std::ostringstream staged{};
-    if ( options.stripDoNotExport )
-    {
-        const Level stripped = sed::level::levelStripDoNotExportEntities(level);
-        saveToJklImpl(stripped, staged, options, nullptr, false, nullptr);
-    }
-    else
-    {
-        saveToJklImpl(level, staged, options, nullptr, false, nullptr);
-    }
+    saveToJklImpl(level, staged, options, nullptr, false, nullptr);
     return staged.str();
 }
 
@@ -8356,7 +8360,8 @@ void commitJklExport(
     // Re-check the baseline and the registration shape before staging
     // anything, so every refusal below has still written zero bytes.
     verifyRetainedJklSource(level);
-    if (built.sectorColormapIndices.size() != level.sectors.size())
+    if (built.unfilteredSectorCount.value_or(built.sectorColormapIndices.size())
+        != level.sectors.size())
     {
         throw std::runtime_error(
             "Cannot export JKL/NDY: built export does not match the Level "
@@ -8367,6 +8372,11 @@ void commitJklExport(
     staged.writeAndClose(
         std::as_bytes(std::span(built.text.data(), built.text.size())));
     staged.publish(path);
+
+    if (built.unfilteredSectorCount)
+    {
+        return;
+    }
 
     // Commit-on-successful-replacement: registrations and the retained
     // baseline change only once the new file is in place.

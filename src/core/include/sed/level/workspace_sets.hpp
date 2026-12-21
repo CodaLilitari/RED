@@ -37,9 +37,13 @@ bool levelSetThingEditorFlags(
 [[nodiscard]] bool levelIsSectorPinned(const Level& level, std::int32_t sectorIndex) noexcept;
 [[nodiscard]] bool levelIsThingPinned(const Level& level, std::int32_t thingIndex) noexcept;
 
+[[nodiscard]] bool levelHasDoNotExportEntities(const Level& level) noexcept;
+
 /**
  * Returns a copy of `level` with every `EF_DoNotExport` Thing and Sector
  * removed (updating adjoins and COG indices cleanly), ready for runtime JKL export.
+ * Throws std::runtime_error if a retained Thing would lose its sector, COG
+ * bindings need resolution, or a guide cannot be removed.
  */
 [[nodiscard]] Level levelStripDoNotExportEntities(const Level& level);
 

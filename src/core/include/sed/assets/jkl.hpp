@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <cstdint>
 #include <istream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -214,6 +215,9 @@ struct JklBuiltExport
     std::vector<std::vector<std::int32_t>> geoMaterialIndices{};
     std::int32_t geoSurfaceCount{ -1 };
     std::int32_t geoAdjoinCount{ -1 };
+    // Present only when guides were removed. The output registrations then
+    // belong to a smaller runtime copy and cannot be applied to the editor.
+    std::optional<std::size_t> unfilteredSectorCount{};
 };
 
 /**
@@ -231,7 +235,8 @@ JklBuiltExport buildJklExport(const Level& level, const JklSaveOptions& options 
  * to `level` (material/colormap tables, resolved sector colormap
  * slots, and the retained-source baseline). A failed publication
  * leaves the previous file and every registration untouched, so the
- * same built export can be retried unchanged.
+ * same built export can be retried unchanged. If guides were omitted,
+ * publish the bytes only, preserving the full authoring baseline.
  */
 void commitJklExport(Level& level, const JklBuiltExport& built, const std::filesystem::path& path);
 

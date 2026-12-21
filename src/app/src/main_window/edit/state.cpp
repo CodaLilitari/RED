@@ -2733,7 +2733,14 @@ void MainWindow::updateEditActions()
             enable = editingAllowed
                 && (!selection.frames.empty() || !selection.cogs.empty());
         }
-        if (selectionReadOnly)
+        // These modes consume Delete without removing their selected owners.
+        const bool deletesSubObject = (glView_ && glView_->isStagedCleaveInteractionActive())
+            || (editMode_ == EditMode::sector && viewportSectorThrustAction_
+                && viewportSectorThrustAction_->isChecked())
+            || (editMode_ == EditMode::light && lightEditSubMode_ != LightEditSubMode::baked)
+            || (editMode_ == EditMode::frame && !selection.frames.empty())
+            || (editMode_ == EditMode::surface && surfaceSelectionMode_ != SurfaceSelectionMode::face);
+        if ( selectionReadOnly || (!deletesSubObject && selectionHasPinnedEntity()) )
         {
             enable = false;
         }
@@ -2749,7 +2756,7 @@ void MainWindow::updateEditActions()
                 && selection.lights.empty()
                 && selection.cogs.empty();
             sectorDeleteMenuAction_->setEnabled(
-                editingAllowed && !selectionReadOnly && sectorOnly
+                enable && sectorOnly
                 && editMode_ == EditMode::sector);
         }
         if (surfaceDeleteMenuAction_)
@@ -2783,7 +2790,7 @@ void MainWindow::updateEditActions()
                     ? thingOnly && !selection.frames.empty()
                     : false;
             thingDeleteMenuAction_->setEnabled(
-                editingAllowed && !selectionReadOnly && thingTarget);
+                enable && thingTarget);
         }
         if (lightDeleteMenuAction_)
         {

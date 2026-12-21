@@ -168,7 +168,7 @@ void MainWindow::setupWorkspaceActions(QMenu* edit, QMenu* view)
         if ( secs.empty() && thgs.empty() ) return;
         const bool unpin = (!secs.empty() && level::levelIsSectorPinned(document_.level(), secs[0]))
             || (!thgs.empty() && level::levelIsThingPinned(document_.level(), thgs[0]));
-        (void)document_.applyUndoable(unpin ? "Workspace: Unpin selection" : "Workspace: Pin selection",
+        if ( document_.applyUndoable(unpin ? "Workspace: Unpin selection" : "Workspace: Pin selection",
             editor::DocumentDirty::LevelGeometry,
             [&](editor::DocumentState& state) -> bool
             {
@@ -176,7 +176,10 @@ void MainWindow::setupWorkspaceActions(QMenu* edit, QMenu* view)
                 changed |= level::levelSetSectorEditorFlags(state.level, secs, unpin ? 0u : EF_Pinned, unpin ? EF_Pinned : 0u);
                 changed |= level::levelSetThingEditorFlags(state.level, thgs, unpin ? 0u : EF_Pinned, unpin ? EF_Pinned : 0u);
                 return changed;
-            });
+            }) )
+        {
+            updateEditActions();
+        }
     });
     auto* doNotExportSelected = sets->addAction(tr("Toggle Guide / Do-Not-Export Flag"));
     doNotExportSelected->setObjectName("selection.toggle_do_not_export");

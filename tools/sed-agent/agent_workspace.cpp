@@ -5280,9 +5280,7 @@ Json cmdConvert(const std::vector<std::string>& args)
         }
         else
         {
-            // buildJklExport writes the level it is given and does not act on stripDoNotExport, so
-            // the guide Things and rooms are taken out here, before it. Without this the receipt
-            // said strippedDoNotExport and the file still had every one of them.
+            // Filter before building so the receipt can count the omitted Things and rooms.
             sed::assets::JklSaveOptions saveOptions{};
             const sed::Level exported = stripDoNotExport ? sed::level::levelStripDoNotExportEntities(doc.level) : doc.level;
             strippedThings = doc.level.things.size() - exported.things.size();

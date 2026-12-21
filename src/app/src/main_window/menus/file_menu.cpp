@@ -1234,6 +1234,7 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
 
                     ::sed::Level& candidate = *exportCandidate;
                     ::sed::assets::JklSaveOptions saveOpts{};
+                    saveOpts.stripDoNotExport = true;
                     saveOpts.resources = resourceSnapshot.get();
                     saveOpts.templatesDb = templateSnapshot.get();
                     saveOpts.includeLights = exportIncludeLights;

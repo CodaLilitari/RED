@@ -1734,6 +1734,7 @@ private:
     void setupEditCoreActions(QMenu* editMenu);
     void setupEditClipboardActions(QMenu* editMenu);
     void setupEditDeleteAction();
+    [[nodiscard]] bool selectionHasPinnedEntity() const;
     void deleteSelection();
     bool deleteSelectedSurfaceVertices(bool force);
     void setupEditEntityMenus(QMenu* editMenu);
