@@ -1405,6 +1405,21 @@ publication. A different current revision requires the designer to resolve the c
 slots; a per-key edit serial resolves the Goals and generic Strings views without deleting sparse data. Startup placement
 uses one document undo transaction after the effective script is verified.
 
+## Generated walls and flowing water
+
+`levelMakeDestructibleWall` reserves case-insensitive names from templates, Things, COGs and their references
+before creating a wall. A used name gets the first available numbered suffix, starting at `_2` and retaining the
+extension within the 31-byte limit. Each generated COG references its own debris templates.
+
+`levelOrderFlowingWaterChain` builds the graph of reciprocal adjoins within the selection. Multiple faces to
+one neighbor count as one edge. For two or more sectors, walk from the lowest-index endpoint and require a
+single path covering the selection. The chosen upstream endpoint determines whether to reverse the path.
+`levelBuildFlowingWaterChannel` still takes an ordered path and derives each tangent from adjacent centers.
+
+Both menu actions check the effective resource bytes before and after publishing the generated files through
+the project recovery record. One set holds up to 66 files for the largest wall. The document commits the level
+mutation only after the resources resolve. Undo and Redo affect the placement and leave the project files intact.
+
 ## IJIM sector thrust viewport editing
 
 Primary implementation:

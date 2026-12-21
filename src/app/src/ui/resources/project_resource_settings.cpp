@@ -628,13 +628,27 @@ void configureResourceLocator(
         return;
     }
 
-    const std::vector<std::filesystem::path> roots = locator.roots();
-    if (std::find(roots.begin(), roots.end(), levelDir) != roots.end())
+    const auto& roots = locator.roots();
+    const auto project = levelDir.parent_path();
+    const auto folder = QString::fromStdU16String(levelDir.filename().u16string());
+    if ( !project.empty() && folder.compare(QStringLiteral("jkl"), Qt::CaseInsensitive) == 0
+        && std::find(roots.begin(), roots.end(), project) == roots.end() )
     {
-        return;
+        // In an episode, cog/ and 3do/ are siblings of jkl/. Lookups search
+        // roots in reverse order, so prepend the fallback below all existing roots.
+        auto staged = locator;
+        staged.clearRoots();
+        staged.addRoot(project);
+        for ( const auto& root : roots )
+        {
+            staged.addRoot(root);
+        }
+        locator = std::move(staged);
     }
-
-    locator.addRoot(levelDir);
+    if ( std::ranges::find(locator.roots(), levelDir) == locator.roots().end() )
+    {
+        locator.addRoot(levelDir);
+    }
 }
 
 } // namespace sed::ui::resources

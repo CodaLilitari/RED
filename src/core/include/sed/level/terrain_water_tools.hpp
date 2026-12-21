@@ -70,6 +70,22 @@ std::size_t terrainSculptHeights(
     TerrainSculptOp op,
     double flattenHeight = 0.0);
 
+struct FlowingWaterChainResult
+{
+    bool ok{ false };
+    std::vector<std::int32_t> sectorChain{};
+    std::string error{};
+};
+
+/**
+ * Orders an unordered selection of 1 to 64 sectors along reciprocal adjoins.
+ * Starts at the lower-index endpoint. A disconnected, branched or cyclic
+ * selection returns an error and no partial chain.
+ */
+[[nodiscard]] FlowingWaterChainResult levelOrderFlowingWaterChain(
+    const Level& level,
+    std::span<const std::int32_t> selectedSectors);
+
 struct FlowingWaterOptions
 {
     std::vector<std::int32_t> sectorChain{};

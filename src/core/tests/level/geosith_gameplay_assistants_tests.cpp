@@ -4,13 +4,18 @@
 #include "sed/assets/cog_compiler.hpp"
 #include "sed/assets/cog_runtime.hpp"
 #include "sed/assets/cog_schema.hpp"
+#include "sed/assets/jkl.hpp"
+#include "sed/assets/resource_locator.hpp"
+#include "sed/assets/sed.hpp"
 #include "sed/level/build.hpp"
 #include "sed/level/cleave.hpp"
 #include "sed/level/geometry.hpp"
 #include "sed/level/recipes.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <span>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -113,6 +118,10 @@ void testDestructibleWallVoronoiAndRuntime()
     const auto res = sed::level::levelMakeDestructibleWall(level, wallSectors, opts);
     check(res.ok, "levelMakeDestructibleWall succeeds: " + res.error);
     check(res.shards.size() == 12u, "emitted all 12 seeded 3D Voronoi convex debris shards");
+    check(res.intactTemplateName == "dwall_wall" && res.intactModelFileName == "dwall_intact.3do"
+            && res.generatedScriptName == "red_destructible.cog" && !res.shards.empty()
+            && res.shards.front().templateName == "+dwall_sh0" && res.shards.front().modelFileName == "dwall_sh0.3do",
+        "collision-free wall keeps the original template and resource names");
     check(res.openedPortals.size() >= 2u, "linked corridor boundary portals");
 
     // Verify intact 3DO and every shard 3DO parses cleanly and sums to the exact 0.5 * 2.0 * 2.0 = 2.0 JKU^3 sector volume!
@@ -145,6 +154,146 @@ void testDestructibleWallVoronoiAndRuntime()
         res.placedCogIndex,
         res.generatedScriptText);
     check(rtCheck.passed, "destructible wall COG passed compileCog (0 warnings) and CogRuntime saber/blaster gating");
+}
+
+void testDestructibleWallNames()
+{
+    sed::Level level = makeCorridorLevel();
+    level.header.version = 1;
+    sed::ThingTemplate authored{};
+    authored.name = "DwALL_WALL";
+    authored.parent = "_original";
+    authored.values.push_back(sed::deserializeTplValue("model3d", "custom.3do"));
+    level.templates.push_back(authored);
+    level.things.front().templateName = authored.name;
+
+    const auto first = sed::level::levelMakeDestructibleWall(level, std::vector<std::int32_t>{ 0 });
+    check(first.ok, "first wall with an authored template: " + first.error);
+    check(!level.templates.empty() && level.templates.front().name == authored.name
+            && level.templates.front().parent == authored.parent && level.templates.front().values.size() == 1
+            && level.templates.front().values.front().stringValue == "custom.3do",
+        "wall leaves a case-insensitive existing template and its model unchanged");
+
+    // Saving and reopening before the next wall must retain all name reservations.
+    std::stringstream project;
+    sed::assets::saveToSED(level, project);
+    level = sed::assets::loadFromSED(project);
+    const auto second = sed::level::levelMakeDestructibleWall(level, std::vector<std::int32_t>{ 1 });
+    check(second.ok, "second wall after reopening SED: " + second.error);
+    if ( !first.ok || !second.ok )
+    {
+        return;
+    }
+    check(first.intactTemplateName != second.intactTemplateName && first.intactModelFileName != second.intactModelFileName,
+        "walls use independent intact templates and models");
+    check(first.generatedScriptName != second.generatedScriptName, "walls use independent COGs");
+    check(level.templates.size() == 1u + first.registeredTemplates.size() + second.registeredTemplates.size(),
+        "both sets of wall and shard templates append without replacing earlier rows");
+    for ( const auto& shard : second.shards )
+    {
+        check(std::ranges::none_of(first.shards, [&](const auto& earlier)
+        {
+            return earlier.templateName == shard.templateName || earlier.modelFileName == shard.modelFileName;
+        }), "second wall owns its shard template and model " + shard.templateName);
+    }
+    if ( first.generatedScriptName == second.generatedScriptName )
+    {
+        return;
+    }
+
+    // JKL discovers debris dependencies through each script's local template defaults.
+    const auto gob = sed::assets::buildGobBytes({
+        { "cog/" + first.generatedScriptName, first.generatedScriptText },
+        { "cog/" + second.generatedScriptName, second.generatedScriptText },
+    });
+    const auto raw = std::as_bytes(std::span(gob));
+    sed::assets::ResourceLocator resources;
+    resources.mountGob(sed::assets::GobArchive::fromBytes({ raw.begin(), raw.end() }));
+    std::stringstream saved;
+    sed::assets::saveToSED(level, saved);
+    const auto reopened = sed::assets::loadFromSED(saved);
+    std::stringstream jkl;
+    sed::assets::saveToJKL(reopened, jkl, { .resources = &resources });
+    const auto exported = sed::assets::loadFromJKL(jkl);
+    const auto usesModel = [&](const std::string& name, const std::string& model)
+    {
+        const auto tpl = std::ranges::find(exported.templates, name, &sed::ThingTemplate::name);
+        return tpl != exported.templates.end() && std::ranges::any_of(tpl->values, [&](const sed::TplValue& value)
+        {
+            return value.name == "model3d" && value.stringValue == model;
+        });
+    };
+    check(usesModel(authored.name, "custom.3do"), "JKL keeps the existing Thing's authored model");
+    for ( const auto* wall : { &first, &second } )
+    {
+        check(exported.things.at(wall->wallThingIndex).templateName == wall->intactTemplateName
+                && usesModel(wall->intactTemplateName, wall->intactModelFileName),
+            "each JKL wall references its own template and intact 3DO");
+        check(exported.cogs.at(wall->placedCogIndex).name == wall->generatedScriptName,
+            "each JKL wall uses its own generated script");
+        for ( const auto& shard : wall->shards )
+        {
+            check(usesModel(shard.templateName, shard.modelFileName)
+                    && wall->generatedScriptText.contains("=" + shard.templateName + " local"),
+                "COG and JKL resolve shard " + shard.templateName + " to its model");
+        }
+    }
+}
+
+void testDestructibleWallAuthoredReferences()
+{
+    auto level = makeCorridorLevel();
+    level.things.front().templateName = "DWALL_Wall";
+    level.things.front().values.push_back(sed::deserializeTplValue("model3d", "3do/DWALL_INTact.3DO"));
+    sed::ThingTemplate other{};
+    other.name = "other";
+    other.parent = "+DWALL_SH0";
+    other.values.push_back(sed::deserializeTplValue("cog", "cog\\RED_DESTRUCTIBLE.COG"));
+    level.templates.push_back(other);
+    sed::CogValue model{};
+    model.cogType = sed::CogType::model3do;
+    model.type = sed::ValueType::str;
+    model.stringValue = "DWALL_SH1.3DO";
+    auto& cog = level.newCog();
+    cog.name = "external.cog";
+    cog.values.push_back(model);
+
+    const auto result = sed::level::levelMakeDestructibleWall(level, std::vector<std::int32_t>{ 0 });
+    check(result.ok && result.shards.size() >= 2, "wall with referenced resources: " + result.error);
+    if ( !result.ok || result.shards.size() < 2 )
+    {
+        return;
+    }
+    check(result.intactTemplateName != "dwall_wall" && result.intactModelFileName != "dwall_intact.3do",
+        "wall respects Thing template and model references");
+    check(result.shards[0].templateName != "+dwall_sh0" && result.shards[1].modelFileName != "dwall_sh1.3do",
+        "wall respects template parent and COG model references");
+    check(result.generatedScriptName != "red_destructible.cog", "wall respects an existing template's COG reference");
+}
+
+void testDestructibleWallLongPrefix()
+{
+    auto level = makeCorridorLevel();
+    sed::level::DestructibleWallOptions options{};
+    options.namePrefix = "Corridor.WALLX/left";
+    const auto first = sed::level::levelMakeDestructibleWall(level, std::vector<std::int32_t>{ 0 }, options);
+    options.namePrefix = "corridor_WallX/right";
+    const auto second = sed::level::levelMakeDestructibleWall(level, std::vector<std::int32_t>{ 1 }, options);
+    check(first.ok && second.ok && first.intactTemplateName == "corridor_wallx_wall"
+            && first.intactTemplateName != second.intactTemplateName
+            && first.intactModelFileName != second.intactModelFileName,
+        "prefixes that coincide after sanitization and truncation still yield distinct walls");
+    const auto safe = [](const std::string& name)
+    {
+        return !name.empty() && name.size() <= 31
+            && name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_+.") == std::string::npos;
+    };
+    check(safe(second.intactTemplateName) && safe(second.intactModelFileName) && safe(second.generatedScriptName)
+            && std::ranges::all_of(second.shards, [&](const auto& shard)
+            {
+                return safe(shard.templateName) && safe(shard.modelFileName);
+            }),
+        "suffixed names fit the retail name slots");
 }
 
 void testSlashGrateAssistant()
@@ -385,6 +534,9 @@ void testTeleporterHysteresisNoPingPong()
 int main()
 {
     testDestructibleWallVoronoiAndRuntime();
+    testDestructibleWallNames();
+    testDestructibleWallAuthoredReferences();
+    testDestructibleWallLongPrefix();
     testSlashGrateAssistant();
     testConveyorProjectionAndIdempotence();
     testWindTunnelAndHazards();

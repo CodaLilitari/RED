@@ -3314,6 +3314,10 @@ incomplete layouts and shared roots containing resources from multiple supported
   **Sector → Export Per-Sector 3DO Terrain Tiles…**, **Sector → Build Flowing Water Channel…**, **Sector → Cleave
   Sector by 3 Selected Vertices**, **Surface → Directional / Slanted Extrude…**, and **Thing → Scatter Things on
   Selected Surfaces…**.
+  Save the level before building a water channel or using **Map → GeoSith Gameplay Assistants → Make
+  Destructible Wall…**. For water, select one unbranched path and choose which end the current flows from.
+  RED saves generated scripts and models in the project. Undo keeps those files. See
+  [Destructible walls and flowing water](gameplay_assistants.md#destructible-walls-and-flowing-water).
 - **Diagnostics, asset tools, inspection, and exports:** Use **Map → Level Health Metrics…**, **Map → Retail & Portal
   Hygiene…** (`EWOK` Use-reach, hidden-portal MAT purge, sky flags, and COG lints), **Map → Audit 640-Thing Runtime
   Headroom…**, **Map → Merge Static 3DO Things…**, **Map → Deep Resize Thing Variant…**, **Map → Stamp Surface Decal /

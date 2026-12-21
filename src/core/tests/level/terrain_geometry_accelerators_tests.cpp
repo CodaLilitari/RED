@@ -7,6 +7,7 @@
 #include "sed/level/geometry_accelerators.hpp"
 #include "sed/level/terrain_water_tools.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -147,6 +148,105 @@ void runTerrainGeometryAcceleratorsTests()
                 && resCurved.generatedScriptText.find("'1.0000 0.0000 0.0000'") != std::string::npos
                 && resCurved.generatedScriptText.find("'0.0000 1.0000 0.0000'") != std::string::npos,
             "terrain-accel: curved flowing water emits distinct per-sector tangent flow vectors in sectors and COG");
+    }
+
+    // 3b. Selection order and sector numbering need not follow the physical channel.
+    {
+        Level level{};
+        level.kind = ProjectType::JKDF2;
+        (void)levelCreateSectorPrimitiveBox(level, SectorPrimitive::Cube, { 0, 0, 0 }, { 4, 4, 4 });
+        (void)levelCreateSectorPrimitiveBox(level, SectorPrimitive::Cube, { 8, 0, 0 }, { 12, 4, 4 });
+        (void)levelCreateSectorPrimitiveBox(level, SectorPrimitive::Cube, { 4, 0, 0 }, { 8, 4, 4 });
+        (void)levelCreateSectorPrimitiveBox(level, SectorPrimitive::Cube, { 4, 4, 0 }, { 8, 8, 4 });
+        (void)levelCreateSectorPrimitiveBox(level, SectorPrimitive::Cube, { 0, 4, 0 }, { 4, 8, 4 });
+        check(levelConnectSectors(level, 0, 2) && levelConnectSectors(level, 2, 1)
+                && levelConnectSectors(level, 2, 3) && levelConnectSectors(level, 3, 4)
+                && levelConnectSectors(level, 4, 0),
+            "terrain-accel: joined the 0-2-1 channel and side rooms");
+
+        const auto order = [&](const std::vector<std::int32_t>& selected)
+        {
+            return levelOrderFlowingWaterChain(level, selected);
+        };
+        const auto channel = order({ 2, 1, 0 });
+        check(channel.ok && channel.sectorChain == std::vector<std::int32_t>{ 0, 2, 1 }
+                && order({ 0, 1, 2 }).sectorChain == channel.sectorChain,
+            "terrain-accel: follow selected adjoins regardless of sector or selection order");
+        check(order({ 4, 0, 1, 2 }).sectorChain == std::vector<std::int32_t>{ 1, 2, 0, 4 },
+            "terrain-accel: the lower endpoint starts the chain even if an interior index is smaller");
+        check(order({ 2 }).sectorChain == std::vector<std::int32_t>{ 2 },
+            "terrain-accel: a single sector remains a valid channel");
+
+        Level flowing = level;
+        FlowingWaterOptions options{};
+        options.sectorChain = channel.sectorChain;
+        const auto flowsAlongX = [&](const double speed)
+        {
+            return levelBuildFlowingWaterChannel(flowing, options).ok
+                && std::abs(flowing.sectors[0].thrust.x - speed) < kGeometryEpsilon
+                && std::abs(flowing.sectors[2].thrust.x - speed) < kGeometryEpsilon
+                && std::abs(flowing.sectors[1].thrust.x - speed) < kGeometryEpsilon;
+        };
+        check(flowsAlongX(options.thrustSpeed), "terrain-accel: all three sectors push downstream");
+        std::reverse(options.sectorChain.begin(), options.sectorChain.end());
+        check(flowsAlongX(-options.thrustSpeed), "terrain-accel: explicit reverse order reverses every thrust");
+
+        const auto rejected = [&](const std::vector<std::int32_t>& selected)
+        {
+            const auto result = order(selected);
+            return !result.ok && result.sectorChain.empty() && !result.error.empty();
+        };
+        check(rejected({ 0, 1 }), "terrain-accel: an unselected middle sector disconnects the channel");
+        check(rejected({ 0, 1, 2, 3 }), "terrain-accel: a fork has no unique flow path");
+        check(rejected({ 0, 2, 3, 4 }), "terrain-accel: a loop has no flow endpoints");
+        check(rejected({}) && rejected({ 0, 0 }) && rejected({ -1 }) && rejected({ 5 }),
+            "terrain-accel: reject empty, duplicate and invalid sector indices");
+
+        const auto& faces = level.sectors[0].surfaces;
+        const auto portal = std::find_if(faces.begin(), faces.end(), [](const Surface& face)
+        {
+            return face.adjoin && face.adjoin->sector == 2;
+        });
+        check(portal != faces.end(), "terrain-accel: found the first channel portal");
+        if ( portal != faces.end() )
+        {
+            const SurfaceRef from{ 0, static_cast<std::int32_t>(portal - faces.begin()) };
+            const auto peer = *portal->adjoin;
+            auto& mirror = level.sectors[2].surfaces[static_cast<std::size_t>(peer.surface)].adjoin;
+            mirror.reset();
+            check(rejected({ 0, 2, 1 }), "terrain-accel: a one-way adjoin cannot connect a channel");
+            mirror = SurfaceRef{ 0, from.surface + 1 };
+            check(rejected({ 0, 2, 1 }), "terrain-accel: the mirror must return to the exact source face");
+            mirror = from;
+            check(levelCleaveSurface(level, from, { 0, 1, 0 }, 4.0, 2.0, 0.0)
+                    && order({ 0, 1, 2 }).sectorChain == channel.sectorChain,
+                "terrain-accel: two portals to the same sector count as one neighbor");
+        }
+    }
+
+    // 3c. Exercise the chain length limit with just the reciprocal surface references.
+    {
+        Level level{};
+        std::vector<std::int32_t> selected;
+        for ( std::int32_t index = 0; index < 65; ++index )
+        {
+            selected.push_back(index);
+            auto& faces = level.newSector().surfaces;
+            faces.resize(2);
+            if ( index > 0 )
+            {
+                faces[0].adjoin = SurfaceRef{ index - 1, 1 };
+                level.sectors[static_cast<std::size_t>(index - 1)].surfaces[1].adjoin = SurfaceRef{ index, 0 };
+            }
+        }
+        check(!levelOrderFlowingWaterChain(level, selected).ok, "terrain-accel: reject more than 64 sectors");
+        selected.pop_back();
+        check(levelOrderFlowingWaterChain(level, selected).sectorChain == selected,
+            "terrain-accel: accept the full 64-sector channel");
+        selected.erase(selected.begin() + 30);
+        const auto split = levelOrderFlowingWaterChain(level, selected);
+        check(!split.ok && split.sectorChain.empty() && !split.error.empty(),
+            "terrain-accel: two separate paths cannot produce a partial channel");
     }
 
     // 4. Three-point sector cleave (valid diagonal plane cleaves; collinear triple refuses cleanly)

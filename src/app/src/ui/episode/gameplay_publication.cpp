@@ -1,6 +1,7 @@
 #include "ui/episode/gameplay_publication.hpp"
 
 #include "../../../../core/src/assets/atomic_file_write.hpp"
+#include "sed/assets/resource_locator.hpp"
 #include <QCryptographicHash>
 #include <QFile>
 #include <QJsonArray>
@@ -10,6 +11,7 @@
 #include <QSaveFile>
 
 #include <algorithm>
+#include <cstring>
 #include <string_view>
 #include <memory>
 #include <set>
@@ -24,7 +26,7 @@ using Staged = assets::detail::StagedAssetFile;
 constexpr qsizetype maxFileBytes = 16 * 1024 * 1024;
 constexpr qsizetype maxPlanBytes = 32 * 1024 * 1024;
 constexpr qsizetype maxJournalBytes = 48 * 1024 * 1024;
-constexpr std::size_t maxFiles = 32;
+constexpr std::size_t maxFiles = 66; // Up to 64 shards, the intact wall and its COG.
 
 QString pathString(const fs::path& path)
 {
@@ -344,6 +346,48 @@ void publishGameplayFiles(const fs::path& project, const fs::path& recovery,
         }
         throw;
     }
+}
+
+void publishGeneratedGameplayFiles(const fs::path& project, const fs::path& recovery,
+                                   const assets::ResourceLocator& resources,
+                                   const std::vector<GameplayFileChange>& files)
+{
+    if ( std::ranges::none_of(resources.roots(), [&](const auto& root)
+        {
+            std::error_code ec;
+            return fs::equivalent(root, project, ec);
+        }) )
+    {
+        throw std::runtime_error("Add the episode directory to the project resource roots before generating files.");
+    }
+    const auto verify = [&](bool published)
+    {
+        for ( const auto& file : files )
+        {
+            if ( file.previousSha256 || !file.nextBytes || file.nextBytes->empty() || !familyAsset(file.relativePath) )
+            {
+                throw std::runtime_error("Expected a generated project asset.");
+            }
+            const auto name = file.relativePath.filename().string();
+            const auto& bytes = *file.nextBytes;
+            bool tooLarge = false;
+            const auto effective = resources.tryReadBinary(name, bytes.size(), tooLarge);
+            if ( !published && !effective && !tooLarge )
+            {
+                continue;
+            }
+            if ( !effective || effective->size() != bytes.size()
+                || std::memcmp(effective->data(), bytes.data(), bytes.size()) != 0 )
+            {
+                throw std::runtime_error("Check the project resource paths for " + name +
+                    (published ? ". Generated files were retained but lookup failed."
+                               : ". A different asset already uses this name."));
+            }
+        }
+    };
+    verify(false);
+    publishGameplayFiles(project, recovery, files);
+    verify(true);
 }
 
 bool recoverGameplayFiles(const fs::path& project, const fs::path& recovery)

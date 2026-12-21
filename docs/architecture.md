@@ -1160,6 +1160,8 @@ Key concepts:
 - IJIM prefers `InstallDir/Resource` as the disk root when present
 - DroidWorks discovers GOB resources in the exact order `dwMin.gob`, `dwHD.gob`, `dwCD.gob`; GOO is rejected rather
   than treated as a DroidWorks archive
+- the resource locator includes the level directory. For a level directly in `jkl/` it adds the parent as a
+  fallback for sibling `cog/` and `3do/` folders, preserving the priority of existing roots for the same relative path
 - mounted archives are opened as `sed::assets::GobArchive`
 - the generic resource picker is parameterized by `ResourcePickerKind`
 

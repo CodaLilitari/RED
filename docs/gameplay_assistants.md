@@ -36,6 +36,26 @@ editor reads them from the project resources (add the game's `Res2.gob`), and th
 `red_goals.cog` and `red_cutscene.cog`. The editor saves them in the project's `cog` folder. From the agent,
 `assistant-script <name> <new.cog>` (MCP `sed_assistant_script`) writes them. Both compile cleanly for JK and MotS.
 
+## Destructible walls and flowing water
+
+Save the level before using these tools. In a standard episode, put the level in `jkl/`. RED searches its
+parent project folder after configured roots and the level directory, so it can find sibling `3do/` and `cog/`
+folders after reopening. For a custom layout, include the episode folder in the project's resource roots.
+
+- **Map > GeoSith Gameplay Assistants > Make Destructible Wall** turns the selected wall sectors into a
+  breakable Thing. Choose 8–64 shards. RED writes the intact model and every shard to `3do/` and the damage
+  script to `cog/`. The script spawns up to 24 shards. Existing names in the level are preserved. RED adds
+  numbered suffixes when another wall or an existing reference uses a template, model or script name.
+- **Sector > Build Flowing Water Channel** follows the adjoins between selected sectors. Choose the upstream
+  end in the direction dialog. The lower-numbered endpoint comes first by default. Select one continuous
+  path of up to 64 sectors, excluding side branches. Break loops into open paths and repair broken adjoins
+  before trying again. A single sector uses the positive X direction. RED writes the flow script to `cog/`.
+
+Both actions use the same project file recovery and Undo behavior described above. If a different project
+file or mounted asset has a generated name, RED stops before placing anything. Check the conflicting name
+and resource search order. Undo keeps generated files on disk. Running the tool again can reuse identical
+files. Save the edited level to keep the placement.
+
 ## The five assistants
 
 To mount an independent button directly against a collision face on an architectural 3DO, use
