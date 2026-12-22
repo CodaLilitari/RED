@@ -65,7 +65,7 @@ The places tried lie on a grid. Its `step` is the finest of 0.075, 0.11, 0.16, 0
 
 - **Look at `reach` first.** The check says nothing about rooms it did not reach. If `roomsReached` is well below
   `roomsWithFloor`, a script probably takes the player there: name its exit in `alsoFrom`.
-- **An empty list is not proof.** Each face is tried from up to 96 places. A gap that only shows from a few spots can
+- **An empty list is not proof.** Each face is tried with 96 lines of sight. A gap that only shows from a few spots can
   be missed, and one that never looks wider than `gapDegrees` is left out.
 - **Only the stored level is read.** COG scripts, moving Things on their way, lower levels of detail, sprites and
   characters are outside the check. So are walls that a script removes and openings that it closes.

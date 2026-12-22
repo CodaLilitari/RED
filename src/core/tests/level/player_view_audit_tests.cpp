@@ -358,27 +358,47 @@ void testGapSeenFromAJump()
 
 void testViewNeedsRoomForThePlayer()
 {
-    // The crate opens into a slot between two blocks, and shows its back only from in there.
-    const auto seen = [](const std::string& name, const double width)
+    // Part of a passage's south wall is a panel that is only drawn from the far side.
+    const auto seen = [](const std::string& name, const double north, const double south, const char* collide)
     {
         Stage stage(name);
         const auto room = stage.addRoom({ -2.0, -2.0, 0.0 }, { 2.0, 2.0, 1.0 });
-        const double side = width / 2.0;
-        stage.addBox("north", { { -0.5, side, 0.0 }, { 0.5, side + 0.2, 1.0 } });
-        stage.addBox("west", { { -0.5, -side - 0.2, 0.0 }, { -0.1, -side, 1.0 } });
-        stage.addBox("east", { { 0.1, -side - 0.2, 0.0 }, { 0.5, -side, 1.0 } });
-        stage.addBox("crate", { { -0.1, -side - 0.2, 0.0 }, { 0.1, -side, 1.0 }, kNorth });
+        stage.addBox("north", { { -0.5, north, 0.0 }, { 0.5, north + 0.2, 1.0 } });
+        stage.addBox("west", { { -0.5, south - 0.2, 0.0 }, { -0.1, south, 1.0 } });
+        stage.addBox("east", { { 0.1, south - 0.2, 0.0 }, { 0.5, south, 1.0 } });
+        stage.addBox(
+            "panel", { { -0.1, south, 0.0 }, { 0.1, south + 0.01, 1.0 }, ~kSouth }, { { "collide", collide } });
         stage.place("walkplayer", room, { -1.5, -1.5, 0.12 });
-        for ( const char* block : { "north", "west", "east", "crate" } )
+        for ( const char* part : { "north", "west", "east", "panel" } )
         {
-            stage.place(block, room, { 0.0, 0.0, 0.0 });
+            stage.place(part, room, { 0.0, 0.0, 0.0 });
         }
+        // From the passage's ends the panel is a sliver, and from beside it most of the view.
         sed::level::PlayerViewOptions options{};
-        options.gapDegrees = 40.0;
+        options.gapDegrees = 50.0;
         return !stage.audit(options).gaps.empty();
     };
-    check(seen("passage", 0.20), "passage: the player looks into the open crate");
-    check(!seen("slot", 0.11), "slot: too narrow for the player to look from");
+    check(seen("passage", 0.10, -0.10, "3"), "passage: the player looks out through the panel");
+    check(!seen("slot", 0.055, -0.055, "3"), "slot: too narrow for the player to look from");
+    check(seen("panel", 0.09, -0.05, "3"), "solid panel at the player's shoulder: they look out through it");
+    check(!seen("curtain", 0.09, -0.05, "0"), "curtain at the player's shoulder: their head is through it already");
+}
+
+void testLongFaceSeenFromItsEnd()
+{
+    // A low wall shows its undrawn side beside its west end only. Its middle is far off from there.
+    Stage stage("wall");
+    const auto room = stage.addRoom({ -2.0, -2.0, 0.0 }, { 4.4, 2.0, 1.0 });
+    stage.addBox("wall", { { -0.8, 0.0, 0.0 }, { 4.2, 0.01, 0.3 }, ~kSouth });
+    stage.addBox("cover", { { -0.1, 0.02, 0.0 }, { 4.4, 2.0, 1.0 } });
+    stage.place("walkplayer", room, { -1.5, 1.5, 0.12 });
+    stage.place("wall", room, { 0.0, 0.0, 0.0 });
+    stage.place("cover", room, { 0.0, 0.0, 0.0 });
+    sed::level::PlayerViewOptions options{};
+    options.gapDegrees = 50.0;
+    const auto gaps = stage.audit(options).gaps;
+    check(gaps.size() == 1u && gaps.front().eye.x < 0.0 && gaps.front().degrees > 90.0,
+        "long wall: from beside its end it fills the view");
 }
 
 void testInsideAHollowModel()
@@ -399,6 +419,48 @@ void testInsideAHollowModel()
             "tent: names the Thing and a point of view inside it");
     }
     check(!report.gaps.empty() && report.gaps.front().eye.y > 0.0, "tent: it is still seen through from outside");
+}
+
+void testInsideANarrowModel()
+{
+    // Every side is within a hand's width, as in a hollow pier with an open back.
+    const auto inside = [](const std::string& name, const char* collide)
+    {
+        Stage stage(name);
+        const auto room = stage.addRoom({ -2.0, -2.0, 0.0 }, { 2.0, 2.0, 1.0 });
+        stage.addBox("pier", { { -0.07, -0.1, 0.0 }, { 0.07, 0.1, 1.0 }, kNorth }, { { "collide", collide } });
+        stage.place("walkplayer", room, { -1.5, 1.5, 0.12 });
+        stage.place("pier", room, { 0.0, 0.0, 0.0 });
+        return stage.audit().inside.size();
+    };
+    check(inside("pier", "3") == 1u, "hollow pier: the player gets inside it");
+    check(inside("pipe", "0") == 0u, "pipe the player walks through: nobody is inside it");
+}
+
+void testCoveredBacksAreNotInside()
+{
+    // A crate without a north side fills an alcove, so all the player sees through from
+    // inside it is its south side. Its other sides lie on walls that the game draws.
+    const auto run = [](const std::string& name, const bool blocks)
+    {
+        Stage stage(name);
+        const auto room = stage.addRoom({ -2.0, -2.0, 0.0 }, { 2.0, 2.0, 1.0 });
+        stage.addBox("crate", { { -0.1, -0.2, 0.0 }, { 0.1, 0.0, 1.0 }, kNorth });
+        stage.addBox("west", { { -0.5, -0.2, 0.0 }, { -0.1, 0.0, 1.0 } });
+        stage.addBox("east", { { 0.1, -0.2, 0.0 }, { 0.5, 0.0, 1.0 } });
+        stage.place("walkplayer", room, { -1.5, 1.5, 0.12 });
+        stage.place("crate", room, { 0.0, 0.0, 0.0 });
+        if ( blocks )
+        {
+            stage.place("west", room, { 0.0, 0.0, 0.0 });
+            stage.place("east", room, { 0.0, 0.0, 0.0 });
+        }
+        return stage.audit();
+    };
+    check(run("booth", false).inside.size() == 1u, "crate in the open: the player is inside it");
+    const auto alcove = run("alcove", true);
+    check(alcove.inside.empty(), "crate in an alcove: the blocks beside it cover its sides");
+    check(alcove.gaps.size() == 1u && alcove.gaps.front().face == 2, "crate in an alcove: only its south side is open");
 }
 
 void testInsideAMovingModel()
@@ -1052,7 +1114,10 @@ int main()
     testOpenModelIsSeenThrough();
     testGapSeenFromAJump();
     testViewNeedsRoomForThePlayer();
+    testLongFaceSeenFromItsEnd();
     testInsideAHollowModel();
+    testInsideANarrowModel();
+    testCoveredBacksAreNotInside();
     testInsideAMovingModel();
     testThinTrim();
     testGapSeenThroughAWindow();

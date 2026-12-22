@@ -735,26 +735,32 @@ std::vector<Eye> chooseEyes(const Scene& scene, Reach& reach, const PlayerViewOp
         backs.clear();
         std::size_t total = 0;
         std::size_t clear = 0;
+        bool dipped = false;
         for ( const TVector& direction : directions )
         {
             const auto [prop, distance] = scene.backOnLine(eye.room, eye.at, direction, kLargestModel);
             if ( prop >= 0 )
             {
+                const bool solid = scene.props()[static_cast<std::size_t>(prop)].solid;
                 ++backs[prop];
                 ++total;
-                clear += distance > 2.0 * kPlayerRadius ? 1u : 0u;
+                clear += (solid || distance > 2.0 * kPlayerRadius) ? 1u : 0u;
+                dipped = dipped || (!solid && distance < kPlayerRadius);
             }
         }
+        // A head that dips into trim the player can walk through is neither
+        // inside a model nor a view anyone would complain about.
         if ( total <= enclosed )
         {
-            outside.push_back(eye);
+            if ( !dipped )
+            {
+                outside.push_back(eye);
+            }
             continue;
         }
         const auto most = std::max_element(backs.begin(), backs.end(),
             [](const auto& left, const auto& right) { return left.second < right.second; });
         const Prop& prop = scene.props()[static_cast<std::size_t>(most->first)];
-        // A head that dips into a thin trim is neither inside a model nor a
-        // view anyone would complain about.
         if ( clear <= enclosed || prop.moves )
         {
             continue;
@@ -800,6 +806,11 @@ public:
             }
         }
         middle = area > 0.0 ? along({}, sum, 1.0 / area) : corners_.front();
+        for ( const TVector& corner : corners_ )
+        {
+            const TVector out = less(corner, middle);
+            radius = std::max(radius, std::sqrt(dot(out, out)));
+        }
     }
 
     /** Point number `k`, kept a little inside the edges. */
@@ -842,6 +853,8 @@ public:
     TVector normal{};
     TVector middle{};
     double area{};
+    /** From the middle to the farthest corner. */
+    double radius{};
 
 private:
     std::vector<TVector> corners_{};
@@ -896,7 +909,8 @@ private:
 };
 
 /** Keeps the nearest candidates and an even spread of the rest. */
-void thinOut(std::vector<std::pair<double, std::int32_t>>& candidates, const std::size_t closest, const std::size_t others)
+void thinOut(
+    std::vector<std::pair<double, std::int32_t>>& candidates, const std::size_t closest, const std::size_t others)
 {
     if ( candidates.size() <= closest + others )
     {
@@ -904,6 +918,9 @@ void thinOut(std::vector<std::pair<double, std::int32_t>>& candidates, const std
     }
     const auto split = candidates.begin() + static_cast<std::ptrdiff_t>(closest);
     std::nth_element(candidates.begin(), split, candidates.end());
+    // Each half comes back in an order of the library's own, and the order
+    // decides which point of the face an eye looks at.
+    std::sort(candidates.begin(), split);
     std::sort(split, candidates.end(), [](const auto& left, const auto& right) { return left.second < right.second; });
     const std::size_t rest = candidates.size() - closest;
     for ( std::size_t k = 0; k < others; ++k )
@@ -918,7 +935,8 @@ void findGaps(const Scene& scene, const std::vector<Eye>& eyes, const PlayerView
 {
     constexpr std::size_t kNear = 32;
     constexpr std::size_t kFarViews = 64;
-    constexpr std::size_t kMinViews = 8;
+    /** Lines drawn to a face. With fewer eyes than that, each looks at several points of it. */
+    constexpr std::size_t kLines = kNear + kFarViews;
     const double half = options.gapDegrees * std::numbers::pi / 360.0;
     const double smallest = 2.0 * std::numbers::pi * (1.0 - std::cos(half));
     const EyeMap map(eyes);
@@ -942,13 +960,20 @@ void findGaps(const Scene& scene, const std::vector<Eye>& eyes, const PlayerView
             }
             const Patch patch(face, prop.pose);
             candidates.clear();
-            map.visitNear(patch.middle, std::sqrt(patch.area / smallest),
+            const double beside = 2.0 * patch.radius;
+            map.visitNear(patch.middle, std::max(std::sqrt(patch.area / smallest), beside),
                 [&](const std::int32_t e, const Eye& eye)
                 {
                     const TVector way = less(patch.middle, eye.at);
                     const double behind = dot(way, patch.normal);
                     const double sqr = dot(way, way);
-                    if ( behind > 0.005 && patch.area * behind > smallest * sqr * std::sqrt(sqr) && !own.holds(eye.at) )
+                    if ( behind <= 0.005 || own.holds(eye.at) )
+                    {
+                        return;
+                    }
+                    // The distance to the middle tells how wide a face looks, but not from right beside it.
+                    if ( sqr < beside * beside ? patch.solidAngle(eye.at) > smallest
+                                               : patch.area * behind > smallest * sqr * std::sqrt(sqr) )
                     {
                         candidates.emplace_back(sqr, e);
                     }
@@ -961,8 +986,7 @@ void findGaps(const Scene& scene, const std::vector<Eye>& eyes, const PlayerView
 
             PlayerViewGap gap{};
             double widest = 0.0;
-            const std::size_t tries = std::max(candidates.size(), kMinViews);
-            for ( std::size_t k = 0; k < tries; ++k )
+            for ( std::size_t k = 0; k < kLines; ++k )
             {
                 const Eye& eye = eyes[static_cast<std::size_t>(candidates[k % candidates.size()].second)];
                 const TVector target = patch.point(k);

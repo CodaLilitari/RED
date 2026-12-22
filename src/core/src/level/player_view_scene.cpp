@@ -5,6 +5,7 @@
 #include <functional>
 #include <numeric>
 #include <span>
+#include <tuple>
 #include <utility>
 
 #include "sed/assets/3do.hpp"
@@ -437,22 +438,30 @@ std::int32_t TriangleTree::split(const std::int32_t first, const std::int32_t co
     node.first = first;
     node.count = count;
     nodes_.push_back(node);
+    const TVector size = less(box.hi, box.lo);
+    const int side = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+    // Standard libraries leave equal elements, and each half, in an order of
+    // their own. Settling both gives every build the same tree and report.
+    const auto before = [side](const Triangle& left, const Triangle& right)
+    {
+        const double one = axis(left.a, side) + axis(left.b, side) + axis(left.c, side);
+        const double two = axis(right.a, side) + axis(right.b, side) + axis(right.c, side);
+        if ( one != two || left.face != right.face )
+        {
+            return one != two ? one < two : left.face < right.face;
+        }
+        // Triangles of one face share their first corner.
+        return std::tie(left.b.x, left.b.y, left.b.z) < std::tie(right.b.x, right.b.y, right.b.z);
+    };
+    const auto begin = triangles_.begin() + first;
     constexpr std::int32_t kLeaf = 4;
     if ( count <= kLeaf )
     {
+        std::sort(begin, begin + count, before);
         return index;
     }
-    const TVector size = less(box.hi, box.lo);
-    const int side = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
-    const auto begin = triangles_.begin() + first;
     const std::int32_t half = count / 2;
-    std::nth_element(begin, begin + half, begin + count,
-        [side](const Triangle& left, const Triangle& right)
-        {
-            const double one = axis(left.a, side) + axis(left.b, side) + axis(left.c, side);
-            const double two = axis(right.a, side) + axis(right.b, side) + axis(right.c, side);
-            return one == two ? left.face < right.face : one < two;
-        });
+    std::nth_element(begin, begin + half, begin + count, before);
     const std::int32_t left = split(first, half);
     const std::int32_t right = split(first + half, count - half);
     Node& parent = nodes_[static_cast<std::size_t>(index)];
@@ -1172,12 +1181,12 @@ std::pair<std::int32_t, double> Scene::backOnLine(
 {
     const Hit first = drawn_.nearest(drawnRoot_, eye, direction, kTouch, limit,
         [&](const Triangle& candidate) { return touches(face(candidate).prop, room); });
-    if ( !first )
+    // A wall or another model's front up to the same spot is what the player sees there.
+    if ( !first || !seesPast(room, eye, direction, first.distance + kTouch) )
     {
         return { -1, limit };
     }
-    const Face& own = face(drawn_.triangle(first.triangle));
-    return { shows(own, direction) ? -1 : own.prop, first.distance };
+    return { face(drawn_.triangle(first.triangle)).prop, first.distance };
 }
 
 } // namespace sed::level::player_view

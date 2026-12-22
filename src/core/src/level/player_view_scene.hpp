@@ -467,7 +467,7 @@ public:
      */
     [[nodiscard]] bool seesPast(std::int32_t room, const TVector& eye, const TVector& direction, double limit,
         std::int32_t prop = -1, double at = 0.0) const;
-    /** The prop whose undrawn back is the first model face on a line, and how far off, or -1. */
+    /** The prop whose undrawn back a line meets before anything drawn, and how far off, or -1. */
     [[nodiscard]] std::pair<std::int32_t, double> backOnLine(
         std::int32_t room, const TVector& eye, const TVector& direction, double limit) const;
 
