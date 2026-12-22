@@ -5,6 +5,7 @@
 #include "atomic_output.hpp"
 #include "agent_basic_operations.hpp"
 #include "agent_parity_operations.hpp"
+#include "agent_player_view.hpp"
 #include "agent_entity_operations.hpp"
 #include "agent_query_details.hpp"
 #include "agent_model_lighting.hpp"
@@ -9225,6 +9226,33 @@ sed::assets::Templates loadOptionalTemplatesFromRequest(const Json& request)
     return templates;
 }
 
+Json cmdPlayerViewAudit(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 2 )
+        fail(kExitUsage, "player-view-audit requires <level> [request.json|-]");
+    const Json request = args.size() == 2 ? readRequest(args[1]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "player-view-audit request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "playerViewUnsupportedGame",
+            "player-view-audit knows the movement and drawing rules of Jedi Knight and Mysteries of the Sith only");
+
+    auto parsed = parsePlayerViewRequest(request, doc.level);
+    const auto templates = loadOptionalTemplatesFromRequest(request);
+    bool hasResources = false;
+    const auto resources = buildOptionalResourceLocator(request, hasResources);
+    parsed.options.templates = &templates;
+    parsed.options.resources = hasResources ? &resources : nullptr;
+    Json out = playerViewReportJson(sed::level::auditPlayerView(doc.level, parsed.options), doc.level, parsed);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("player-view-audit"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    return out;
+}
+
 sed::assets::RgbaImage makeSolidRgbaImage(std::int32_t width, std::int32_t height, std::array<std::uint8_t, 4> rgba)
 {
     sed::assets::RgbaImage img{};
@@ -16538,6 +16566,7 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "statistics") return cmdStatistics(args);
     if (command == "level-metrics") return cmdLevelMetrics(args);
     if (command == "craft-audit") return cmdCraftAudit(args);
+    if (command == "player-view-audit") return cmdPlayerViewAudit(args);
     if (command == "uv-align-edge") return cmdUvAlignEdge(args);
     if (command == "carve-polygon") return cmdCarvePolygon(args);
     if (command == "hollow-block") return cmdHollowBlock(args);

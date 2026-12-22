@@ -307,7 +307,7 @@ void campaignRoutes(const fs::path& outside)
 void catalogAndDiscovery()
 {
     const std::set<std::string> expected{
-        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_model_lint",
+        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_player_view_audit", "sed_model_lint",
         "sed_uv_align_edge", "sed_carve_polygon", "sed_hollow_block", "sed_split_oversized_faces",
         "sed_light_loss_cuts", "sed_cog_wiring_graph", "sed_template_provenance", "sed_mat_convert_16bit", "sed_export_floorplan",
         "sed_thing_resize", "sed_surface_stamp_decal", "sed_terrain_bake_atlas",
@@ -1511,6 +1511,37 @@ void communityParityRoutes()
         check(sed_agent::toJsonString(mcpCraft) == sed_agent::toJsonString(cliCraft)
                 && mcpCraft.find("craftScore") != nullptr && mcpCraft.find("grade") != nullptr,
             "sed_craft_audit matches CLI craft-audit output byte-for-byte");
+
+        // sed_player_view_audit CLI <-> MCP byte-for-byte parity, and its files stay in the workspace
+        const auto mcpView = call("sed_player_view_audit", object(R"({"path":"level.jkl"})"));
+        const auto cliView = sed_agent::runCommand("player-view-audit", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpView) == sed_agent::toJsonString(cliView)
+                && mcpView.find("reach") != nullptr && mcpView.find("counts") != nullptr,
+            "sed_player_view_audit matches CLI player-view-audit output byte-for-byte");
+        writeFile(g_workspace / "view_assets.gob", sed::assets::buildGobBytes({ { "misc\\readme.txt", "ok" } }));
+        Json viewRequest = object(R"({"schemaVersion":1,"gobs":["view_assets.gob"],"climb":1.2,"limit":3})");
+        const auto mcpViewSet = call("sed_player_view_audit", requestArgs("level.jkl", viewRequest));
+        viewRequest.object.at("gobs").array.at(0) = Json::makeString((g_workspace / "view_assets.gob").string());
+        const auto viewRequestFile = g_workspace / "view_request.json";
+        writeFile(viewRequestFile, sed_agent::toJsonString(viewRequest));
+        const auto cliViewSet = sed_agent::runCommand(
+            "player-view-audit", { (g_workspace / "level.jkl").string(), viewRequestFile.string() });
+        check(sed_agent::toJsonString(mcpViewSet) == sed_agent::toJsonString(cliViewSet)
+                && mcpViewSet.object.at("settings").object.at("climb").number == 1.2,
+            "sed_player_view_audit passes its settings on");
+        (void)call("sed_player_view_audit", object(R"({"path":"level.jkl","request":[]})"), true);
+        (void)call("sed_player_view_audit", object(R"({"path":"level.jkl","request":{"unknown":1}})"), true);
+        for ( const char* key : { "gobs", "resourceRoots", "templateSource" } )
+        {
+            const auto away = Json::makeString((g_workspace.parent_path() / "outside.dat").string());
+            Json request = Json::makeObject();
+            Json list = Json::makeArray();
+            list.array.push_back(away);
+            request.set(key, std::string(key) == "templateSource" ? away : list);
+            check(stringField(call("sed_player_view_audit", requestArgs("level.jkl", request), true), "code")
+                    == "outsideWorkspace",
+                std::string("sed_player_view_audit keeps ") + key + " inside the workspace");
+        }
 
         // Batch A + Batch B CLI <-> MCP parity routes
         const auto mcpCogWiring = call("sed_cog_wiring_graph", object(R"({"path":"level.jkl"})"));

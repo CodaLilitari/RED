@@ -1,5 +1,6 @@
 #include "agent_model_native.hpp"
 #include "agent_map_requirements.hpp"
+#include "agent_player_view.hpp"
 #include "agent_schema.hpp"
 #include "sed/level/ray_lighting.hpp"
 #include "agent_campaign.hpp"
@@ -1325,6 +1326,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "key-apply", "red-agent key-apply <input.key> <request.json|-> <expected-output-sha256> <new-output.key>", "Publish a fresh KEY after recomputing and matching the reviewed hash." },
         { "level-metrics", "red-agent level-metrics <level>", "Compute read-only structural level health metrics (lighting contrast, shadow coverage, verticality, sector graph loops, asset variety, and spawn/pickup density)." },
         { "craft-audit", "red-agent craft-audit <level> [request.json|-]", "Run the quantitative Anti-1997 Craft Critic combining Massassi 3,680-level benchmarks with Lumen Cistern traps (lighting contrast, interpolation loss, ambient floor, 3DO seams, double-tint, texel density, T-junctions, 24-corner proximity, sky mips, ramp/stair physics, MP TYPE 2 & spare slots)." },
+        { "player-view-audit", "red-agent player-view-audit <level> [request.json|-]", "Walk a JK or MotS level from its player starts and report what a player meets there: models they can see through or get inside, walls that do not stop them, pickups sharing a spot, stored model light lost with distance and, for MotS, light the original game shows differently." },
         { "lower-split-cogs", "red-agent lower-split-cogs <level> <request.json|-> [new-output.jkl]", "Lower split logical COG bindings into retail-valid JK/MotS placed COGs and generated .cog scripts; optionally publish a fresh lowered JKL." },
         { "play-from-here", "red-agent play-from-here <level> <x> <y> <z> <yawDeg> <new-output.jkl>", "Export a test-ready JKL copy with walkplayer positioned at (x, y, z, yawDeg) and EF_DoNotExport guides stripped, without mutating the source level." },
         { "cog-trace-parse", "red-agent cog-trace-parse <trace.txt> [expected-revision]", "Parse bounded OpenJKDF2/OpenMotS runtime cogtrace/cogstatus captures into structured breakpoint and status JSON." },
@@ -2338,6 +2340,34 @@ Json mapRequirementsSchema()
     return result;
 }
 
+Json playerViewAuditRequestSchema()
+{
+    const auto templates = choice("oneOf", { text(1),
+        object({ { "path", text(1) }, { "sha256", hash() } }, { "path", "sha256" }) });
+    Json result = object({ { "schemaVersion", numeric(1, 1, true) }, { "inputSha256", hash() },
+        { "resourceRoots", described(array(text(1)), "Folders with the level's 3DO models and MAT textures.") },
+        { "gobs", described(array(text(1)),
+            "GOB or GOO archives. The last one wins, so name the level's own after the stock ones.") },
+        { "templateSource", described(templates, "Templates for a project that does not hold its own.") },
+        { "alsoFrom", described(array(index(), 0, kMaxPlayerViewStarts),
+            "Things to start from besides player starts, such as a teleporter's exit.") } });
+    for ( const PlayerViewNumber& number : playerViewNumbers() )
+    {
+        Json rule = described(numeric(number.minimum, number.maximum, number.whole), number.description);
+        if ( number.standard > 0.0 )
+        {
+            rule.set("default", Json::makeNumber(number.standard));
+        }
+        result.object.at("properties").set(number.name, std::move(rule));
+    }
+    result.set("$schema", Json::makeString(std::string(kDialect)));
+    result.set("title", Json::makeString("RED player view audit request"));
+    result.set("x-runtimeConstraints", Json::makeString(
+        "alsoFrom entries must exist in the level. Without resourceRoots or gobs only rooms and pickups are checked. "
+        "The check reads the stored level and never runs the game."));
+    return result;
+}
+
 Json focusedSchema(const std::string& topic)
 {
     if ( topic == "campaign-check" )
@@ -2347,6 +2377,10 @@ Json focusedSchema(const std::string& topic)
     if ( topic == "map-requirements" )
     {
         return mapRequirementsSchema();
+    }
+    if ( topic == "player-view-audit" )
+    {
+        return playerViewAuditRequestSchema();
     }
     if ( topic == "model-native" )
     {

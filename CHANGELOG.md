@@ -1,5 +1,13 @@
 # Change Log
 
+## Unreleased
+
+- **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
+  a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
+  share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original
+  game lights differently. 131 `red-agent` CLI commands and 129 `red-mcp` tools; no editor menu yet.
+  [Player view audit](docs/player_view_audit.md)
+
 ## 0.11.0
 
 [Download RED 0.11.0 for Windows x64 and Linux x86_64](https://github.com/CodaLilitari/RED/releases/tag/v0.11.0).

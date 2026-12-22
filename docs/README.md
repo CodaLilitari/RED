@@ -9,6 +9,7 @@ must also follow [AGENTS.md](../AGENTS.md).
 [Visual capture comparison](visual_capture_comparison.md), [transparency review](transparency_review.md),
 [walkway clearance](walkway_clearance.md) and the [Lumen-grade craft workflow](lumen_grade_workflow.md) cover lighting
 comparisons, retail draw order, movement-space checks and quantitative level-craft gates.
+[Player view audit](player_view_audit.md) checks a finished level from the places a player can reach.
 
 [Product roadmap](product_roadmap.md) tracks approved work, implementation evidence, dependencies and acceptance gates.
 

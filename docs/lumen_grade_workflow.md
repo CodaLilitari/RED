@@ -113,6 +113,10 @@ play far beyond 1997 box-room defaults.
   - Require **`errorCount == 0`** (`0` visible `dflt.mat`, `0` surfaces `> 24`
     corners, `0` sky MATs with `> 1` mip, `0` MATs with `> 4` mips, `TYPE 2` on MP).
   - Aim for **`grade == "lumen"`** (`craftScore >= 80`).
+- Run **`red-agent player-view-audit <level> request.json`** (or MCP **`sed_player_view_audit`**) with the same
+  archives, and look at every row of `walkThrough`, `inside`, `gapModels` and `overlappingPickups`. `craft-audit`
+  measures the rooms; this checks what a player sees and touches in them. See
+  [Player view audit](player_view_audit.md).
 - Verify COG compilation (`cog-compile --strict`) and archive packaging
   (`package-plan` -> `package-apply`), then inspect baked software and indexed
   8-bit snapshots (`snapshot` with `lighting: "baked"` and `renderProfile: "indexed8bit"`).

@@ -20,6 +20,7 @@ data flow, equations, parity boundaries, upstream source concordance, and mainte
   - [Surface, sector, and 3DO inputs](#surface-sector-and-3do-inputs)
   - [Ordinary 3DO asset lighting](#ordinary-3do-asset-lighting)
   - [MotS ARCHLIGHTING authoring and preview](#mots-archlighting-authoring-and-preview)
+    - [Which engines show ARCH light](#which-engines-show-arch-light)
     - [Interactive ARCHLIGHTING viewport submode](#interactive-archlighting-viewport-submode)
   - [Runtime Thing and Sector records](#runtime-thing-and-sector-records)
 - [Viewport and authored light modes](#viewport-and-authored-light-modes)
@@ -307,6 +308,21 @@ The existing Mono formula remains `light.color.intensity() * light.intensity * f
 white-only and RGB-only sources. Non-finite supplied source values are refused before publication, and retained legacy
 RGB range never changes the result. These generated channels are added to the preserved authored baseline, retaining
 the existing repeat-bake and removal behavior.
+
+#### Which engines show ARCH light
+
+The original Mysteries of the Sith reads the records but never draws with them. It sets a placed Thing's record index
+and then copies the template over it, which puts the index back to `-1`. Every Arch Thing there keeps the light stored
+in its model. The original game also treats Things with flag `0x8` in two ways of its own:
+
+- With 3D acceleration it adds the light stored in the model twice.
+- Without 3D acceleration it draws the model with no depth test, so a room drawn later can cover it.
+
+Engines that keep the index show the records, as the
+[OpenJKDF2-MotS-Fixes](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes) fork does. A level for both needs light in
+the model as well as in the record, and a look at the result in both. A model that only has to keep its stored light at
+a distance can use flag `0x4000000` instead of `0x8`. The [player view audit](player_view_audit.md) lists the Things
+concerned under `motsLight`.
 
 #### Interactive ARCHLIGHTING viewport submode
 
