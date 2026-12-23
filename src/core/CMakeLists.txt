@@ -173,7 +173,6 @@ add_library(sed_core
   src/assets/tpl.cpp
   src/assets/template_provenance.cpp
   src/assets/mat_palette_check.cpp
-  src/assets/level_fog.cpp
   src/assets/jkgm_pbr.cpp
   src/assets/wav.cpp
   src/assets/model_articulation_tools.cpp
@@ -198,6 +197,7 @@ add_library(sed_core
   src/level/player_view_audit.cpp
   src/level/player_view_scene.cpp
   src/level/level_fog.cpp
+  src/level/level_fog_scaffold.cpp
   src/level/coop_audit.cpp
   src/level/mp_flow_audit.cpp
   src/level/openjkdf2_verify.cpp
@@ -964,7 +964,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
     src/assets/model_articulation_tools.cpp
     src/assets/par_authoring.cpp
     src/assets/gltf_level_export.cpp
-    src/assets/level_fog.cpp
+    src/level/level_fog_scaffold.cpp
     src/assets/jkgm_pbr.cpp
     src/level/sky_panorama_tools.cpp
     src/level/engine_profile.cpp

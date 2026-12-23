@@ -5642,7 +5642,7 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
                                         const sed::render::SnapshotLighting lighting,
                                         const bool drawPlayerStarts, const bool indexed,
                                         const sed::render::UvDiagnosticMode uvDiagnosticMode = sed::render::UvDiagnosticMode::none,
-                                        const std::optional<sed::assets::LevelFogEntry>& levelFog = std::nullopt,
+                                        const std::optional<sed::level::LevelFogEntry>& levelFog = std::nullopt,
                                         const std::int32_t levelFogSector = -1,
                                         const bool levelFogUnderwater = false)
 {
@@ -6424,11 +6424,11 @@ Json cmdSnapshot(const std::vector<std::string>& args)
         out.set("colormapTints", std::move(rendered.colormapTints));
     if ( levelFog )
     {
-        const auto evaluatedFog = sed::assets::evaluateLevelFog(
+        const auto evaluatedFog = sed::level::evaluateLevelFog(
             *levelFog, fogSector, fogUnderwater, static_cast<float>(camera.position.z));
         out.set("fogApplied", Json::makeBool(true));
         out.set("fogLevelKey", Json::makeString(fogLevelKey));
-        out.set("fogMode", Json::makeString(std::string(sed::assets::levelFogModeName(evaluatedFog.mode))));
+        out.set("fogMode", Json::makeString(std::string(sed::level::levelFogModeName(evaluatedFog.mode))));
         out.set("fogSector", Json::makeNumber(fogSector));
         out.set("fogUnderwater", Json::makeBool(fogUnderwater));
     }

@@ -1,9 +1,9 @@
 #pragma once
 
 #include "agent_json.hpp"
-#include "sed/assets/level_fog.hpp"
 #include "sed/geometry.hpp"
 #include "sed/level.hpp"
+#include "sed/level/level_fog.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -39,7 +39,7 @@ Json cmdJkgmPbr(const std::vector<std::string>& args);
  * Resolves optional `fogJson` / `fogLevelKey` / `fogSector` / `fogUnderwater`
  * snapshot request options into a `LevelFogEntry` for software depth-fog preview.
  */
-std::optional<sed::assets::LevelFogEntry> resolveSnapshotFogOption(
+std::optional<sed::level::LevelFogEntry> resolveSnapshotFogOption(
     const Json& request,
     const sed::Level& level,
     const std::filesystem::path& levelPath,

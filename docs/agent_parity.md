@@ -73,7 +73,7 @@ with the agent's equivalent where there is one.
 | Spatial COG Wiring Overlay / Reverse Lookup | `cog-wiring-graph` (`sed_cog_wiring_graph`) | covered |
 | Template Provenance & Inheritance Inspector | `template-provenance` (`sed_template_provenance`) | covered |
 | Indexed MAT Palette Check & 16-bit RGB565 Promotion (optional tint, fullbright share) | `mat-convert-16bit` (`sed_mat_convert_16bit`) | covered |
-| Modern Graphics Per-Level Depth Fog (`misc/fog.json`) & Snapshot Fog Preview | `fog-author` (`sed_fog_author`), `snapshot` `fogJson` (`sed_snapshot`) | covered (CLI/MCP + software preview; viewport toggle unlocked when level fog config is attached) |
+| Modern Graphics Per-Level Depth Fog (`misc/fog.json`) & Snapshot Fog Preview | `fog-author` (`sed_fog_author`), `snapshot` `fogJson` (`sed_snapshot`) | covered (CLI/MCP + software preview); the 3D view of the editor does not draw this fog yet |
 | Modern Graphics JKGM PBR Sidecar Pipeline (`metadata.json`, MD5 signatures, level audit, MAT+CMP scaffold) | `jkgm-pbr` (`sed_jkgm_pbr`) | covered (agent and MCP; [Modern Graphics authoring](modern_graphics_authoring.md)) |
 | Tools > Material Authoring (8-bit indexed, 16-bit RGB565, 16-bit ARGB1555 cutout, up to `2048×2048` with 1-mip UV advisory) | `mat-create` (`sed_mat_create`) | covered |
 | MotS to Jedi Knight Lighting Reduction & ARCH Model Bake | `mots-jk-light` (`sed_mots_jk_light`), `model-arch-bake` (`sed_model_arch_bake`) | covered (agent and MCP only; no editor dialog) |

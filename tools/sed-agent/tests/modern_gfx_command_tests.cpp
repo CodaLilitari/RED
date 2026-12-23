@@ -3,7 +3,6 @@
 #include "sed/assets/cmp.hpp"
 #include "sed/assets/jkgm_pbr.hpp"
 #include "sed/assets/jkl.hpp"
-#include "sed/assets/level_fog.hpp"
 #include "sed/assets/mat.hpp"
 #include "sed/assets/mat_write.hpp"
 #include "sed/assets/png.hpp"
@@ -26,6 +25,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -388,6 +388,172 @@ void testFogAuthorCommands(const fs::path& root, const fs::path& levelPath)
     check(sedSnapRes.find("fogLevelKey") && sedSnapRes.find("fogLevelKey")->str == "my_arena.jkl"
             && sedSnapRes.find("fogMode") && sedSnapRes.find("fogMode")->str == "exp2",
         "snapshot from .sed resolves my_arena.jkl in multi-level fog.json");
+}
+
+// Files as hand edits and other tools leave them. Every expected value was read out of the engine's own fog reader,
+// sithFog.cpp of OpenJKDF2-MotS-Fixes, so fog-author must give the same.
+void testFogAuthorReadsLikeTheEngine(const fs::path& root, const fs::path& levelPath)
+{
+    const auto file = [](const std::string& levels)
+    {
+        return R"({"schemaVersion":1,"levels":{)" + levels + "}}";
+    };
+    const auto withSectors = [&](const std::string& sectors)
+    {
+        return file(R"("test_modern.jkl":{"mode":"linear","start":1,"end":40,"sectors":{)" + sectors + "}}");
+    };
+    const std::string lowerName = R"("test_modern.jkl":{"mode":"linear","start":1,"end":11})";
+    const std::string mixedName = R"("Test_Modern.JKL":{"mode":"linear","start":1,"end":12})";
+    struct Case
+    {
+        const char* about;
+        std::string text;
+        int sector;
+        double start;
+        double end;
+    };
+    const std::vector<Case> cases{
+        { "overlapping ranges apply in the text order of their keys", withSectors(R"("6-18":{"end":18},"10-22":{"end":22})"),
+            12, 1.0, 18.0 },
+        { "overlapping ranges do not depend on their order in the file",
+            withSectors(R"("10-22":{"end":22},"6-18":{"end":18})"), 12, 1.0, 18.0 },
+        { "a byte order mark is read over", "\xEF\xBB\xBF" + withSectors(""), 0, 1.0, 40.0 },
+        { "of a member written twice the last one counts",
+            file(R"("test_modern.jkl":{"mode":"linear","start":1,"end":9,"end":15})"), 0, 1.0, 15.0 },
+        { "of two names for one level the last in text order counts", file(lowerName + "," + mixedName), 0, 1.0, 11.0 },
+        { "two names for one level do not depend on their order in the file", file(mixedName + "," + lowerName), 0, 1.0,
+            11.0 },
+        { "a sector key may have a plus sign", withSectors(R"("+4":{"end":14})"), 4, 1.0, 14.0 },
+        { "a sector range may hold spaces before its numbers", withSectors(R"(" 4- 9":{"end":19})"), 7, 1.0, 19.0 },
+        { "of two keys for one sector only the last in text order applies",
+            withSectors(R"("04":{"end":14},"4":{"start":3})"), 4, 3.0, 40.0 },
+        { "two keys for one sector do not depend on their order in the file",
+            withSectors(R"("4":{"start":3},"04":{"end":14})"), 4, 3.0, 40.0 },
+    };
+    const fs::path fogPath = root / "engine-rules-fog.json";
+    const fs::path request = root / "engine-rules-req.json";
+    for ( const Case& item : cases )
+    {
+        writeBytes(fogPath, item.text);
+        Json r = Json::makeObject();
+        r.set("action", Json::makeString("evaluate"));
+        r.set("fogPath", Json::makeString(fogPath.string()));
+        r.set("levelKey", Json::makeString("test_modern.jkl"));
+        Json ev = Json::makeObject();
+        ev.set("sector", Json::makeNumber(item.sector));
+        r.set("evaluate", std::move(ev));
+        writeBytes(request, sed_agent::toJsonString(r));
+        const Json res = sed_agent::runCommand("fog-author", { request.string() });
+        const Json* evaluated = res.find("evaluated");
+        const Json* profile = evaluated ? evaluated->find("profile") : nullptr;
+        const Json* start = profile ? profile->find("start") : nullptr;
+        const Json* end = profile ? profile->find("end") : nullptr;
+        check(start && end && std::fabs(start->number - item.start) < 1e-4 && std::fabs(end->number - item.end) < 1e-4,
+            std::string("fog-author evaluate: ") + item.about);
+    }
+
+    // The preview reads the file by the same rules.
+    const auto preview = [&](const std::string& name, const std::string& fog)
+    {
+        const fs::path png = root / (name + ".png");
+        const fs::path req = root / (name + ".req.json");
+        const fs::path json = root / (name + ".fog.json");
+        writeBytes(json, fog);
+        writeBytes(req,
+            R"({"width":64,"height":64,"camera":{"position":[0,-3.2,2.0],"target":[0,3.8,2.0]},"fullbright":true,)"
+            R"("fogSector":12,"fogUnderwater":false,"fogJson":)"
+                + sed_agent::toJsonString(Json::makeString(json.string())) + "}");
+        (void)sed_agent::runCommand("snapshot", { levelPath.string(), req.string(), png.string() });
+        return readBytes(png);
+    };
+    const std::string wins = preview("engine-rules-wins", withSectors(R"("6-18":{"color":[255,0,0],"end":3})"));
+    const std::string loses = preview("engine-rules-loses", withSectors(R"("10-22":{"color":[0,0,255],"end":6})"));
+    const std::string both = preview("engine-rules-both",
+        withSectors(R"("6-18":{"color":[255,0,0],"end":3},"10-22":{"color":[0,0,255],"end":6})"));
+    check(wins != loses && both == wins, "snapshot fog of overlapping ranges is the one the engine draws");
+}
+
+void testFogAuthorRequestsAndNames(const fs::path& root, const fs::path& levelPath)
+{
+    const auto run = [&](const std::string& request)
+    {
+        const fs::path path = root / "fog-names-req.json";
+        writeBytes(path, request);
+        return path.string();
+    };
+    const auto text = [](const std::string& value) { return sed_agent::toJsonString(Json::makeString(value)); };
+    const std::string level = R"("levelPath":)" + text(levelPath.string());
+
+    // The limits of the request's schema hold: a value the engine would clamp is refused, not changed.
+    for ( const char* base : { R"({"end":20000})", R"({"density":-1})", R"({"color":[300,0,0]})", R"({"color":[0.1,0.2]})",
+              R"({"mode":"thick"})", R"({"enabled":1})", R"({"fogEnd":5})", R"([5])" } )
+    {
+        check(runExpectExit("fog-author", { run(R"({"action":"scaffold",)" + level + R"(,"base":)" + base + "}") })
+                == sed_agent::kExitUsage,
+            std::string("fog-author scaffold refuses base ") + base);
+    }
+    const Json scaffold = sed_agent::runCommand("fog-author",
+        { run(R"({"action":"scaffold",)" + level + R"(,"base":{"end":12.5,"color":[51,102,153]}})") });
+    const Json* rows = scaffold.find("levels");
+    const Json* base = rows && rows->array.size() == 1u ? rows->array[0].find("base") : nullptr;
+    check(base && base->find("end")->number == 12.5 && base->find("color")->array[1].number == 0.4,
+        "fog-author scaffold keeps base fields and reports them as written");
+    check(scaffold.find("fogJson") && scaffold.find("fogJson")->str.find("\"end\": 12.5") != std::string::npos,
+        "fog-author scaffold returns the text it would write");
+
+    // The engine finds fog by the level's own file name, so an entry under another name leaves the level clear.
+    const auto codes = [&](const std::string& levels)
+    {
+        const Json res = sed_agent::runCommand("fog-author",
+            { run(R"({"action":"validate",)" + level + R"(,"fogText":)" + text(R"({"schemaVersion":1,"levels":{)" + levels + "}}")
+                + "}") });
+        std::string out{};
+        for ( const Json& row : res.find("diagnostics")->array )
+        {
+            out += row.find("code")->str + ' ';
+        }
+        return out;
+    };
+    const std::string other = R"("other.jkl":{"start":1,"end":10,"sectors":{"99":{"end":5}}})";
+    const std::string single = codes(other);
+    check(single.find("fogNoEntryForLevel") != std::string::npos && single.find("fogSectorMissing") != std::string::npos,
+        "fog-author validate says that a single entry is for another level, and checks it all the same");
+    check(codes(other + R"(,"third.jkl":{})").find("fogNoEntryForLevel") != std::string::npos,
+        "fog-author validate says that no entry is for the level");
+    check(codes(R"("test_modern.jkl":{"start":1,"end":10})").find("fogNoEntryForLevel") == std::string::npos,
+        "fog-author validate finds the level's own entry");
+
+    // Numbers no level or camera can have are refused before they are used.
+    for ( const char* evaluate : { R"({"sector":3000000000})", R"({"cameraZ":1e300})", R"({"distance":1e300})",
+              R"({"distance":-1})", R"({"surfaceClass":"glass"})" } )
+    {
+        check(runExpectExit("fog-author", { run(R"({"action":"evaluate","fogText":)"
+                  + text(R"({"schemaVersion":1,"levels":{"a.jkl":{}}})") + R"(,"evaluate":)" + evaluate + "}") })
+                == sed_agent::kExitUsage,
+            std::string("fog-author refuses evaluate ") + evaluate);
+    }
+    const fs::path farRequest = root / "fog-far-sector.req.json";
+    writeBytes(farRequest,
+        R"({"width":64,"height":64,"camera":{"position":[0,-3.2,2.0],"target":[0,3.8,2.0]},"fogSector":3000000000,)"
+        R"("fogJson":{"schemaVersion":1,"levels":{"a.jkl":{}}}})");
+    check(runExpectExit("snapshot", { levelPath.string(), farRequest.string(), (root / "fog-far-sector.png").string() })
+            == sed_agent::kExitUsage,
+        "snapshot refuses a fogSector no level can have");
+
+    // Editor project extensions normalize cleanly to canonical .jkl level keys.
+    for ( const auto& [name, key] : { std::pair{ "jkl/My_Arena.SED", "my_arena.jkl" },
+              std::pair{ "C:\\levels\\Map02.JED", "map02.jkl" }, std::pair{ "sub/old.ned", "old.jkl" },
+              std::pair{ "01narshadda.jkl", "01narshadda.jkl" }, std::pair{ "bare_map", "bare_map.jkl" },
+              std::pair{ "ctf_v1.2", "ctf_v1.2.jkl" }, std::pair{ "ctf_v1.2.sed", "ctf_v1.2.jkl" } } )
+    {
+        const Json res = sed_agent::runCommand("fog-author",
+            { run(R"({"action":"scaffold",)" + level + R"(,"levelKey":)" + text(name) + "}") });
+        check(res.find("levels")->array.size() == 1u && res.find("levels")->array[0].find("levelKey")->str == key,
+            std::string("fog-author reads the level name ") + name + " as " + key);
+    }
+    check(runExpectExit("fog-author", { run(R"({"action":"scaffold",)" + level + R"(,"levelKey":"jkl/"})") })
+            == sed_agent::kExitUsage,
+        "fog-author refuses a level key without a name");
 }
 
 void testJkgmPbrCommands(const fs::path& root, const fs::path& levelPath)
@@ -784,6 +950,8 @@ int main()
         }
         testSchemaDiscovery();
         testFogAuthorCommands(root, levelPath);
+        testFogAuthorReadsLikeTheEngine(root, levelPath);
+        testFogAuthorRequestsAndNames(root, levelPath);
         testJkgmPbrCommands(root, levelPath);
         testMatCreateArgb1555AndHiRes(root);
         testSnapshotDepthFog(root, levelPath);

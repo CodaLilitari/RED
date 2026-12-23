@@ -3,45 +3,35 @@
 RED provides end-to-end authoring, validation, auditing, and preview for the OpenJKDF2-MotS-Fixes Modern Graphics
 stack while keeping retail JKDF2/MotS compatibility explicit and separate.
 
-Core logic lives in Qt-free `sed_core` (`level_fog.{hpp,cpp}`, `jkgm_pbr.{hpp,cpp}`, `mat_write.{hpp,cpp}`,
-`software_snapshot.{hpp,cpp}`) and is exposed identically through `red-agent` CLI, `red-mcp` stdio tools, and
+Core logic lives in Qt-free `sed_core` (`level_fog.{hpp,cpp}`, `level_fog_scaffold.{hpp,cpp}`, `jkgm_pbr.{hpp,cpp}`,
+`mat_write.{hpp,cpp}`, `software_snapshot.{hpp,cpp}`) and is exposed identically through `red-agent` CLI, `red-mcp` stdio tools, and
 **Tools > Material Authoring**.
 
 ## 1. Per-Level Depth Fog (`misc/fog.json`, `schemaVersion: 1`)
 
-OpenJKDF2-MotS-Fixes loads per-level atmospheric depth fog from `misc/fog.json` (maximum size `4 MiB`,
-`sithFog.cpp`). RED parses, validates, evaluates, scaffolds, and previews the exact engine contract via
-`red-agent fog-author` and MCP `sed_fog_author` (schema topic `fog-author`).
+OpenJKDF2-MotS-Fixes draws distance fog from `misc/fog.json`. [Level fog](level_fog.md) is the contract for that
+file: its fields and their ranges, how level names and sector keys match, the order in which the parts of an entry
+apply, what the engine clamps or ignores, and the findings RED reports. Every fog command reads the file through the
+same reader, `level/level_fog.{hpp,cpp}`.
 
-### Engine Profile & Override Precedence
+`fog-profile` writes a level's fog from explicit fields and `fog-check` reports on a whole level. `red-agent
+fog-author` and MCP `sed_fog_author` (schema topic `fog-author`) add a starting point and quick answers:
 
-Each entry under `levels["<map>.jkl"]` (matched case-insensitively by JKL basename) carries:
+- **`scaffold`** reads a `.jkl`, `.sed` or `.jed` level and makes a first entry for it from one of five presets:
+  `mist`, `canyon`, `underwater`, `horror` or `clear`. The distance at which the fog closes follows the level's size.
+  The materials of `CEILING_SKY` and `HORIZON_SKY` surfaces go on `skyMaterials`, and a level with underwater sectors
+  gets `underwater` fields. `base` replaces fields of the preset.
+- **`validate`** reports the findings for a `fogPath` or `fogText`. With a `levelPath` it also checks the level's
+  entry against the level. `valid` is `true` when none of the findings is an error.
+- **`evaluate`** gives the fog for one camera state (`sector`, `underwater` and `cameraZ`) and, for a `distance` and
+  a `surfaceClass`, the share of the surface that the fog replaces (`fogFactor`).
+- **Preview.** `red-agent snapshot` and `sed_snapshot` draw a file's fog into their picture. Pass `"fogJson"`, either
+  the path of a `fog.json` or the JSON object itself. The camera's sector decides the fog, as it does in the game.
+  `fogLevelKey`, `fogSector` and `fogUnderwater` ask for another entry, sector or water state. The picture follows
+  the engine's Classic renderer: fog by distance on the world, `skyFogFactor` on the sky, none on excluded
+  materials. [Renderers](level_fog.md#renderers) lists what its modern world shader does differently.
 
-- `enabled` (`bool`), `mode` (`"linear"`, `"exp2"`, or `"off"`), `radial` (`bool`)
-- `color`: `[r, g, b]` in `[0, 1]` or `[0, 255]` (if any channel exceeds `1.0`, all three divide by `255.0`)
-- `start` (`[-10000, 10000]` JKU), `end` (`[0.001, 10000]` JKU), `density` (`[0, 10]`)
-- `maxOpacity` (`[0, 1]`), `skyFogFactor` (`[0, 1]`), `emissiveAttenuation` (`[0, 1]`), `transitionSec` (`[0, 10]`)
-- `skyMaterials`: material basenames weighted by `skyFogFactor` (in addition to `CEILING_SKY` / `HORIZON_SKY` flags)
-- `excludeMaterials`: material basenames completely exempt from depth fog (`fogFactor = 0`)
-
-Per-camera overrides merge strictly in engine order (`sithFog.cpp`):
-
-1. Level `base` profile
-2. Matching `heightZones[]` (`minZ <= cameraZ <= maxZ`, applied in array order)
-3. Matching `sectors{"4-9": {...}, "12": {...}}` (single sector ID or inclusive `lo-hi` range)
-4. `underwater{...}` when the camera sector carries `SECF_Underwater`
-
-### Level-Aware Scaffolding, Validation & Preview
-
-- **`scaffold`**: Inspects a `.jkl`/`.sed`/`.jed` level, auto-detects `skyMaterials` from `CEILING_SKY` and
-  `HORIZON_SKY` surfaces, auto-populates an `underwater` override when any sector has `SECF_Underwater`, and applies
-  one of five named presets (`mist`, `canyon`, `underwater`, `horror`, `clear`) plus optional `base` field overrides.
-- **`validate`**: Verifies JSON structure, `schemaVersion: 1`, `<= 4 MiB` byte cap, field bounds, sector IDs/ranges
-  against `level.sectors.size()`, and `heightZones` Z ranges against level sector bounds.
-- **`evaluate`**: Resolves the effective `FogProfile` and exact `fogFactor` for a given `{sector, underwater, cameraZ, distance, surfaceClass}` tuple.
-- **`snapshot` depth-fog preview**: Pass `"fogJson"` (either a path to `misc/fog.json` or an inline JSON object),
-  plus optional `fogLevelKey`, `fogSector`, and `fogUnderwater`, to `red-agent snapshot` / `sed_snapshot`. A
-  post-raster depth-fog composite pass shades normal, sky, and excluded pixels identically to `sithFog.cpp`.
+Every `fog-author` result has `fogJson`, the same fog as RED writes it, without members the engine does not read.
 
 ```json
 {
@@ -132,7 +122,7 @@ red-agent jkgm-pbr audit-req.json
 
 ## Evidence Scope
 
-Structural core tests (`sed_level_fog_scaffold`, `sed_jkgm_pbr`, `sed_mat_argb1555_hires`), CLI/MCP parity tests
+Structural core tests (`sed_level_fog`, `sed_level_fog_scaffold`, `sed_jkgm_pbr`, `sed_mat_argb1555_hires`), CLI/MCP parity tests
 (`sed_agent_modern_gfx_command`, `sed_agent_mcp_parity`, `sed_agent_schema_contract`), and Qt GUI tests
 (`sed_app_material_authoring`, `sed_app_tests`) verify JSON parsing, exact `jkgm.cpp` MD5 parity, normal-map polarity
 detection, ARGB1555 binary layout, high-res mip clamping, and depth-fog snapshot compositing. Target-engine appearance

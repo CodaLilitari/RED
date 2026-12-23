@@ -1,13 +1,15 @@
 #include "agent_modern_gfx.hpp"
 
+#include "agent_level_fog.hpp"
 #include "agent_workspace.hpp"
 #include "sed/assets/cmp.hpp"
 #include "sed/assets/jed.hpp"
 #include "sed/assets/jkgm_pbr.hpp"
 #include "sed/assets/jkl.hpp"
-#include "sed/assets/level_fog.hpp"
 #include "sed/assets/png.hpp"
 #include "sed/assets/sed.hpp"
+#include "sed/level/level_fog.hpp"
+#include "sed/level/level_fog_scaffold.hpp"
 #include "sed/text.hpp"
 
 #include <algorithm>
@@ -17,6 +19,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <map>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -36,6 +39,8 @@ constexpr std::size_t kMaxLevelBytes = 64u * 1024u * 1024u;
 constexpr std::size_t kMaxMatBytes = 64u * 1024u * 1024u;
 constexpr std::size_t kMaxCmpBytes = 2u * 1024u * 1024u;
 constexpr std::size_t kMaxPngBytes = 32u * 1024u * 1024u;
+// Heights and distances a request may ask about. No level is this large.
+constexpr double kMaxFogCoordinate = 1.0e6;
 
 [[noreturn]] void failUsage(const std::string& msg, const std::string& code = "modernGfxInvalidRequest")
 {
@@ -81,17 +86,6 @@ sed::Level loadLevelFromPath(const fs::path& path)
     }
 }
 
-std::string severityName(const sed::assets::LevelFogSeverity sev)
-{
-    switch ( sev )
-    {
-        case sed::assets::LevelFogSeverity::Info: return "info";
-        case sed::assets::LevelFogSeverity::Warning: return "warning";
-        case sed::assets::LevelFogSeverity::Error: return "error";
-    }
-    return "error";
-}
-
 std::string severityName(const sed::assets::JkgmSeverity sev)
 {
     switch ( sev )
@@ -101,16 +95,6 @@ std::string severityName(const sed::assets::JkgmSeverity sev)
         case sed::assets::JkgmSeverity::Error: return "error";
     }
     return "error";
-}
-
-Json fogDiagToJson(const sed::assets::LevelFogDiagnostic& d)
-{
-    Json obj = Json::makeObject();
-    obj.set("severity", Json::makeString(severityName(d.severity)));
-    obj.set("code", Json::makeString(d.code));
-    obj.set("path", Json::makeString(d.path));
-    obj.set("message", Json::makeString(d.message));
-    return obj;
 }
 
 Json jkgmDiagToJson(const sed::assets::JkgmDiagnostic& d)
@@ -123,22 +107,23 @@ Json jkgmDiagToJson(const sed::assets::JkgmDiagnostic& d)
     return obj;
 }
 
-Json fogProfileToJson(const sed::assets::LevelFogProfile& p)
+// Every value of a fog, those its mode does not read included.
+Json fogStateToJson(const sed::level::LevelFogState& state)
 {
     Json obj = Json::makeObject();
-    obj.set("enabled", Json::makeBool(p.enabled));
-    obj.set("mode", Json::makeString(std::string(sed::assets::levelFogModeName(p.mode))));
-    obj.set("radial", Json::makeBool(p.radial));
-    Json col = Json::makeArray();
-    col.array = { Json::makeNumber(p.color[0]), Json::makeNumber(p.color[1]), Json::makeNumber(p.color[2]) };
-    obj.set("color", std::move(col));
-    obj.set("start", Json::makeNumber(p.start));
-    obj.set("end", Json::makeNumber(p.end));
-    obj.set("density", Json::makeNumber(p.density));
-    obj.set("maxOpacity", Json::makeNumber(p.maxOpacity));
-    obj.set("skyFogFactor", Json::makeNumber(p.skyFogFactor));
-    obj.set("emissiveAttenuation", Json::makeNumber(p.emissiveAttenuation));
-    obj.set("transitionSec", Json::makeNumber(p.transitionSec));
+    obj.set("enabled", Json::makeBool(state.enabled));
+    obj.set("mode", Json::makeString(std::string(sed::level::levelFogModeName(state.mode))));
+    obj.set("radial", Json::makeBool(state.radial));
+    Json color = Json::makeArray();
+    color.array = { levelFogNumber(state.color.r), levelFogNumber(state.color.g), levelFogNumber(state.color.b) };
+    obj.set("color", std::move(color));
+    obj.set("start", levelFogNumber(state.start));
+    obj.set("end", levelFogNumber(state.end));
+    obj.set("density", levelFogNumber(state.density));
+    obj.set("maxOpacity", levelFogNumber(state.maxOpacity));
+    obj.set("skyFogFactor", levelFogNumber(state.skyFogFactor));
+    obj.set("emissiveAttenuation", levelFogNumber(state.emissiveAttenuation));
+    obj.set("transitionSec", levelFogNumber(state.transitionSec));
     return obj;
 }
 
@@ -163,75 +148,33 @@ Json normalAuditToJson(const sed::assets::JkgmNormalMapAudit& a)
     return obj;
 }
 
-sed::assets::LevelFogPatch parseBaseOverrideObject(const Json& obj)
+// The sector a request names, or -1 for a camera outside every sector.
+std::int32_t fogSectorOf(const Json& value, const std::string& field)
 {
-    if ( !obj.isObject() )
+    if ( value.type != Json::Type::Number || !value.isInteger() || value.number < -1.0
+        || value.number > static_cast<double>(std::numeric_limits<std::int32_t>::max()) )
     {
-        failUsage("fog-author 'base' must be a JSON object");
+        failUsage(field + " must be a sector number, or -1 for none");
     }
-    sed::assets::LevelFogPatch patch{};
-    for ( const auto& [key, val] : obj.object )
+    return static_cast<std::int32_t>(value.number);
+}
+
+// The name a `levelKey` or `fogLevelKey` stands for. Both take a file name with or without its folder and extension.
+std::string fogNameOf(const Json& value, const std::string& field)
+{
+    std::string name = value.type == Json::Type::String ? sed::text::lowerAscii(value.str) : std::string{};
+    if ( name.empty() || name.back() == '/' || name.back() == '\\' )
     {
-        if ( key == "enabled" )
-        {
-            if ( val.type != Json::Type::Bool ) failUsage("fog-author base.enabled must be boolean");
-            patch.enabled = val.boolean;
-        }
-        else if ( key == "mode" )
-        {
-            if ( val.type != Json::Type::String ) failUsage("fog-author base.mode must be linear, exp2, or off");
-            const std::string m = sed::text::lowerAscii(val.str);
-            if ( m == "off" || m == "none" ) patch.mode = sed::assets::LevelFogMode::Off;
-            else if ( m == "linear" ) patch.mode = sed::assets::LevelFogMode::Linear;
-            else if ( m == "exp2" || m == "exp" ) patch.mode = sed::assets::LevelFogMode::Exp2;
-            else failUsage("fog-author base.mode must be linear, exp2, or off");
-        }
-        else if ( key == "radial" )
-        {
-            if ( val.type != Json::Type::Bool ) failUsage("fog-author base.radial must be boolean");
-            patch.radial = val.boolean;
-        }
-        else if ( key == "color" )
-        {
-            if ( val.type != Json::Type::Array || val.array.size() != 3u )
-                failUsage("fog-author base.color must be [r, g, b]");
-            std::array<double, 3> c{};
-            for ( std::size_t i = 0u; i < 3u; ++i )
-            {
-                if ( val.array[i].type != Json::Type::Number || !std::isfinite(val.array[i].number) )
-                    failUsage("fog-author base.color entries must be finite numbers");
-                c[i] = val.array[i].number;
-            }
-            if ( c[0] > 1.0 || c[1] > 1.0 || c[2] > 1.0 )
-            {
-                c[0] /= 255.0; c[1] /= 255.0; c[2] /= 255.0;
-            }
-            patch.color = std::array<float, 3>{
-                static_cast<float>(std::clamp(c[0], 0.0, 1.0)),
-                static_cast<float>(std::clamp(c[1], 0.0, 1.0)),
-                static_cast<float>(std::clamp(c[2], 0.0, 1.0)),
-            };
-        }
-        else if ( key == "start" || key == "end" || key == "density" || key == "maxOpacity"
-                  || key == "skyFogFactor" || key == "emissiveAttenuation" || key == "transitionSec" )
-        {
-            if ( val.type != Json::Type::Number || !std::isfinite(val.number) )
-                failUsage("fog-author base." + key + " must be a finite number");
-            const float f = static_cast<float>(val.number);
-            if ( key == "start" ) patch.start = std::clamp(f, -10000.0f, 10000.0f);
-            else if ( key == "end" ) patch.end = std::clamp(f, 0.001f, 10000.0f);
-            else if ( key == "density" ) patch.density = std::clamp(f, 0.0f, 10.0f);
-            else if ( key == "maxOpacity" ) patch.maxOpacity = std::clamp(f, 0.0f, 1.0f);
-            else if ( key == "skyFogFactor" ) patch.skyFogFactor = std::clamp(f, 0.0f, 1.0f);
-            else if ( key == "emissiveAttenuation" ) patch.emissiveAttenuation = std::clamp(f, 0.0f, 1.0f);
-            else if ( key == "transitionSec" ) patch.transitionSec = std::clamp(f, 0.0f, 10.0f);
-        }
-        else
-        {
-            failUsage("unknown field '" + key + "' in fog-author base override");
-        }
+        failUsage(field + " must be a level's file name, such as canyon.jkl");
     }
-    return patch;
+    // A name typed without its extension may have a dot of its own, as in "ctf_v1.2".
+    constexpr std::array<std::string_view, 4> kLevelExtensions{ ".jkl", ".sed", ".jed", ".ned" };
+    if ( std::none_of(kLevelExtensions.begin(), kLevelExtensions.end(),
+             [&name](const std::string_view extension) { return std::string_view(name).ends_with(extension); }) )
+    {
+        name += ".jkl";
+    }
+    return levelFogNameForPath(name);
 }
 
 std::int32_t findCameraSector(const sed::Level& level, const sed::TVector& pos) noexcept
@@ -302,10 +245,10 @@ Json fogAuthorRequestSchema()
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "sector": { "type": "integer", "minimum": -1, "default": -1 },
+        "sector": { "type": "integer", "minimum": -1, "maximum": 2147483647, "default": -1 },
         "underwater": { "type": "boolean", "default": false },
-        "cameraZ": { "type": "number", "default": 0 },
-        "distance": { "type": "number", "minimum": 0 },
+        "cameraZ": { "type": "number", "minimum": -1000000, "maximum": 1000000, "default": 0 },
+        "distance": { "type": "number", "minimum": 0, "maximum": 1000000 },
         "surfaceClass": { "type": "string", "enum": ["normal", "sky", "exempt"], "default": "normal" }
       }
     }
@@ -404,172 +347,184 @@ Json cmdFogAuthor(const std::vector<std::string>& args)
         level = loadLevelFromPath(levelPath);
     }
 
-    std::string requestedLevelKey{};
-    if ( const Json* lk = request.find("levelKey") )
+    // The entry the request is about: the one it names, or the level file's.
+    std::string levelName{};
+    if ( const Json* key = request.find("levelKey") )
     {
-        if ( lk->type != Json::Type::String || lk->str.empty() )
-            failUsage("fog-author 'levelKey' must be a non-empty string");
-        requestedLevelKey = sed::assets::normalizeFogLevelKey(lk->str);
+        levelName = fogNameOf(*key, "fog-author 'levelKey'");
+    }
+    else if ( level )
+    {
+        levelName = levelFogNameForPath(levelPath.filename().string());
     }
 
-    sed::assets::LevelFogDocument doc{};
-    std::vector<sed::assets::LevelFogDiagnostic> diags{};
-    bool parseOk = true;
-
-    const auto loadFogSource = [&]() -> bool
-    {
-        const Json* fp = request.find("fogPath");
-        const Json* ft = request.find("fogText");
-        if ( fp && ft ) failUsage("fog-author accepts either 'fogPath' or 'fogText', not both");
-        std::string text{};
-        if ( fp )
-        {
-            if ( fp->type != Json::Type::String || fp->str.empty() )
-                failUsage("fog-author 'fogPath' must be a non-empty string");
-            text = readFileBytes(fp->str, sed::assets::kLevelFogMaxJsonBytes + 1u);
-        }
-        else if ( ft )
-        {
-            if ( ft->type != Json::Type::String )
-                failUsage("fog-author 'fogText' must be a string");
-            text = ft->str;
-        }
-        else
-        {
-            return false;
-        }
-        const auto parsed = sed::assets::parseLevelFogJson(text);
-        parseOk = parsed.ok;
-        doc = parsed.document;
-        diags = parsed.diagnostics;
-        return true;
-    };
-
+    std::string fogText{};
     if ( action == "scaffold" )
     {
         if ( !level )
         {
             failUsage("fog-author action='scaffold' requires 'levelPath'");
         }
-        sed::assets::LevelFogScaffoldOptions scOpts{};
-        if ( const Json* pr = request.find("preset") )
+        sed::level::LevelFogScaffoldOptions options{};
+        if ( const Json* value = request.find("preset") )
         {
-            if ( pr->type != Json::Type::String ) failUsage("fog-author 'preset' must be a string");
-            const std::string p = sed::text::lowerAscii(pr->str);
-            if ( p != "mist" && p != "canyon" && p != "underwater" && p != "horror" && p != "clear" )
+            const auto preset = value->type == Json::Type::String
+                ? sed::level::levelFogPresetFromName(sed::text::lowerAscii(value->str))
+                : std::nullopt;
+            if ( !preset )
+            {
                 failUsage("fog-author 'preset' must be mist, canyon, underwater, horror, or clear");
-            scOpts.preset = p;
+            }
+            options.preset = *preset;
         }
-        if ( const Json* b = request.find("base") )
+        if ( const Json* value = request.find("base") )
         {
-            scOpts.baseOverride = parseBaseOverrideObject(*b);
+            options.base = levelFogPatchFromJson(*value, "base");
         }
-        const std::string keyName = requestedLevelKey.empty()
-            ? levelPath.filename().string() : requestedLevelKey;
-        doc = sed::assets::scaffoldLevelFogForLevel(*level, keyName, scOpts);
-        for ( const auto& [k, e] : doc.levels )
+        const sed::level::LevelFogWrite written
+            = sed::level::writeLevelFogDocument({ { levelName, sed::level::scaffoldLevelFog(*level, options) } });
+        if ( !written.ok )
         {
-            auto lDiags = sed::assets::validateLevelFogForLevel(e, *level, k);
-            diags.insert(diags.end(), std::make_move_iterator(lDiags.begin()), std::make_move_iterator(lDiags.end()));
+            failRefusal(written.error, written.errorCode);
         }
+        fogText = written.text;
     }
     else
     {
-        if ( !loadFogSource() )
+        const Json* fogPath = request.find("fogPath");
+        const Json* inlineText = request.find("fogText");
+        if ( fogPath && inlineText )
+        {
+            failUsage("fog-author accepts either 'fogPath' or 'fogText', not both");
+        }
+        if ( !fogPath && !inlineText )
         {
             failUsage("fog-author action='" + action + "' requires 'fogPath' or 'fogText'");
         }
-        if ( parseOk && level )
+        if ( fogPath )
         {
-            std::string targetKey = requestedLevelKey;
-            if ( targetKey.empty() && !levelPath.empty() )
+            if ( fogPath->type != Json::Type::String || fogPath->str.empty() )
             {
-                targetKey = sed::assets::normalizeFogLevelKey(levelPath.filename().string());
+                failUsage("fog-author 'fogPath' must be a non-empty string");
             }
-            if ( !targetKey.empty() && doc.levels.contains(targetKey) )
+            fogText = readFileBytes(fogPath->str, sed::level::kLevelFogMaxFileBytes + 1u);
+        }
+        else
+        {
+            if ( inlineText->type != Json::Type::String )
             {
-                auto lDiags = sed::assets::validateLevelFogForLevel(doc.levels.at(targetKey), *level, targetKey);
-                diags.insert(diags.end(), std::make_move_iterator(lDiags.begin()), std::make_move_iterator(lDiags.end()));
+                failUsage("fog-author 'fogText' must be a string");
             }
-            else if ( doc.levels.size() == 1u )
+            fogText = inlineText->str;
+        }
+    }
+
+    // What the engine makes of the text, a new one's as well as an existing one's.
+    const sed::level::LevelFogDocument document = sed::level::readLevelFogDocument(fogText);
+    std::vector<LevelFogFinding> findings{};
+    for ( const sed::level::LevelFogDiagnostic& finding : document.diagnostics )
+    {
+        findings.emplace_back(finding, "file");
+    }
+    if ( level && document.loads )
+    {
+        const auto named = document.levels.find(levelName);
+        const sed::level::LevelFogEntry* checked = named != document.levels.end() ? &named->second : nullptr;
+        if ( !checked )
+        {
+            std::string message = "the file has no fog for " + levelName + "; this level plays without fog";
+            if ( document.levels.size() == 1u )
             {
-                const auto& [k, e] = *doc.levels.begin();
-                auto lDiags = sed::assets::validateLevelFogForLevel(e, *level, k);
-                diags.insert(diags.end(), std::make_move_iterator(lDiags.begin()), std::make_move_iterator(lDiags.end()));
+                checked = &document.levels.begin()->second;
+                message += ". Its only entry, " + document.levels.begin()->first
+                    + ", was checked instead; name that in 'levelKey' when the level ships under it";
             }
-            else
+            findings.emplace_back(sed::level::LevelFogDiagnostic{ sed::level::LevelFogSeverity::Error,
+                                      "fogNoEntryForLevel", std::move(message), "levels", 0u },
+                "level");
+        }
+        if ( checked )
+        {
+            for ( const sed::level::LevelFogDiagnostic& finding :
+                sed::level::auditLevelFog(*level, *checked).diagnostics )
             {
-                diags.push_back({ sed::assets::LevelFogSeverity::Warning, "fogLevelKeyNotFound", "levels",
-                    "level key '" + targetKey + "' was not found in fog.json; specify 'levelKey' explicitly" });
+                findings.emplace_back(finding, "level");
             }
         }
     }
 
-    bool anyError = !parseOk;
-    for ( const auto& d : diags )
+    // The same fog as RED writes it, without anything the engine does not read.
+    sed::level::LevelFogWrite canonical{};
+    if ( document.loads )
     {
-        if ( d.severity == sed::assets::LevelFogSeverity::Error )
+        canonical = sed::level::writeLevelFogDocument(document.levels);
+        if ( !canonical.ok )
         {
-            anyError = true;
-            break;
+            findings.emplace_back(sed::level::LevelFogDiagnostic{ sed::level::LevelFogSeverity::Warning,
+                                      canonical.errorCode, canonical.error, "", 0u },
+                "file");
         }
     }
+
+    const auto firstError = std::find_if(findings.begin(), findings.end(),
+        [](const LevelFogFinding& finding)
+        { return finding.first.severity == sed::level::LevelFogSeverity::Error; });
+    const bool valid = document.loads && firstError == findings.end();
 
     Json out = Json::makeObject();
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("fog-author"));
     out.set("action", Json::makeString(action));
-    out.set("valid", Json::makeBool(!anyError));
-    out.set("schemaVersion", Json::makeNumber(doc.schemaVersion));
+    out.set("valid", Json::makeBool(valid));
+    out.set("schemaVersion", Json::makeNumber(1));
 
-    Json diagArr = Json::makeArray();
-    for ( const auto& d : diags ) diagArr.array.push_back(fogDiagToJson(d));
-    out.set("diagnostics", std::move(diagArr));
+    bool findingsCut = false;
+    out.set("diagnostics", levelFogFindingsJson(findings, findingsCut));
+    out.set("diagnosticsTruncated", Json::makeBool(findingsCut));
 
     Json levelsArr = Json::makeArray();
-    for ( const auto& [k, e] : doc.levels )
+    for ( const auto& [name, entry] : document.levels )
     {
+        sed::level::LevelFogEntry base{};
+        base.base = entry.base;
         Json row = Json::makeObject();
-        row.set("levelKey", Json::makeString(k));
-        row.set("base", fogProfileToJson(e.base));
-        row.set("hasUnderwater", Json::makeBool(e.underwater.has_value()));
-        row.set("heightZoneCount", Json::makeNumber(static_cast<double>(e.heightZones.size())));
-        row.set("sectorOverrideCount", Json::makeNumber(static_cast<double>(e.sectorOverrides.size())));
-        Json skyArr = Json::makeArray();
-        for ( const auto& sm : e.skyMaterials ) skyArr.array.push_back(Json::makeString(sm));
-        row.set("skyMaterials", std::move(skyArr));
-        Json exclArr = Json::makeArray();
-        for ( const auto& em : e.excludeMaterials ) exclArr.array.push_back(Json::makeString(em));
-        row.set("excludeMaterials", std::move(exclArr));
+        row.set("levelKey", Json::makeString(name));
+        row.set("base", fogStateToJson(sed::level::evaluateLevelFog(base, -1, false, 0.0f)));
+        row.set("hasUnderwater", Json::makeBool(entry.underwater.has_value()));
+        row.set("heightZoneCount", Json::makeNumber(static_cast<double>(entry.heightZones.size())));
+        row.set("sectorOverrideCount", Json::makeNumber(static_cast<double>(entry.sectors.size())));
+        for ( const auto& [field, names] : { std::pair{ "skyMaterials", &entry.skyMaterials },
+                  std::pair{ "excludeMaterials", &entry.excludeMaterials } } )
+        {
+            Json list = Json::makeArray();
+            for ( const std::string& material : *names )
+            {
+                list.array.push_back(Json::makeString(material));
+            }
+            row.set(field, std::move(list));
+        }
         levelsArr.array.push_back(std::move(row));
     }
     out.set("levels", std::move(levelsArr));
 
-    if ( action == "evaluate" && parseOk )
+    if ( action == "evaluate" && document.loads )
     {
-        std::string evalKey = requestedLevelKey;
-        if ( evalKey.empty() && !levelPath.empty() )
-            evalKey = sed::assets::normalizeFogLevelKey(levelPath.filename().string());
-        if ( evalKey.empty() && !doc.levels.empty() )
-            evalKey = doc.levels.begin()->first;
-
-        if ( !doc.levels.contains(evalKey) )
+        const auto evaluatedEntry = levelName.empty() ? document.levels.begin() : document.levels.find(levelName);
+        if ( evaluatedEntry == document.levels.end() )
         {
-            failInput("fog-author evaluate: level key '" + evalKey + "' not found in fog.json");
+            failInput("fog-author evaluate: level key '" + levelName + "' not found in fog.json");
         }
         std::int32_t sectorId = -1;
         bool underwater = false;
         float cameraZ = 0.0f;
         std::optional<float> distance{};
-        sed::assets::LevelFogSurfaceClass surfClass = sed::assets::LevelFogSurfaceClass::Normal;
+        sed::level::LevelFogSurface surface = sed::level::LevelFogSurface::Normal;
         if ( const Json* ev = request.find("evaluate") )
         {
             if ( !ev->isObject() ) failUsage("fog-author 'evaluate' must be an object");
             if ( const Json* s = ev->find("sector") )
             {
-                if ( s->type != Json::Type::Number || !s->isInteger() || s->number < -1.0 )
-                    failUsage("fog-author evaluate.sector must be an integer >= -1");
-                sectorId = static_cast<std::int32_t>(s->number);
+                sectorId = fogSectorOf(*s, "fog-author evaluate.sector");
             }
             if ( const Json* u = ev->find("underwater") )
             {
@@ -578,53 +533,70 @@ Json cmdFogAuthor(const std::vector<std::string>& args)
             }
             if ( const Json* z = ev->find("cameraZ") )
             {
-                if ( z->type != Json::Type::Number || !std::isfinite(z->number) )
-                    failUsage("fog-author evaluate.cameraZ must be a finite number");
+                if ( z->type != Json::Type::Number || !(std::abs(z->number) <= kMaxFogCoordinate) )
+                {
+                    failUsage("fog-author evaluate.cameraZ must be a number from -1000000 to 1000000");
+                }
                 cameraZ = static_cast<float>(z->number);
             }
             if ( const Json* d = ev->find("distance") )
             {
-                if ( d->type != Json::Type::Number || !std::isfinite(d->number) || d->number < 0.0 )
-                    failUsage("fog-author evaluate.distance must be a non-negative finite number");
+                if ( d->type != Json::Type::Number || !(d->number >= 0.0 && d->number <= kMaxFogCoordinate) )
+                {
+                    failUsage("fog-author evaluate.distance must be a number from 0 to 1000000");
+                }
                 distance = static_cast<float>(d->number);
             }
             if ( const Json* sc = ev->find("surfaceClass") )
             {
                 if ( sc->type != Json::Type::String ) failUsage("fog-author evaluate.surfaceClass must be string");
-                const std::string sLower = sed::text::lowerAscii(sc->str);
-                if ( sLower == "normal" ) surfClass = sed::assets::LevelFogSurfaceClass::Normal;
-                else if ( sLower == "sky" ) surfClass = sed::assets::LevelFogSurfaceClass::Sky;
-                else if ( sLower == "exempt" ) surfClass = sed::assets::LevelFogSurfaceClass::Exempt;
-                else failUsage("fog-author evaluate.surfaceClass must be normal, sky, or exempt");
+                const std::string name = sed::text::lowerAscii(sc->str);
+                if ( name == "sky" )
+                {
+                    surface = sed::level::LevelFogSurface::Sky;
+                }
+                else if ( name == "exempt" )
+                {
+                    surface = sed::level::LevelFogSurface::Exempt;
+                }
+                else if ( name != "normal" )
+                {
+                    failUsage("fog-author evaluate.surfaceClass must be normal, sky, or exempt");
+                }
             }
         }
-        const auto resolved = sed::assets::evaluateLevelFog(doc.levels.at(evalKey), sectorId, underwater, cameraZ);
+        const sed::level::LevelFogState resolved
+            = sed::level::evaluateLevelFog(evaluatedEntry->second, sectorId, underwater, cameraZ);
         Json evalOut = Json::makeObject();
-        evalOut.set("levelKey", Json::makeString(evalKey));
+        evalOut.set("levelKey", Json::makeString(evaluatedEntry->first));
         evalOut.set("sector", Json::makeNumber(sectorId));
         evalOut.set("underwater", Json::makeBool(underwater));
         evalOut.set("cameraZ", Json::makeNumber(cameraZ));
-        evalOut.set("profile", fogProfileToJson(resolved));
+        evalOut.set("profile", fogStateToJson(resolved));
         if ( distance )
         {
             evalOut.set("distance", Json::makeNumber(*distance));
-            evalOut.set("fogFactor",
-                Json::makeNumber(sed::assets::computeLevelFogFactor(resolved, *distance, surfClass)));
+            evalOut.set("fogFactor", levelFogNumber(sed::level::levelFogFactor(resolved, *distance, surface)));
         }
         out.set("evaluated", std::move(evalOut));
     }
 
-    const std::string canonicalJson = parseOk ? sed::assets::serializeLevelFogJson(doc) : std::string{};
-    if ( parseOk )
+    if ( canonical.ok )
     {
-        out.set("fogJson", Json::makeString(canonicalJson));
+        out.set("fogJson", Json::makeString(canonical.text));
     }
 
     if ( args.size() == 2u )
     {
-        if ( anyError )
+        if ( !valid )
         {
-            failRefusal("fog-author refuses to write output while validation errors are present", "fogValidationFailed");
+            failRefusal("fog-author refuses to write output while validation errors are present: "
+                    + (firstError != findings.end() ? firstError->first.message : "the engine ignores this fog.json"),
+                "fogValidationFailed");
+        }
+        if ( !canonical.ok )
+        {
+            failRefusal(canonical.error, canonical.errorCode);
         }
         const fs::path outputPath = args[1];
         if ( fs::exists(outputPath) )
@@ -635,10 +607,10 @@ Json cmdFogAuthor(const std::vector<std::string>& args)
         {
             fs::create_directories(outputPath.parent_path());
         }
-        writeNewFileAtomic(outputPath, canonicalJson);
+        writeNewFileAtomic(outputPath, canonical.text);
         out.set("output", Json::makeString(outputPath.string()));
-        out.set("outputSha256", Json::makeString(sha256Hex(canonicalJson)));
-        out.set("bytes", Json::makeNumber(static_cast<double>(canonicalJson.size())));
+        out.set("outputSha256", Json::makeString(sha256Hex(canonical.text)));
+        out.set("bytes", Json::makeNumber(static_cast<double>(canonical.text.size())));
     }
 
     return out;
@@ -1156,7 +1128,7 @@ Json cmdJkgmPbr(const std::vector<std::string>& args)
     return out;
 }
 
-std::optional<sed::assets::LevelFogEntry> resolveSnapshotFogOption(
+std::optional<sed::level::LevelFogEntry> resolveSnapshotFogOption(
     const Json& request,
     const sed::Level& level,
     const fs::path& levelPath,
@@ -1178,7 +1150,7 @@ std::optional<sed::assets::LevelFogEntry> resolveSnapshotFogOption(
         {
             failUsage("snapshot 'fogJson' path must be non-empty");
         }
-        fogText = readFileBytes(fogJson->str, sed::assets::kLevelFogMaxJsonBytes + 1u);
+        fogText = readFileBytes(fogJson->str, sed::level::kLevelFogMaxFileBytes + 1u);
     }
     else if ( fogJson->isObject() )
     {
@@ -1189,48 +1161,40 @@ std::optional<sed::assets::LevelFogEntry> resolveSnapshotFogOption(
         failUsage("snapshot 'fogJson' must be a path string or an inline misc/fog.json object");
     }
 
-    const auto parsed = sed::assets::parseLevelFogJson(fogText);
-    if ( !parsed.ok )
+    const sed::level::LevelFogDocument document = sed::level::readLevelFogDocument(fogText);
+    if ( !document.loads )
     {
-        std::string msg = "snapshot invalid fogJson";
-        if ( !parsed.diagnostics.empty() ) msg += ": " + parsed.diagnostics.front().message;
-        failInput(msg);
+        const auto reason = std::find_if(document.diagnostics.begin(), document.diagnostics.end(),
+            [](const sed::level::LevelFogDiagnostic& finding)
+            { return finding.severity == sed::level::LevelFogSeverity::Error; });
+        failInput("snapshot invalid fogJson: "
+            + (reason != document.diagnostics.end() ? reason->message : "the engine ignores this fog.json"));
     }
 
-    std::string key{};
-    if ( const Json* lk = request.find("fogLevelKey") )
+    std::string name{};
+    if ( const Json* key = request.find("fogLevelKey") )
     {
-        if ( lk->type != Json::Type::String || lk->str.empty() )
-            failUsage("snapshot 'fogLevelKey' must be a non-empty string");
-        key = sed::assets::normalizeFogLevelKey(lk->str);
+        name = fogNameOf(*key, "snapshot 'fogLevelKey'");
     }
     else if ( !levelPath.empty() )
     {
-        key = sed::assets::normalizeFogLevelKey(levelPath.filename().string());
+        name = levelFogNameForPath(levelPath.filename().string());
     }
-
-    const sed::assets::LevelFogEntry* entry = nullptr;
-    if ( !key.empty() && parsed.document.levels.contains(key) )
+    auto entry = document.levels.find(name);
+    if ( entry == document.levels.end() && document.levels.size() == 1u )
     {
-        entry = &parsed.document.levels.at(key);
-        outResolvedLevelKey = key;
+        entry = document.levels.begin();
     }
-    else if ( parsed.document.levels.size() == 1u )
+    if ( entry == document.levels.end() )
     {
-        outResolvedLevelKey = parsed.document.levels.begin()->first;
-        entry = &parsed.document.levels.begin()->second;
+        failInput("snapshot fogJson has no entry matching level '" + name + "'; set 'fogLevelKey'");
     }
-    else
-    {
-        failInput("snapshot fogJson has no entry matching level '" + key + "'; set 'fogLevelKey'");
-    }
+    outResolvedLevelKey = entry->first;
 
     outSectorId = findCameraSector(level, cameraPos);
     if ( const Json* fsJson = request.find("fogSector") )
     {
-        if ( fsJson->type != Json::Type::Number || !fsJson->isInteger() || fsJson->number < -1.0 )
-            failUsage("snapshot 'fogSector' must be an integer >= -1");
-        outSectorId = static_cast<std::int32_t>(fsJson->number);
+        outSectorId = fogSectorOf(*fsJson, "snapshot 'fogSector'");
     }
 
     outUnderwater = false;
@@ -1244,7 +1208,7 @@ std::optional<sed::assets::LevelFogEntry> resolveSnapshotFogOption(
         outUnderwater = fuJson->boolean;
     }
 
-    return *entry;
+    return entry->second;
 }
 
 } // namespace sed_agent

@@ -44,11 +44,10 @@
   - Registry now exposes 138 patch operations, 141 `red-agent` CLI commands, and 139 `red-mcp` tools (`100%` CLI↔MCP
     parity). [Co-op, MP flow, and OpenJKDF2 MCP verification](docs/coop_mp_and_mcp_verification.md)
 - **Modern Graphics authoring (`fog-author`, `jkgm-pbr`, ARGB1555 & high-res MATs).**
-  - Per-level depth fog (`misc/fog.json`, `schemaVersion: 1`): `fog-author` (`sed_fog_author`) validates, scaffolds
-    (auto-detecting `CEILING_SKY`/`HORIZON_SKY` `skyMaterials` and `SECF_Underwater` overrides), and evaluates ordered
-    `base -> heightZones -> sectors -> underwater` profiles matching OpenJKDF2-MotS-Fixes `sithFog.cpp`, while
-    `snapshot` (`sed_snapshot`) gains optional `fogJson` post-raster depth-fog preview and JKDF2/MotS viewports unlock
-    fog preview when a level fog config is attached.
+  - Per-level depth fog (`misc/fog.json`): `fog-author` (`sed_fog_author`) makes a level's first fog from one of five
+    presets, with `skyMaterials` from its sky surfaces and `underwater` fields for its underwater sectors, and answers
+    what fog one camera state gets. `snapshot` (`sed_snapshot`) draws a file's fog into its picture with `fogJson`.
+    Both read the file the way `fog-check` does. The 3D view of the editor does not draw this fog yet.
   - JKGM PBR sidecar pipeline (`jkgm/materials/<pack>/metadata.json`): `jkgm-pbr` (`sed_jkgm_pbr`) validates metadata
     and OpenGL `+Y` tangent-space normal maps, computes exact `jkgm.cpp` `replaces_signatures` MD5 digests for 8-bit and
     16-bit MATs, audits levels against `std3D_sceneInferPbrDefaults` misleading names, Vulkan Phase 3

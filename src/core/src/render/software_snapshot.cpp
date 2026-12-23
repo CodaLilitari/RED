@@ -361,7 +361,7 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
     std::vector<std::uint8_t> fogClassBuf{};
     if ( options.levelFog )
     {
-        fogClassBuf.assign(zbuffer.size(), static_cast<std::uint8_t>(assets::LevelFogSurfaceClass::Normal));
+        fogClassBuf.assign(zbuffer.size(), static_cast<std::uint8_t>(sed::level::LevelFogSurface::Normal));
     }
     // `only` set: the blended pass, drawing that one deferred surface.
     const auto drawSector = [&](const Sector& sector, const UvCoordinateSpace uvSpace,
@@ -476,10 +476,10 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
                 && !(surface.surfaceFlags & (SF_SkyHorizon | SF_SkyCeiling))
                 && ((diagMode == UvDiagnosticMode::ruler && material && !material->image.empty())
                     || diagMode == UvDiagnosticMode::asymmetricF);
-            const assets::LevelFogSurfaceClass surfaceFogClass = options.levelFog
-                ? assets::classifyLevelFogMaterial(
+            const sed::level::LevelFogSurface surfaceFogClass = options.levelFog
+                ? sed::level::levelFogSurface(
                     *options.levelFog, surface.material, (surface.surfaceFlags & (SF_SkyHorizon | SF_SkyCeiling)) != 0)
-                : assets::LevelFogSurfaceClass::Normal;
+                : sed::level::LevelFogSurface::Normal;
             if (material || indexed) ++result.materialsUsed; else ++result.materialsMissing;
 
             std::vector<ViewVertex> poly{};
@@ -801,11 +801,12 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
 
     if ( options.levelFog )
     {
-        const assets::LevelFogProfile fog = assets::evaluateLevelFog(
+        const sed::level::LevelFogState fog = sed::level::evaluateLevelFog(
             *options.levelFog, options.levelFogSector, options.levelFogUnderwater,
             static_cast<float>(cam.position.z));
-        if ( fog.enabled && fog.mode != assets::LevelFogMode::Off )
+        if ( fog.enabled )
         {
+            const std::array<float, 3> fogColor{ fog.color.r, fog.color.g, fog.color.b };
             for ( int y = 0; y < options.height; ++y )
             {
                 const double ndcY = 1.0 - ((static_cast<double>(y) + 0.5) / static_cast<double>(options.height)) * 2.0;
@@ -815,7 +816,7 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
                     const std::size_t pi = static_cast<std::size_t>(y)
                         * static_cast<std::size_t>(options.width) + static_cast<std::size_t>(x);
                     if ( !std::isfinite(zbuffer[pi]) ) continue;
-                    const auto surfClass = static_cast<assets::LevelFogSurfaceClass>(fogClassBuf[pi]);
+                    const auto surfClass = static_cast<sed::level::LevelFogSurface>(fogClassBuf[pi]);
                     double fogDist = zbuffer[pi];
                     if ( fog.radial && !cam.orthographic )
                     {
@@ -823,13 +824,13 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
                         const double rx = ndcX * tanH;
                         fogDist = zbuffer[pi] * std::sqrt(1.0 + rx * rx + ry * ry);
                     }
-                    const float factor = assets::computeLevelFogFactor(fog, static_cast<float>(fogDist), surfClass);
+                    const float factor = sed::level::levelFogFactor(fog, static_cast<float>(fogDist), surfClass);
                     if ( factor <= 0.0f ) continue;
                     const double f = static_cast<double>(factor);
                     for ( std::size_t ch = 0u; ch < 3u; ++ch )
                     {
                         const double src = static_cast<double>(pixels[pi * 4u + ch]);
-                        const double dst = static_cast<double>(fog.color[ch]) * 255.0;
+                        const double dst = static_cast<double>(fogColor[ch]) * 255.0;
                         const double blended = src + (dst - src) * f;
                         pixels[pi * 4u + ch] = static_cast<std::uint8_t>(std::clamp(std::lround(blended), 0L, 255L));
                     }
