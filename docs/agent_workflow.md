@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 132 patch operations and 130 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 132 patch operations and 131 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -15,6 +15,7 @@ red-agent schema fitSurfaceTexture
 red-agent schema dependencies
 red-agent schema cog-links
 red-agent schema map-requirements
+red-agent schema player-view-audit
 red-agent schema package-plan
 red-agent schema package-apply
 red-agent schema mat-create
@@ -1194,6 +1195,14 @@ unbroken over many faces.
   as it was looks like a success; `allowPartial: true` stitches what connects and reports the rest. A stitch carries
   the reference's direction and its stored texture scale. Around a closed ring the last seam cannot match unless the
   ring's length is a whole number of texture repeats: start the reference opposite the place where a seam shows least.
+
+### Player view audit
+
+`red-agent` and `red-mcp` now expose **132 patch operations, 131 CLI commands, and 129 named MCP tools** (`100%`
+CLI↔MCP parity). `player-view-audit` (`sed_player_view_audit`) walks a JK or MotS level from its player starts and
+reports what a player meets there: models they can see through or get inside, walls that do not stop them, pickups on
+one spot and stored light that is lost with distance. Run it after `validate` and before packaging, with the level's
+archives in `gobs`. See [Player view audit](player_view_audit.md).
 
 ### MotS to Jedi Knight lighting and tinted promotion (`0.11.0`)
 

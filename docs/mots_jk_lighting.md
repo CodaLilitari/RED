@@ -6,8 +6,10 @@ A Mysteries of the Sith world stores light in two places that Jedi Knight cannot
 
 - Each `World surfaces` corner carries four interleaved values, white then red, green and blue (`W R G B`).
   Jedi Knight stores one scalar per corner.
-- Placed level-geometry Things can address an `ARCHLIGHTING` record: per-mesh, per-vertex `W R G B` light that the
-  engine substitutes for the model's own vertex light. Retail Jedi Knight has no ARCHLIGHTING.
+- Placed level-geometry Things can address an `ARCHLIGHTING` record: per-mesh, per-vertex `W R G B` light meant to
+  replace the model's own vertex light. The original MotS never shows it, though engines such as the
+  OpenJKDF2-MotS-Fixes fork do; see [Which engines show ARCH light](lighting.md#which-engines-show-arch-light).
+  Retail Jedi Knight has no ARCHLIGHTING.
 
 These tools reduce both to Jedi Knight's single scalar. They are conversion aids: they keep every byte they do not
 own, and they do not relight anything. Compiled levels carry no editor light sources, so a true rebake is not

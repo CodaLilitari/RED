@@ -184,6 +184,8 @@ add_library(sed_core
   src/level/retail_and_portal_hygiene.cpp
   src/level/sky_panorama_tools.cpp
   src/level/gameplay_sight_and_water_rays.cpp
+  src/level/player_view_audit.cpp
+  src/level/player_view_scene.cpp
   src/level/spatial_audio_tools.cpp
   src/level/structural_diff.cpp
   src/render/floorplan_export.cpp
@@ -816,6 +818,15 @@ set_tests_properties(sed_ai_pack_par_audio_diff_glb PROPERTIES
   WORKING_DIRECTORY "${SED_REPO_ROOT}"
 )
 
+add_executable(sed_player_view_audit_tests tests/level/player_view_audit_tests.cpp)
+target_link_libraries(sed_player_view_audit_tests PRIVATE sed_core)
+add_test(NAME sed_player_view_audit COMMAND sed_player_view_audit_tests)
+set_tests_properties(sed_player_view_audit PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level;assets"
+  TIMEOUT 60
+)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
   set_source_files_properties(
     src/assets/model_articulation_tools.cpp
@@ -823,6 +834,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
     src/assets/gltf_level_export.cpp
     src/level/sky_panorama_tools.cpp
     src/level/gameplay_sight_and_water_rays.cpp
+    src/level/player_view_audit.cpp
+    src/level/player_view_scene.cpp
     src/level/spatial_audio_tools.cpp
     src/level/structural_diff.cpp
     PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror"
@@ -831,6 +844,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
       sed_model_articulation_tools_tests
       sed_sky_panorama_tools_tests
       sed_gameplay_sight_and_water_rays_tests
+      sed_player_view_audit_tests
       sed_ai_pack_par_audio_diff_glb_tests)
     target_compile_options(${ai_pack_test_target} PRIVATE -Wall -Wextra -Werror)
   endforeach()

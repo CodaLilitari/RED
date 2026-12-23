@@ -241,6 +241,26 @@ void conversionShaderContracts()
         false, "lightmap refinement is limited to model scenes");
 }
 
+void playerViewAuditContracts()
+{
+    const auto schema = sed_agent::runCommand("schema", { "player-view-audit" });
+    fixture(schema, "{}", true, "a player view audit needs no settings");
+    fixture(schema, R"({"schemaVersion":1,"inputSha256":")" + std::string(64, 'a')
+            + R"(","resourceRoots":["loose"],"gobs":["map.gob"],"templateSource":"static.jkl","step":0.075,)"
+              R"("climb":1.2,"alsoFrom":[4,9],"gapDepth":0.12,"gapDegrees":1,"pickupSpacing":0.04,)"
+              R"("maxPlaces":500000,"limit":20})",
+        true, "every player view audit setting is discoverable");
+    fixture(schema, R"({"templateSource":{"path":"static.jkl","sha256":")" + std::string(64, 'b') + R"("}})", true,
+        "player view audit templates may be bound to a hash");
+    for ( const char* refused : { R"({"depth":1})", R"({"step":0})", R"({"climb":8.5})", R"({"limit":0})",
+              R"({"limit":1.5})", R"({"alsoFrom":[-1]})", R"({"gobs":[""]})" } )
+    {
+        fixture(schema, refused, false, std::string("the player view audit schema refuses ") + refused);
+    }
+    const auto& step = property(property(schema, "properties"), "step");
+    check(step.find("default") == nullptr, "the automatic step is described, not given as a number");
+}
+
 void focusedContracts()
 {
     const auto receiver = sed_agent::runCommand("schema", { "shadowCuts" });
@@ -1515,7 +1535,7 @@ void documentedCountContracts()
 
 int main()
 {
-    try { documentedCountContracts(); patternMatchingContracts(); focusedContracts(); nativeModelContracts(); conversionShaderContracts(); recoveredSourceContracts(); reviewedContracts(); invalidTopics(); cogLinksContracts(); dependencyContracts(); packageContracts(); matCreateContracts(); modelImportContracts(); archiveCreateContracts(); snapshotContracts(); overviewContracts(); }
+    try { documentedCountContracts(); patternMatchingContracts(); focusedContracts(); nativeModelContracts(); conversionShaderContracts(); playerViewAuditContracts(); recoveredSourceContracts(); reviewedContracts(); invalidTopics(); cogLinksContracts(); dependencyContracts(); packageContracts(); matCreateContracts(); modelImportContracts(); archiveCreateContracts(); snapshotContracts(); overviewContracts(); }
     catch ( const std::exception& error ) { check(false, error.what()); }
     catch ( const sed_agent::AgentError& error ) { check(false, error.message); }
     std::cout << "failures=" << failures << '\n';

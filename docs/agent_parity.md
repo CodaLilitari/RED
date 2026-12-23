@@ -58,6 +58,7 @@ with the agent's equivalent where there is one.
 | Export Heightmap Terrain Model (3DO) | `terrain-3do`, `terrain-3do-tiles` | covered |
 | Mount Archive / Add Resource Root | per request: `resourceArchives`, `resourceRoots`, `gobs` | covered |
 | Level Statistics / Health / Craft Critic | `statistics`, `level-metrics`, `craft-audit` (`sed_craft_audit`) | covered (agent has full Anti-1997 Craft Critic; see `docs/lumen_grade_workflow.md`) |
+| Player View Audit (see-through models, walls that do not stop the player, pickups on one spot) | `player-view-audit` (`sed_player_view_audit`) | agent only; no editor menu yet ([contract](player_view_audit.md)) |
 | Adaptive Lighting-Loss Cuts & `FULLYLIT` Bounce | `light-loss-cuts` (`sed_light_loss_cuts`) | covered |
 | Spatial COG Wiring Overlay / Reverse Lookup | `cog-wiring-graph` (`sed_cog_wiring_graph`) | covered |
 | Template Provenance & Inheritance Inspector | `template-provenance` (`sed_template_provenance`) | covered |

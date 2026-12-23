@@ -453,6 +453,12 @@ does not establish native GUI or game acceptance. The focused command is not the
 complete Release gate. Follow [build and test](README.md#build-and-test) for the
 full gate and use only one writer per build tree.
 
+## Player view audit
+
+`red-agent player-view-audit level.jkl request.json` finds faults that structural validation cannot see, because it
+starts from the places a player can reach: models they can look through or get inside, walls that do not stop them and
+pickups on one spot. See [Player view audit](player_view_audit.md) for its settings and limits.
+
 ## Static item placement check
 
 Run `red-agent item-placement-check map.jkl request.json` (or use a native
