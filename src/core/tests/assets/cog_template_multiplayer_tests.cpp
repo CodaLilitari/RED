@@ -90,15 +90,22 @@ std::string partAround(const std::vector<std::string>& lines, const std::size_t 
     return part;
 }
 
-/** How often the script sets `who`, in any part. */
-std::size_t timesSet(const std::string& script, const std::string& who)
+/** True when the script sets `who`, in any part, and never to anything but the player on this machine. */
+bool isOnlyEverTheLocalPlayer(const std::string& script, const std::string& who)
 {
-    std::size_t count = 0;
-    for (std::size_t at = script.find("\n" + who + "="); at != std::string::npos; at = script.find("\n" + who + "=", at + 1))
+    const std::string local = "getlocalplayerthing();";
+    bool found = false;
+    for (std::size_t at = script.find(who + "="); at != std::string::npos; at = script.find(who + "=", at + 1))
     {
-        if (script[at + who.size() + 2] != '=') ++count;
+        const unsigned char before = at > 0 ? static_cast<unsigned char>(script[at - 1]) : '\n';
+        const std::size_t value = at + who.size() + 1;
+        const bool otherName = std::isalnum(before) != 0 || before == '_';
+        const bool comparison = value < script.size() && script[value] == '=';
+        if (otherName || comparison) continue;
+        if (script.compare(value, local.size(), local) != 0) return false;
+        found = true;
     }
-    return count;
+    return found;
 }
 
 /**
@@ -110,12 +117,61 @@ bool isLocalPlayerOrActor(const std::string& script, const std::string& part, co
 {
     const std::string local = "getlocalplayerthing()";
     const auto in = [](const std::string& text, const std::string& piece) { return text.find(piece) != std::string::npos; };
-    return in(line, who + "==" + local) || in(line, who + "!=" + local)
+    return who == local || in(line, who + "==" + local) || in(line, who + "!=" + local)
         || in(part, "(" + who + "!=" + local + ")return;") || in(part, "(" + local + "!=" + who + ")return;")
         || in(part, "(getthingtype(" + who + ")!=2)return;")
-        || (in(script, "\n" + who + "=" + local + ";") && timesSet(script, who) == 1)
+        || isOnlyEverTheLocalPlayer(script, who)
         // The ride scripts keep the ride of the local player alone in this one.
         || who == "localrider";
+}
+
+/** The lines in which a script asks somebody else for his health, and how often it asks anybody. */
+struct HealthQuestions
+{
+    std::size_t asked = 0;
+    std::string wrong;
+};
+
+HealthQuestions healthQuestions(const std::string& text)
+{
+    const std::vector<std::string> lines = plainLines(text);
+    std::string script = "\n";
+    for (const std::string& line : lines) script += line + "\n";
+    HealthQuestions result;
+    for (std::size_t i = 0; i < lines.size(); ++i)
+    {
+        const std::string call = "getthinghealth(";
+        for (std::size_t at = lines[i].find(call); at != std::string::npos; at = lines[i].find(call, at + 1))
+        {
+            ++result.asked;
+            const std::string who = argumentAt(lines[i], at + call.size() - 1);
+            if (!isLocalPlayerOrActor(script, partAround(lines, i), lines[i], who)) result.wrong += " " + std::to_string(i + 1) + " (" + who + ")";
+        }
+    }
+    return result;
+}
+
+/** The search for such questions, on scripts small enough to judge by eye. */
+void testTheSearchForHealthQuestions()
+{
+    const auto accepted = [](const std::string& code)
+    {
+        const HealthQuestions found = healthQuestions("symbols\nthing who=-1 local\nend\ncode\n" + code + "end\n");
+        return found.asked == 1 && found.wrong.empty();
+    };
+    const std::string asks = "    if (GetThingHealth(who) <= 0) return;\n    return;\n";
+    check(accepted("pulse:\n    if (GetThingHealth(GetLocalPlayerThing()) <= 0) return;\n    return;\n"),
+        "COG templates: the local player himself may be asked for his health");
+    check(accepted("pulse:\n    if ((who == GetLocalPlayerThing()) && (GetThingHealth(who) <= 0)) return;\n    return;\n"),
+        "COG templates: a condition that compares him with the local player may ask");
+    check(accepted("timer:\n    who = GetLocalPlayerThing();\n    return;\npulse:\n    who = GetLocalPlayerThing();\n" + asks),
+        "COG templates: a script may look up the local player in several places");
+    check(!accepted("pulse:\n    who = GetPlayerThing(3);\n" + asks),
+        "COG templates: any other player may not be asked");
+    check(!accepted("timer:\n    who = GetLocalPlayerThing();\n    return;\npulse:\n    who = GetPlayerThing(3);\n" + asks),
+        "COG templates: the local player in another part of the script proves nothing");
+    check(!accepted("pulse:\n    who = GetLocalPlayerThing();\n    if (GetSenderId() == 1) who = GetPlayerThing(3);\n" + asks),
+        "COG templates: another player set behind a condition is found, too");
 }
 
 void testOnlyTheLocalPlayersHealthCounts()
@@ -127,22 +183,10 @@ void testOnlyTheLocalPlayersHealthCounts()
         if (set.modes.find("multiplayer") == std::string::npos) continue;
         for (const CogTemplateScript& file : set.scripts)
         {
-            const std::vector<std::string> lines = plainLines(read(lib / file.file));
-            std::string script = "\n";
-            for (const std::string& line : lines) script += line + "\n";
-            std::string wrong;
-            for (std::size_t i = 0; i < lines.size(); ++i)
-            {
-                const std::string call = "getthinghealth(";
-                for (std::size_t at = lines[i].find(call); at != std::string::npos; at = lines[i].find(call, at + 1))
-                {
-                    ++asked;
-                    const std::string who = argumentAt(lines[i], at + call.size() - 1);
-                    if (!isLocalPlayerOrActor(script, partAround(lines, i), lines[i], who)) wrong += " " + std::to_string(i + 1) + " (" + who + ")";
-                }
-            }
-            check(wrong.empty(),
-                ("COG templates: " + file.file + " asks another player for his health, which stays 0 after his first death, in line" + wrong).c_str());
+            const HealthQuestions found = healthQuestions(read(lib / file.file));
+            asked += found.asked;
+            check(found.wrong.empty(),
+                ("COG templates: " + file.file + " asks another player for his health, which stays 0 after his first death, in line" + found.wrong).c_str());
         }
     }
     check(asked > 20, "COG templates: the multiplayer scripts were searched for questions about health");
@@ -288,6 +332,7 @@ void testFleetClaimsNeedALivingPlayer()
 
 void runCogTemplateMultiplayerTests()
 {
+    testTheSearchForHealthQuestions();
     testOnlyTheLocalPlayersHealthCounts();
     testRidingAgainAfterARespawn();
     testFleetClaimsNeedALivingPlayer();
