@@ -1,6 +1,7 @@
 #include "agent_model_native.hpp"
 #include "agent_map_requirements.hpp"
 #include "agent_player_view.hpp"
+#include "agent_coop_mp_verify.hpp"
 #include "agent_schema.hpp"
 #include "sed/level/ray_lighting.hpp"
 #include "agent_campaign.hpp"
@@ -1088,6 +1089,10 @@ Json operationShape(const std::string_view name)
             { "lightIntensity", numeric(0, 100) }, { "lightRange", numeric(0.01, 100) },
             { "lightColor", choice("oneOf", { numeric(0, 1), tuple(numeric(0, 1), 3) }) } },
             { "sector", "surface", "width", "height" });
+    if ( name == "repairCoopReadiness" )
+        return object({ { "tagLethalPits", type("boolean") }, { "widenStart0Clearance", type("boolean") },
+            { "minWalkableLedgeClearance", numeric(0.05, 4.0) },
+            { "lethalFallDamageThreshold", numeric(1.0, 1000.0) } }, {}, false);
     throw std::logic_error("Missing schema for registered operation: " + std::string(name));
 }
 struct StoredOperation
@@ -1235,6 +1240,7 @@ const std::vector<StoredOperation>& operations()
             "scatterThings{surfaces,templates,seed?,count?,minSpacing?,maxSlopeDegrees?,wallClearance?,heightOffset?,randomYaw?,layer?}",
             "buildArchitecturalRelief{sector,surface,mitreAngleDeg?,stoneMaterial?,darkMaterial?,fieldMaterial?,trimMaterial?,texelsPerUnit?,lightGain?,pilasters?,pilasterLeft?,pilasterRight?,plinth?,cornice?,arch?,portal?,panels?,namePrefix?,placeThing?}",
             "carveWallFixture{sector,surface,width,height,offsetAlong?,centerZ?,materialIndex?,uvSize?,lightMode?,fixtureExtraLight?,addPointLight?,lightOffsetFromWall?,lightIntensity?,lightRange?,lightColor?}",
+            "repairCoopReadiness{tagLethalPits?,widenStart0Clearance?,minWalkableLedgeClearance?,lethalFallDamageThreshold?}",
         };
         std::vector<StoredOperation> result;
         result.reserve(std::size(descriptors));
@@ -1327,6 +1333,9 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "level-metrics", "red-agent level-metrics <level>", "Compute read-only structural level health metrics (lighting contrast, shadow coverage, verticality, sector graph loops, asset variety, and spawn/pickup density)." },
         { "craft-audit", "red-agent craft-audit <level> [request.json|-]", "Run the quantitative Anti-1997 Craft Critic combining Massassi 3,680-level benchmarks with Lumen Cistern traps (lighting contrast, interpolation loss, ambient floor, 3DO seams, double-tint, texel density, T-junctions, 24-corner proximity, sky mips, ramp/stair physics, MP TYPE 2 & spare slots)." },
         { "player-view-audit", "red-agent player-view-audit <level> [request.json|-]", "Walk a JK or MotS level from its player starts and report what a player meets there: models they can see through or get inside, walls that do not stop them, pickups sharing a spot, stored model light lost with distance and, for MotS, light the original game shows differently." },
+        { "coop-audit", "red-agent coop-audit <level> [request.json|-]", "Audit a JK or MotS level against OpenJKDF2 Online SP Co-op rules (episode TYPE 1, NOEASY/NOMED/NOHARD hygiene, sithThing_AddSharedStarts 32p ring, jkCoop_FindSafeRespawnSpot 0.22u ring + 0.20u floor ray, boss HP scaling, quest/goal bins & MotS 120..140 collision, stranding softlocks, and friendly -1 kill hazards)." },
+        { "mp-flow-audit", "red-agent mp-flow-audit <level> [request.json|-]", "Audit a JK or MotS multiplayer map for 16-32 player JKWeb lobbies: distinct walkplayer starts & separation, exact N x N spawn-to-spawn raycast LOS matrix, portal-hop connectivity, pickup reachability & spatial parity, CTF route symmetry, and episode.jk HOST_TYPES + cogstrings.uni." },
+        { "openjkdf2-verify-plan", "red-agent openjkdf2-verify-plan <level> [request.json|-]", "Build deterministic sed-engine-capture-v1 shot manifests and paired OpenJKDF2 MCP 1.3.0 verification plans across --gfx-preset classic|modern|ultra|pathtrace, with optional C++ receipt grading." },
         { "lower-split-cogs", "red-agent lower-split-cogs <level> <request.json|-> [new-output.jkl]", "Lower split logical COG bindings into retail-valid JK/MotS placed COGs and generated .cog scripts; optionally publish a fresh lowered JKL." },
         { "play-from-here", "red-agent play-from-here <level> <x> <y> <z> <yawDeg> <new-output.jkl>", "Export a test-ready JKL copy with walkplayer positioned at (x, y, z, yawDeg) and EF_DoNotExport guides stripped, without mutating the source level." },
         { "cog-trace-parse", "red-agent cog-trace-parse <trace.txt> [expected-revision]", "Parse bounded OpenJKDF2/OpenMotS runtime cogtrace/cogstatus captures into structured breakpoint and status JSON." },
@@ -2381,6 +2390,18 @@ Json focusedSchema(const std::string& topic)
     if ( topic == "player-view-audit" )
     {
         return playerViewAuditRequestSchema();
+    }
+    if ( topic == "coop-audit" )
+    {
+        return coopAuditRequestSchema();
+    }
+    if ( topic == "mp-flow-audit" )
+    {
+        return mpFlowAuditRequestSchema();
+    }
+    if ( topic == "openjkdf2-verify-plan" )
+    {
+        return openJkdf2VerifyPlanRequestSchema();
     }
     if ( topic == "model-native" )
     {

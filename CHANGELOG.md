@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Online SP Co-op audit, 32-player MP flow audit, and OpenJKDF2 MCP 1.3.0 verification bridge.**
+  - `coop-audit` (`sed_coop_audit`) audits JK/MotS levels against OpenJKDF2-MotS-Fixes `jkCoop` contracts
+    (`episode.jk TYPE 1`, `NOEASY/NOMED/NOHARD` Thing-flag hygiene, `sithThing_AddSharedStarts` 32-player ring,
+    `jkCoop_FindSafeRespawnSpot` 8-point `0.22u` ring + `0.20u` downward floor ray, `SITH_AF_BOSS` `+50%` HP tables,
+    quest bins `43..56`, goal bins `100..149` with MotS `120..140` weapon-bin collision detection, one-way door/lift/pit
+    stranding softlocks, and `-1` friendly-kill hazards), paired with opt-in safe patch op `repairCoopReadiness`.
+  - `mp-flow-audit` (`sed_mp_flow_audit`) audits 16–32 player JKWeb MP maps for distinct `walkplayer` clustering,
+    exact N×N spawn-to-spawn raycast LOS sightlines, portal-hop connectivity, pickup reachability/spatial parity,
+    CTF route symmetry, and `episode.jk HOST_TYPES` + `misc/cogstrings.uni`.
+  - `openjkdf2-verify-plan` (`sed_openjkdf2_verify_plan`), `tools/engine-capture/openjkdf2_mcp_bridge.py`, and
+    **Tools > Engine Capture…** (`--gfx-preset` selector + **Export MCP 1.3.0 shot pack…**) emit deterministic
+    `sed-engine-capture-v1` manifests and paired `classic`/`modern`/`ultra`/`pathtrace` verification plans and grade
+    `.ppm.json` / `meanLuma8` / `allBlack` / `RENDERPROBE_JKGM_UPLOAD` / SHA-256 receipts.
+  - Registry now exposes 133 patch operations, 134 `red-agent` CLI commands, and 132 `red-mcp` tools (`100%` CLI↔MCP
+    parity). [Co-op, MP flow, and OpenJKDF2 MCP verification](docs/coop_mp_and_mcp_verification.md)
 - **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
   a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
   share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original

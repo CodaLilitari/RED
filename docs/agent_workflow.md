@@ -5,17 +5,21 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 132 patch operations and 131 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 133 patch operations and 134 CLI commands. Focused discovery requires no
 level file:
 
 ```text
 red-agent schema commands
 red-agent schema patch
 red-agent schema fitSurfaceTexture
+red-agent schema repairCoopReadiness
 red-agent schema dependencies
 red-agent schema cog-links
 red-agent schema map-requirements
 red-agent schema player-view-audit
+red-agent schema coop-audit
+red-agent schema mp-flow-audit
+red-agent schema openjkdf2-verify-plan
 red-agent schema package-plan
 red-agent schema package-apply
 red-agent schema mat-create
@@ -1195,6 +1199,25 @@ unbroken over many faces.
   as it was looks like a success; `allowPartial: true` stitches what connects and reports the rest. A stitch carries
   the reference's direction and its stored texture scale. Around a closed ring the last seam cannot match unless the
   ring's length is a whole number of texture repeats: start the reference opposite the place where a seam shows least.
+
+### Online SP Co-op audit, 32-player MP flow and OpenJKDF2 MCP 1.3.0 verification
+
+`red-agent` and `red-mcp` now expose **133 patch operations, 134 CLI commands, and 132 named MCP tools** (`100%`
+CLI↔MCP parity):
+
+- `coop-audit` (`sed_coop_audit`) checks JK/MotS levels against OpenJKDF2-MotS-Fixes Online SP Co-op contracts
+  (`episode.jk TYPE 1`, `NOEASY/NOMED/NOHARD` sync hygiene, `sithThing_AddSharedStarts` 32p ring,
+  `jkCoop_FindSafeRespawnSpot` 8-point `0.22u` ring + `0.20u` floor ray, `SITH_AF_BOSS` `+50%` HP tables, quest/goal
+  bins with MotS `120..140` weapon-bin collision checks, one-way door/elevator/pit stranding, and `-1` friendly-kill
+  hazards). The opt-in `repairCoopReadiness` patch operation tags verified lethal deep pits with
+  `SITH_SECTOR_FALLDEATH (0x40)` and widens cramped Start 0 clearance strictly within its sector.
+- `mp-flow-audit` (`sed_mp_flow_audit`) checks 16–32 player JKWeb MP arenas for distinct `walkplayer` clustering,
+  exact N×N spawn-to-spawn raycast LOS sightlines, portal-hop connectivity, pickup reachability/spatial parity,
+  CTF route symmetry, and `episode.jk HOST_TYPES` + `misc/cogstrings.uni`.
+- `openjkdf2-verify-plan` (`sed_openjkdf2_verify_plan`) emits deterministic `sed-engine-capture-v1` shot manifests,
+  paired `--gfx-preset classic|modern|ultra|pathtrace` OpenJKDF2 MCP 1.3.0 verification plans, and C++ receipt grading
+  compatible with `tools/engine-capture/openjkdf2_mcp_bridge.py`. See
+  [Online SP Co-op, MP flow, and OpenJKDF2 MCP verification](coop_mp_and_mcp_verification.md).
 
 ### Player view audit
 
