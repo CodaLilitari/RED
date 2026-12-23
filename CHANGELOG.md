@@ -31,7 +31,7 @@
   archives at hand dropped every listed animation and most sprites, models and sound classes, because only puppets, sound
   classes and scripts name them. Those rows and their slots now stay unless a complete scan shows that nothing uses them.
   A sprite or animation that does not exist is no longer listed, because the game refuses a level that lists one; a
-  warning names it. [Resource lists](docs/agent_workflow.md)
+  warning names it. [Resource lists](docs/agent_workflow.md#resource-aware-export-preservation)
 - **Fix: swoops for players who have died once.** In multiplayer, a joiner who had been killed could not mount a swoop
   again for the rest of the match, and a host who had been killed stood upright in his on everybody else's screen. The
   scripts asked for the health of the other players, which the game leaves at 0 after a first death. Nine of the
