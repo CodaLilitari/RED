@@ -2,11 +2,23 @@
 
 ## Unreleased
 
+- **134 patch operations, 132 `red-agent` CLI commands and 130 `red-mcp` tools.**
 - **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
   a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
   share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original
-  game lights differently. 131 `red-agent` CLI commands and 129 `red-mcp` tools; no editor menu yet.
+  game lights differently. No editor menu yet.
   [Player view audit](docs/player_view_audit.md)
+- **Outdoor windows.** Many small rooms can look into one large outdoor room through windows that share one far face,
+  as viaducts, street circuits and canyon roads need. `addOutdoorSector` makes the room and `openOutdoorWindows` opens
+  the windows. RED used to refuse to save such levels ("surface has multiple adjoins"). It now keeps the arrangement
+  through saving, cutting, merging, extruding, moving and deleting, lights it in every baker, and checks it. JK and MotS
+  only. [Outdoor windows](docs/agent_workflow.md#outdoor-windows) ·
+  [How the engine treats them](docs/knowledge/levels/outdoor_windows.md)
+- **Can this level be raced?** `ride-audit` (`sed_ride_audit`) checks a level against the rules of RED's swoop scripts:
+  openings that the swoop takes for walls, faces that let players fall out of the level, unmarked ground, player starts
+  and parked bikes. Given a lap, it also rides it and reports ledges, low ceilings, narrow places, gaps and missing
+  ways. [Ride check](docs/agent_workflow.md#check-whether-a-level-can-be-ridden) ·
+  [Building a track](docs/knowledge/levels/swoop_tracks.md)
 - **Fix: building RED on a Mac.** The MotS lighting code read numbers with a function that Apple's C++ library does not
   have yet, so RED 0.11.0 did not compile there. It uses RED's own reader now.
 

@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 132 patch operations and 131 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 134 patch operations and 132 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -16,6 +16,7 @@ red-agent schema dependencies
 red-agent schema cog-links
 red-agent schema map-requirements
 red-agent schema player-view-audit
+red-agent schema ride-audit
 red-agent schema package-plan
 red-agent schema package-apply
 red-agent schema mat-create
@@ -1198,16 +1199,79 @@ unbroken over many faces.
 
 ### Player view audit
 
-`red-agent` and `red-mcp` now expose **132 patch operations, 131 CLI commands, and 129 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **134 patch operations, 132 CLI commands, and 130 named MCP tools** (`100%`
 CLI↔MCP parity). `player-view-audit` (`sed_player_view_audit`) walks a JK or MotS level from its player starts and
 reports what a player meets there: models they can see through or get inside, walls that do not stop them, pickups on
 one spot and stored light that is lost with distance. Run it after `validate` and before packaging, with the level's
 archives in `gobs`. See [Player view audit](player_view_audit.md).
 
+### Outdoor windows
+
+Two operations build the usual outdoor arrangement: small rooms where players move, inside one large room that holds
+the sky, the ground and the scenery. [Many windows onto one outdoor room](knowledge/levels/outdoor_windows.md) explains
+why the windows share one far face and what the engine needs.
+
+- `addOutdoorSector {min + max | margin, sectors?, sideMaterial?, topMaterial?, groundMaterial?, sky?, ambient?}` adds
+  the large room after every existing one. Give its corners, or a `margin` (one number, or one per axis) around
+  `sectors`. Without `sectors` the margin is measured from every room except earlier outdoor ones. `sky` (on by default)
+  draws the sides as horizon sky and the top as ceiling sky. The report's `inside` and `crossing` list the rooms that
+  lie wholly within it and those that cross its boundary. A refusal has the code `outdoorSectorRefused`.
+- `openOutdoorWindows {outdoorSector, surfaces | sectors, sides?, top?, glassMaterial?, passShots?, backSurface?}` turns
+  solid faces inside that room into windows onto it. Name the faces, or give `sectors` and open all their faces that look
+  sideways (`sides`, on by default) or down from the ceiling (`top`). Floors are never opened. `glassMaterial` puts a
+  translucent pane into each window. Players never pass a window; shots do unless `passShots` is `false`. The windows
+  share the outdoor room's ground unless `backSurface` names another face. A refusal has the code
+  `outdoorWindowsRefused` and names the face.
+
+```json
+{
+  "schemaVersion": 1,
+  "inputSha256": "<level hash>",
+  "operations": [
+    { "op": "addOutdoorSector", "margin": [60, 60, 20], "sideMaterial": "sky.mat", "topMaterial": "sky.mat",
+      "groundMaterial": "sand.mat", "ambient": 0.6 },
+    { "op": "openOutdoorWindows", "outdoorSector": 24, "sectors": [0, 1, 2, 3], "top": true }
+  ]
+}
+```
+
+The new room's number is the number of rooms before the operation. `unadjoinSurfaces` closes a window again and restores
+the wall's look. JK and MotS only. Levels built this way run in OpenJKDF2. The original executables were not tried.
+
+### Check whether a level can be ridden
+
+`ride-audit <level> [request.json|-]` (`sed_ride_audit`) checks a JK or MotS level against the rules of RED's swoop
+scripts and reports what would stop a rider. It changes nothing.
+[Building a track that swoops can ride](knowledge/levels/swoop_tracks.md) explains the rules.
+
+Without a request it checks the level as a whole: openings that the swoop takes for walls, faces that let players fall
+out, ground without its flags, windows without a way back, player starts and parked bikes. With a `route` it also rides
+the lap in steps of 0.2 at riding height. `schema ride-audit` gives the exact request.
+
+| Field | Meaning |
+|---|---|
+| `route` | Exactly one of `points` (`[x, y, z]` a little above the road), `things` (such as checkpoints) or `sectors`, in lap order, 1–4096 of them. `closed` (default `true`) returns to the first. Between far-apart places the ride takes the shortest way through openings |
+| `vehicles` | Thing numbers of the parked bikes. Without it they are read from placed `swp_ride.cog` scripts |
+| `vehicle` | Other sizes: `halfWidth`, `nose`, `tail`, `headroom`, `stepUp` |
+| `resourceRoots`, `gobs`, `templateSource` | Where the game's own Thing templates come from. `templateSource` is a path or `{path, sha256}`. Without them, riders and templates that the level itself does not describe are listed as unchecked |
+| `maxExamples` | Places listed for each finding, 1–64, default 5 |
+
+The result has `route.rideable`, `length`, `minWidth` and `minHeadroom`, and `findings`. Each finding carries a `code`, a
+`severity`, a `count`, a `message` and `examples` with sector, surface or Thing numbers and a position. The count is of
+different faces, Things or rooms, not of steps. `notChecked` says in plain words what the check left out.
+
+| Severity | Codes |
+|---|---|
+| `error`: riding fails, or the game can crash | `startOutside`, `riderCannotMount`, `vehicleMissing`, `vehicleOutside`, `faceWithoutCollision`, `windowLetsPlayersOut`, `routePointOutside`, `noWay`, `noGround`, `openingClosed`, `openingUnderwater`, `ledge`, `wallInTheWay`, `groundTooSteep`, `lowCeiling`, `tooNarrow`; on the route also `openingMarkedSolid`, and `floorNotMarked` uphill |
+| `warning`: probably not meant | `openingMarkedSolid`, `floorNotMarked`, `bigDrop`, `jump`, `thingInTheWay`, `vehicleOffGround`, `vehicleInWall`, `vehicleOutOfReach`, `templateMissing` |
+| `advisory`: worth a look | `oneWayOpening`, `tooManyRooms` |
+
+A rideable route is not a finished race. Lap scripts, speeds, jumps, other riders and the collision faces of models on
+the road still need a test in the game.
+
 ### MotS to Jedi Knight lighting and tinted promotion (`0.11.0`)
 
-`red-agent` and `red-mcp` now expose **132 patch operations, 130 CLI commands, and 128 named MCP tools** (`100%`
-CLI↔MCP parity):
+Version 0.11.0 has **132 patch operations, 130 CLI commands, and 128 named MCP tools** (`100%` CLI↔MCP parity):
 
 - `mots-jk-light` (`sed_mots_jk_light`) and `model-arch-bake` (`sed_model_arch_bake`) reduce MotS four-channel surface
   light and ARCHLIGHTING records to Jedi Knight scalars. Each plans without an output and publishes create-only with

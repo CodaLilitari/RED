@@ -1053,6 +1053,65 @@ allocation failure. Internal checked operations preserve the legacy Keep overlap
 exceptions to reach the candidate owner. The multi-target candidate API intentionally keeps connections already
 committed before a later failure; its return value states whether any connection was committed.
 
+## Outdoor windows with one shared far face
+
+Primary implementation: `src/core/src/level/shared_openings.cpp` and `src/core/src/level/outdoor_windows.cpp`
+
+A level may let many openings use one far face
+([why](knowledge/levels/outdoor_windows.md)). The model stores that as it is: every window's `adjoin` names the shared
+face, and the shared face names one of them, its *partner*. `levelOpeningLink` tells the cases apart: `Paired`,
+`Shared` (borrows a face that is paired with another opening), `Unanswered` and `Broken`.
+
+Most edits treat an adjoin as two mirror images. `openingStandsAlone` decides where that does not hold. It is true for
+
+- a `Shared` opening whose far face does not lie back to back with it, and
+- a `Paired` opening with exactly one closed side (neither `SAF_Visible` nor `SAF_Move`), when the two faces are not
+  back to back or another opening uses the closed one.
+
+Back to back means opposite normals, a plane gap within 0.01 and a face centre inside the other outline. A face that
+borrows the very face behind it therefore stays a damaged doorway, and edits keep refusing it. An edit that moves faces
+takes the answers from `StandaloneOpenings`, a snapshot of the level from before the edit.
+
+The rules that follow from this:
+
+- Cuts, extrusion, vertex moves and transforms change a standalone opening alone.
+- `levelReleaseClosedBack` keeps the shared face adjoined: when its partner disappears, the next window in level order
+  becomes the partner. Without another window the face is no longer adjoined and keeps its look.
+- `levelUnadjoinSurface` on the shared face closes all of its windows.
+- `levelFindSectorForXYZ` returns a room that others look into only when no other room contains the point.
+- The JKL writer gives every borrowing window an adjoin record of its own, whose mirror is the shared face's record.
+  Any other face with several adjoins is refused.
+
+`levelAddOutdoorSector` and `levelOpenOutdoorWindows` build the arrangement. Both work on a copy of the level and publish
+it only when every face qualifies.
+
+## Ride check
+
+Primary implementation: `src/core/src/level/ride_audit.cpp`
+
+`levelAuditRide` checks a level against the rules of RED's swoop scripts
+([the rules](knowledge/levels/swoop_tracks.md)). It reads the level and moves nothing.
+
+1. Every room that players can walk to from their starts is checked: faces without collision, openings with the
+   collision flag, floors without the floor flag, windows and one-way openings. Bikes hover over water, so of the rooms
+   under water only faces without collision and windows that let players out are reported.
+2. Parked bikes come from placed `swp_ride.cog` scripts. Each must stand in its room, near the ground, with nose, tail
+   and sides free.
+3. The route is ridden leg by leg in steps of 0.2. A straight dry run comes first. If it does not arrive, the shortest
+   way through openings that are meant to be passed is ridden from opening to opening, and only if there is none, a way
+   that includes closed openings. The last case names the opening that is in the way.
+
+At each step the ride settles on the ground below, which may lie in a lower room, and continues from riding height, which
+may lie in a higher one. It leaves a room through the first face whose own outline holds the crossing point. The pieces
+of one wall can lie in planes that differ by the rounding of saved coordinates, so the first plane is not good enough.
+
+A wall with a free way above its top edge is a ledge. If the ground fell away within the last ten units in much the same
+direction, and the ledge is not above that take-off, it is the far side of a jump. The state carries over from leg to
+leg, because a route may have points in the air.
+
+Findings count different faces, Things or rooms. Heights, widths and jumps are measured from the level's geometry; the
+report lists what was not checked.
+
 ## Merge (surfaces / sectors / vertices)
 
 Primary implementation: `src/core/src/level/merge.cpp`

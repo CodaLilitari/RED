@@ -18,7 +18,7 @@ receipts have different schemas. The file-based agent keeps its existing native 
 
 ## Discover exact request shapes
 
-The shared agent implementation exposes 132 patch operations, 131 CLI commands and 129 named MCP tools.
+The shared agent implementation exposes 134 patch operations, 132 CLI commands and 130 named MCP tools.
 Run `red-agent schema` for the full inventory. Focused topics return standalone Draft 2020-12 JSON Schemas.
 
 ```text
@@ -696,7 +696,8 @@ Both bake profiles use all Level source lights and independent mono/RGB accumula
 
 - `source-points-v1`: direct source-point contributions without occlusion.
 - `source-points-world-occluded-v1`: additionally tests two-sided world-surface triangle blockers. Valid reciprocal
-  open adjoins do not block unless their face carries `SAF_BlockLight`; `LF_NoBlock` lights bypass blocker tests.
+  open adjoins do not block unless their face carries `SAF_BlockLight`; the same holds for outdoor windows, and the
+  closed far face they share blocks. `LF_NoBlock` lights bypass blocker tests.
   Blocking faces require simple, planar, strictly convex 3..4096-corner fans. Model/self shadows are outside this
   profile.
 
