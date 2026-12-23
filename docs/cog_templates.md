@@ -57,8 +57,8 @@ children. A copy never overwrites a different file: if one is in the way, nothin
   - **Gates** are upright planes through their markers, `reach` wide to each side (1.5 unless you change it) and passed in
     the direction the marker looks. Where two parts of a road run side by side, keep `reach` below their distance.
   - **Boost plates** act within 0.62 along the road and 0.38 across it. The texture or model on the road is yours.
-  - **Water.** A rider who wrecks comes back to the last place he rode over. Put a `water` marker where that would be deep
-    water, with `watersize` as its radius.
+  - **Wrecks.** A rider who wrecks comes back to the last place he rode over, and a free swoop is set down for him there.
+  - **Water.** Put a `water` marker where that place would be deep water, with `watersize` as its radius.
   - **Names.** With `names` at 100, `COG_00100` in `cogStrings.uni` is the first gate's name, `COG_00101` the second's, and
     the sprint's gates follow the main course's.
 - **Enemy swoop pursuit.** Place `kcswoop`, and `+kcsway` markers on walkable ground along its way out. Each bike

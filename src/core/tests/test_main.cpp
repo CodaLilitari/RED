@@ -108,6 +108,7 @@ void runCogSchemaTests();
 void runCogPreflightTests();
 void runCogCompilerTests();
 void runCogRuntimeTests();
+void runSwoopRaceScriptTests();
 void runGameplayAssistantsTests();
 void runModelHierarchyTests();
 void runCogTemplateLibraryTests();
@@ -210,6 +211,11 @@ int main(const int argc, char** argv)
     if (argc == 2 && std::strcmp(argv[1], "--cog-runtime") == 0)
     {
         sed::tests::runCogRuntimeTests();
+        return sed::tests::failures == 0 ? 0 : 1;
+    }
+    if (argc == 2 && std::strcmp(argv[1], "--swoop-race-script") == 0)
+    {
+        sed::tests::runSwoopRaceScriptTests();
         return sed::tests::failures == 0 ? 0 : 1;
     }
     if (argc == 2 && std::strcmp(argv[1], "--cog-template-library") == 0)
@@ -438,6 +444,7 @@ runGroup("level-statistics", sed::tests::runStatisticsTests);
     runGroup("cog-preflight", sed::tests::runCogPreflightTests);
     runGroup("cog-compiler", sed::tests::runCogCompilerTests);
     runGroup("cog-runtime", sed::tests::runCogRuntimeTests);
+    runGroup("swoop-race-script", sed::tests::runSwoopRaceScriptTests);
     runGroup("gameplay-assistants", sed::tests::runGameplayAssistantsTests);
     runGroup("model-hierarchy", sed::tests::runModelHierarchyTests);
     runGroup("cog-template-library", sed::tests::runCogTemplateLibraryTests);

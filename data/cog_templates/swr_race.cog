@@ -56,6 +56,10 @@ int         used=0                     local
 int         i=0                        local
 int         j=0                        local
 int         n=0                        local
+int         k=0                        local
+int         face=-1                    local
+int         room=-1                    local
+int         tight=0                    local
 int         bit=0                      local
 int         dummy=0                    local
 thing       b=-1                       local
@@ -64,7 +68,13 @@ thing       o=-1                       local
 flex        best=0                     local
 flex        span=0                     local
 flex        started=0                  local
+flex        ground=0                   local
+flex        under=0                    local
+flex        gap=0                      local
 vector      p                          local
+vector      way                        local
+vector      normal                     local
+vector      berth                      local
 vector      homepos0                   local
 vector      homepos1                   local
 vector      homepos2                   local
@@ -101,6 +111,18 @@ int         homesector8=-1             local
 int         homesector9=-1             local
 int         homesector10=-1            local
 int         homesector11=-1            local
+flex        rise0=0.1                  local
+flex        rise1=0.1                  local
+flex        rise2=0.1                  local
+flex        rise3=0.1                  local
+flex        rise4=0.1                  local
+flex        rise5=0.1                  local
+flex        rise6=0.1                  local
+flex        rise7=0.1                  local
+flex        rise8=0.1                  local
+flex        rise9=0.1                  local
+flex        rise10=0.1                 local
+flex        rise11=0.1                 local
 int         idle0=0                    local
 int         idle1=0                    local
 int         idle2=0                    local
@@ -156,6 +178,10 @@ startup:
         homepos0[i] = GetThingPos(swoop0[i]);
         homelook0[i] = GetThingLVec(swoop0[i]);
         homesector0[i] = GetThingSector(swoop0[i]);
+        p = homepos0[i];
+        room = homesector0[i];
+        call floorat;
+        rise0[i] = VectorZ(p) - ground;
     }
     call setbars;
     SetPulse(2.0);
@@ -297,6 +323,32 @@ company:
     }
     return;
 
+// The height of the floor of `room` at p, in `ground`. A room is convex, so the
+// highest of its floor planes is the floor. tight: a wall is too close for a swoop.
+floorat:
+    ground = -10000;
+    tight = 0;
+    for (k=0; k<GetNumSectorSurfaces(room); k=k+1)
+    {
+        face = GetSectorSurfaceRef(room, k);
+        if ((GetSurfaceFlags(face) & 0x4) != 0)
+        {
+            normal = GetSurfaceNormal(face);
+            gap = VectorDot(VectorSub(p, GetSurfaceVertexPos(face, 0)), normal);
+            if (VectorZ(normal) > 0.25)
+            {
+                gap = VectorZ(p) - gap / VectorZ(normal);
+                if (gap > ground) ground = gap;
+            }
+            else
+            {
+                if (gap < 0.2) tight = 1;
+            }
+        }
+    }
+    if (ground < -9999) ground = VectorZ(p) - 0.1;
+    return;
+
 // Player j lost his swoop: the nearest free one is set down in front of him. A
 // wreck is hidden and out of use for some seconds, so it comes last.
 bring:
@@ -327,9 +379,35 @@ bring:
         }
     }
     if (pick < 0) return;
-    p = GetThingLVec(o);
-    p = VectorAdd(GetThingPos(o), VectorScale(VectorNorm(VectorSet(VectorX(p), VectorY(p), 0)), 0.42));
-    r = CreateThingAtPosNR(spot, GetThingSector(o), VectorAdd(p, '0 0 0.05'), '0 0 0');
+    // A swoop takes a rider only when both are level, within 0.04. So it stands as
+    // high above the road as he does, or as in its bay while he jumps, and comes
+    // ahead of him, or beside him where the road is steep or a wall is close.
+    room = GetThingSector(o);
+    p = GetThingPos(o);
+    call floorat;
+    under = ground;
+    span = VectorZ(p) - under;
+    if ((span < 0.05) || (span > 0.16)) span = rise0[pick];
+    way = GetThingLVec(o);
+    way = VectorScale(VectorNorm(VectorSet(VectorX(way), VectorY(way), 0)), 0.42);
+    best = 1000;
+    for (i=0; i<3; i=i+1)
+    {
+        if (i == 1) way = VectorSet(VectorY(way), -VectorX(way), 0);
+        if (i == 2) way = VectorScale(way, -1);
+        p = VectorAdd(GetThingPos(o), way);
+        call floorat;
+        gap = ground - under;
+        if (gap < 0) gap = -gap;
+        gap = gap + tight * 10;
+        if (gap < best)
+        {
+            best = gap;
+            berth = VectorSet(VectorX(p), VectorY(p), ground + span);
+        }
+        if (gap < 0.035) i = 3;
+    }
+    r = CreateThingAtPosNR(spot, room, berth, '0 0 0');
     if (r < 0) return;
     SetThingLook(r, GetThingLVec(o));
     TeleportThing(swoop0[pick], r);

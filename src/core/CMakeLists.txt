@@ -346,6 +346,7 @@ add_executable(sed_core_tests
   tests/assets/cog_preflight_tests.cpp
   tests/assets/cog_compiler_tests.cpp
   tests/assets/cog_runtime_tests.cpp
+  tests/assets/swoop_race_script_tests.cpp
   tests/assets/model_hierarchy_tests.cpp
   tests/assets/cog_template_library_tests.cpp
   tests/assets/snd_tests.cpp
@@ -374,6 +375,7 @@ endif()
 add_test(NAME sed_core_tests COMMAND sed_core_tests)
 add_test(NAME sed_cog_compiler_tests COMMAND sed_core_tests --cog-compiler)
 add_test(NAME sed_cog_runtime_tests COMMAND sed_core_tests --cog-runtime)
+add_test(NAME sed_swoop_race_script_tests COMMAND sed_core_tests --swoop-race-script)
 add_test(NAME sed_gameplay_assistants_tests COMMAND sed_core_tests --gameplay-assistants)
 add_executable(sed_panel_switch_tests tests/level/panel_switch_tests.cpp)
 target_include_directories(sed_panel_switch_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
