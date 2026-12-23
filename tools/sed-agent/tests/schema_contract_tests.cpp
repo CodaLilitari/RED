@@ -261,6 +261,32 @@ void playerViewAuditContracts()
     check(step.find("default") == nullptr, "the automatic step is described, not given as a number");
 }
 
+void rideAuditContracts()
+{
+    const auto schema = sed_agent::runCommand("schema", { "ride-audit" });
+    fixture(schema, "{}", true, "a ride check needs no settings");
+    fixture(schema, R"({"schemaVersion":1,"inputSha256":")" + std::string(64, 'a')
+            + R"(","route":{"points":[[0,0,0.2],[4,0,0.2]],"closed":false},"vehicles":[3,4],)"
+              R"("vehicle":{"halfWidth":0.2,"nose":0.5,"tail":0.1,"headroom":0.4,"stepUp":0.2},"maxExamples":10,)"
+              R"("resourceRoots":["loose"],"gobs":["map.gob"],"templateSource":"static.tpl"})",
+        true, "every ride check setting is discoverable");
+    for ( const char* route : { R"({"things":[1,2,3]})", R"({"sectors":[0,5],"closed":true})" } )
+    {
+        fixture(schema, std::string(R"({"route":)") + route + "}", true, "a lap may be named by Things or rooms");
+    }
+    fixture(schema, R"({"templateSource":{"path":"static.tpl","sha256":")" + std::string(64, 'b') + R"("}})", true,
+        "ride check templates may be bound to a hash");
+    for ( const char* refused : { R"({"lap":1})", R"({"route":{}})", R"({"route":{"points":[]}})",
+              R"({"route":{"points":[[0,0]]}})", R"({"route":{"things":[1],"sectors":[1]}})", R"({"route":{"things":[1.5]}})",
+              R"({"vehicles":[]})", R"({"vehicle":{"halfWidth":0}})", R"({"vehicle":{"length":1}})",
+              R"({"maxExamples":0})", R"({"maxExamples":65})", R"({"gobs":[""]})" } )
+    {
+        fixture(schema, refused, false, std::string("the ride check schema refuses ") + refused);
+    }
+    const auto& stepUp = property(property(property(property(schema, "properties"), "vehicle"), "properties"), "stepUp");
+    check(stepUp.find("default") && stepUp.find("default")->number == 0.2, "the bike's own sizes are given as defaults");
+}
+
 void focusedContracts()
 {
     const auto receiver = sed_agent::runCommand("schema", { "shadowCuts" });
@@ -297,13 +323,14 @@ void focusedContracts()
             name + " has an exact operation discriminator");
         check(schema.find("additionalProperties") != nullptr, name + " explicitly documents unknown-field admission");
     }
-    check(operationNames.size() == 132 && operationNames.contains("makeMotsGeometryCopy")
+    check(operationNames.size() == 134 && operationNames.contains("makeMotsGeometryCopy")
             && operationNames.contains("setExtraBuffers") && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("buildFlowingWater")
             && operationNames.contains("scatterThings") && operationNames.contains("setSpotlight")
             && operationNames.contains("remapAxis")
-            && operationNames.contains("buildArchitecturalRelief") && operationNames.contains("carveWallFixture"),
-        "all 132 patch operations including remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops and the community parity ops are discoverable");
+            && operationNames.contains("buildArchitecturalRelief") && operationNames.contains("carveWallFixture")
+            && operationNames.contains("addOutdoorSector") && operationNames.contains("openOutdoorWindows"),
+        "all 134 patch operations including remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops, outdoor windows and the community parity ops are discoverable");
     fixture(sed_agent::runCommand("schema", { "buildArchitecturalRelief" }),
         R"({"op":"buildArchitecturalRelief","sector":0,"surface":0,"mitreAngleDeg":11.25,"pilasters":true,"plinth":true,"cornice":true})",
         true, "buildArchitecturalRelief schema admits valid relief request");
@@ -1535,7 +1562,7 @@ void documentedCountContracts()
 
 int main()
 {
-    try { documentedCountContracts(); patternMatchingContracts(); focusedContracts(); nativeModelContracts(); conversionShaderContracts(); playerViewAuditContracts(); recoveredSourceContracts(); reviewedContracts(); invalidTopics(); cogLinksContracts(); dependencyContracts(); packageContracts(); matCreateContracts(); modelImportContracts(); archiveCreateContracts(); snapshotContracts(); overviewContracts(); }
+    try { documentedCountContracts(); patternMatchingContracts(); focusedContracts(); nativeModelContracts(); conversionShaderContracts(); playerViewAuditContracts(); rideAuditContracts(); recoveredSourceContracts(); reviewedContracts(); invalidTopics(); cogLinksContracts(); dependencyContracts(); packageContracts(); matCreateContracts(); modelImportContracts(); archiveCreateContracts(); snapshotContracts(); overviewContracts(); }
     catch ( const std::exception& error ) { check(false, error.what()); }
     catch ( const sed_agent::AgentError& error ) { check(false, error.message); }
     std::cout << "failures=" << failures << '\n';
