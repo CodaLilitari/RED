@@ -7,6 +7,7 @@
 #include "agent_parity_operations.hpp"
 #include "agent_player_view.hpp"
 #include "agent_ride_audit.hpp"
+#include "agent_road_operations.hpp"
 #include "agent_entity_operations.hpp"
 #include "agent_query_details.hpp"
 #include "agent_model_lighting.hpp"
@@ -2020,7 +2021,7 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
             "cutsceneAssistant", "pursuitAssistant", "cleaveSector", "mirrorFloor", "placeSectorLights",
             "duplicateSector", "placeLinkedPrefab", "compileCsgBrushes", "importConvexMeshSector",
             "buildOptimizedTerrain", "buildFlowingWater", "cleaveSectorByThreeVertices",
-            "extrudeSurfaceDirectional", "scatterThings", "buildArchitecturalRelief", "carveWallFixture", "addOutdoorSector" };
+            "extrudeSurfaceDirectional", "scatterThings", "buildArchitecturalRelief", "carveWallFixture", "addOutdoorSector", "buildRoad" };
         if (!appendIdentityChecked && std::find(std::begin(allocatingOperations),
                 std::end(allocatingOperations), name->str) != std::end(allocatingOperations))
         {
@@ -2061,6 +2062,14 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
             Json report = applyCarveSurfaceRect(level, op);
             report.set("operation", Json::makeNumber(static_cast<double>(i)));
             carveReports.array.push_back(std::move(report));
+            continue;
+        }
+        if ( name->str == "buildRoad" )
+        {
+            Json report = applyBuildRoad(level, op, op.find("things") ? placementResolver() : std::nullopt);
+            report.set("op", Json::makeString(name->str));
+            report.set("operation", Json::makeNumber(static_cast<double>(i)));
+            editReports.array.push_back(std::move(report));
             continue;
         }
         {

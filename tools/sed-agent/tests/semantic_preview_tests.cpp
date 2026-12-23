@@ -382,7 +382,7 @@ void testDiscovery()
     {
         operationNames.insert(operation.str.substr(0, operation.str.find('{')));
     }
-    check(operationNames.size() == 134 && operationNames.contains("panelSwitch")
+    check(operationNames.size() == 135 && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("scatterThings")
             && operationNames.contains("buildArchitecturalRelief") && operationNames.contains("carveWallFixture"),
         "semantic-preview discovery includes the existing operations, panel switch, Lumen ops and community parity ops");
