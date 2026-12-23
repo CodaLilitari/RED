@@ -420,7 +420,7 @@ void testLedgeDropOffUnderwaterPitAndMotsBoundaries()
     opts.episode = spEp;
     opts.aiAlignments["allied_scout"] = 0.8;
     opts.cogSources["goals_edge.cog"] =
-        "symbols\nint gLow=19\nint gHit0=20\nint gHit1=40\nint gHigh=41\nend\ncode\n"
+        "symbols\nint gLow=19\nint gHit0 =                   20;\nint gHit1=40\nint gHigh=41\nend\ncode\n"
         "startup:\n"
         "  SetGoalFlags(player, gLow, 2);\n"
         "  SetGoalFlags(player, gHit0, 2);\n"

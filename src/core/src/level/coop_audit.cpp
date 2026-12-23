@@ -1014,8 +1014,9 @@ struct PortalRayHit
             const std::size_t eq = rest.find('=');
             if ( eq != std::string::npos )
             {
-                const std::string symName = sed::text::lowerAscii(sed::text::trimView(rest.substr(0, eq)));
-                std::string_view rhs = sed::text::trimView(rest.substr(eq + 1));
+                const std::string_view restView(rest);
+                const std::string symName = sed::text::lowerAscii(sed::text::trimView(restView.substr(0, eq)));
+                std::string_view rhs = sed::text::trimView(restView.substr(eq + 1));
                 const std::size_t sp = rhs.find_first_of(" \t;");
                 if ( sp != std::string_view::npos )
                 {

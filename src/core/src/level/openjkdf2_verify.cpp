@@ -484,17 +484,15 @@ OpenJkdf2VerifyPlan buildOpenJkdf2VerifyPlan(const Level& level, const OpenJkdf2
     }
 
     // Build deduplicated preset plans
-    std::vector<OpenJkdf2GfxPreset> presets = options.presets;
-    if ( presets.empty() )
-    {
-        presets.push_back(OpenJkdf2GfxPreset::Classic);
-    }
-    for ( const OpenJkdf2GfxPreset p : presets )
+    const auto addPresetPlan = [&](const OpenJkdf2GfxPreset p)
     {
         const std::string name(toString(p));
         const bool already = std::any_of(plan.presets.begin(), plan.presets.end(),
             [&](const OpenJkdf2PresetPlan& existing) { return existing.preset == p; });
-        if ( already ) continue;
+        if ( already )
+        {
+            return;
+        }
         OpenJkdf2PresetPlan pp{};
         pp.preset = p;
         pp.presetName = name;
@@ -504,6 +502,17 @@ OpenJkdf2VerifyPlan buildOpenJkdf2VerifyPlan(const Level& level, const OpenJkdf2
         pp.bloom = (p != OpenJkdf2GfxPreset::Classic) && options.renderProbeBloom;
         pp.ssao = (p != OpenJkdf2GfxPreset::Classic) && options.renderProbeSsao;
         plan.presets.push_back(std::move(pp));
+    };
+    if ( options.presets.empty() )
+    {
+        addPresetPlan(OpenJkdf2GfxPreset::Classic);
+    }
+    else
+    {
+        for ( const OpenJkdf2GfxPreset p : options.presets )
+        {
+            addPresetPlan(p);
+        }
     }
 
     return plan;
