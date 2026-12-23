@@ -13,6 +13,9 @@
 namespace sed::assets
 {
 
+inline constexpr std::int32_t kMaxMatDimension = 2048;
+inline constexpr std::int32_t kStd3DValidDimensionClamp = 256;
+
 struct MatGuardEdges
 {
     bool left{}, right{}, top{}, bottom{};
@@ -33,6 +36,10 @@ struct IndexedMatOptions
     // also gets a single transparent texel along every stored mip.
     bool colorKey{};
     MatGuardEdges guardEdges{};
+    // OpenJKDF2 std3D_GetValidDimension clamps 3DO UV normalization to
+    // min(dim, 256) >> mip. Oversized MATs (max(w, h) > 256) default to 1
+    // stored mip unless allowOversizedMipChain is explicitly set.
+    bool allowOversizedMipChain{ false };
 
     static constexpr std::array<bool, 256> allTrue() noexcept
     {
@@ -59,6 +66,15 @@ struct IndexedMatReport
     // The first such grey, its value in the source and its decoded output.
     std::int32_t tintedGreyExample{ -1 };
     std::array<std::int32_t, 3> tintedGreyOutput{};
+    // Nonzero for 1-bit alpha-cutout formats (argb1555 / keyed indexed8).
+    std::size_t transparentTexels{};
+    // True when max(width, height) > kStd3DValidDimensionClamp (256).
+    bool oversizedDimension{};
+    // Effective 3DO UV normalization domain under std3D_GetValidDimension.
+    std::int32_t uvDomainWidth{};
+    std::int32_t uvDomainHeight{};
+    // Advisory describing the >256px 1-mip + 256-unit UV domain contract.
+    std::string uvDomainAdvisory{};
 };
 
 struct IndexedMatResult
@@ -101,6 +117,9 @@ struct Rgb565MatOptions
     // whichever of its two matching 6-bit values decodes closest to them.
     // Off by default, so existing outputs keep their bytes.
     bool neutralGreys{ false };
+    // Oversized MATs (> 256px) default to 1 stored mip for std3D_GetValidDimension
+    // UV stability unless explicitly opted into multi-mip output.
+    bool allowOversizedMipChain{ false };
 };
 
 // Both encodings report stored colour count and decoded-channel error.
@@ -108,15 +127,50 @@ using Rgb565MatResult = IndexedMatResult;
 
 /**
  * Builds an opaque 16-bit RGB565 texture MAT with explicit 5:6:5 channel
- * widths and little-endian pixels. No palette is read or written. Cel and
- * dimension limits match buildIndexedMat; alpha is ignored. Each channel
- * is rounded to its nearest 5/6-bit value, with half values rounded up,
- * except that neutralGreys keeps a grey source pixel grey (see the option).
- * Mips box-filter the unquantized source before independent quantization.
- * The MAT reader supports this format; target-engine support must be
- * qualified separately (this is not a retail JKDF2 compatibility claim).
+ * widths and little-endian pixels. No palette is read or written. Cel limits
+ * match buildIndexedMat; dimensions allow powers of two from 8 to 2048.
+ * Alpha is ignored. Each channel is rounded to its nearest 5/6-bit value,
+ * with half values rounded up, except that neutralGreys keeps a grey source
+ * pixel grey (see the option). Mips box-filter the unquantized source before
+ * independent quantization. Oversized MATs (max(w, h) > 256) default to 1
+ * stored mip and report the std3D_GetValidDimension 256-unit UV domain rule.
  */
 Rgb565MatResult buildRgb565Mat(const std::vector<RgbaImage>& cels, const Rgb565MatOptions& options = {});
+
+struct Argb1555MatOptions
+{
+    // Same 1..4 level/dimension clamping as indexed/RGB565 MAT creation.
+    std::int32_t mipmaps{ 4 };
+    // Source alpha strictly below alphaThreshold becomes transparent (alpha bit 0).
+    std::uint8_t alphaThreshold{ 128 };
+    // Clear one transparent texel along each chosen outer edge of every stored mip.
+    MatGuardEdges guardEdges{};
+    // Oversized MATs (> 256px) default to 1 stored mip for std3D_GetValidDimension
+    // UV stability unless explicitly opted into multi-mip output.
+    bool allowOversizedMipChain{ false };
+};
+
+using Argb1555MatResult = IndexedMatResult;
+
+/**
+ * Builds a 16-bit ARGB1555 1-bit alpha-cutout texture MAT (`is16bit` true,
+ * `alpha_en & 1` set, R5 G5 B5 A1 little-endian pixels). No palette is read
+ * or written. Dimensions allow powers of two from 8 to 2048. Mip levels use
+ * alpha-weighted RGB area filtering so transparent texels never bleed halos
+ * into visible edges. Oversized MATs (> 256px) default to 1 stored mip and
+ * report the std3D_GetValidDimension 256-unit UV domain advisory.
+ */
+Argb1555MatResult buildArgb1555Mat(const std::vector<RgbaImage>& cels, const Argb1555MatOptions& options = {});
+
+/**
+ * Returns a human-readable std3D_GetValidDimension UV-domain advisory when
+ * max(width, height) > 256, or an empty string otherwise.
+ */
+[[nodiscard]] std::string matOversizedDimensionAdvisory(
+    std::int32_t width,
+    std::int32_t height,
+    std::int32_t storedMipmaps,
+    bool clampedToSingleMip);
 
 inline constexpr std::int32_t kMaxResizeDimension = 8192;
 

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Modern Graphics authoring (`fog-author`, `jkgm-pbr`, ARGB1555 & high-res MATs).**
+  - Per-level depth fog (`misc/fog.json`, `schemaVersion: 1`): `fog-author` (`sed_fog_author`) validates, scaffolds
+    (auto-detecting `CEILING_SKY`/`HORIZON_SKY` `skyMaterials` and `SECF_Underwater` overrides), and evaluates ordered
+    `base -> heightZones -> sectors -> underwater` profiles matching OpenJKDF2-MotS-Fixes `sithFog.cpp`, while
+    `snapshot` (`sed_snapshot`) gains optional `fogJson` post-raster depth-fog preview and JKDF2/MotS viewports unlock
+    fog preview when a level fog config is attached.
+  - JKGM PBR sidecar pipeline (`jkgm/materials/<pack>/metadata.json`): `jkgm-pbr` (`sed_jkgm_pbr`) validates metadata
+    and OpenGL `+Y` tangent-space normal maps, computes exact `jkgm.cpp` `replaces_signatures` MD5 digests for 8-bit and
+    16-bit MATs, audits levels against `std3D_sceneInferPbrDefaults` misleading names, Vulkan Phase 3
+    `VK_RT_ATLAS_MAX_TILES = 1024`, sky-sun gating, and `16` RT shadow / `64` GL light caps, and scaffolds 8-bit MAT+CMP
+    textures into PBR PNG packs with row-0 fullbright emissive extraction and HDR `emissive_factor`.
+  - 16-bit ARGB1555 cutout & high-res (`512²–2048²`) MAT authoring: `mat-create` (`sed_mat_create`),
+    `buildArgb1555Mat`, and **Tools > Material Authoring** now write palette-free 1-bit cutout ARGB1555 MATs (with
+    alpha-weighted mips, `alphaThreshold`, and `guardEdges`) and support up to `2048×2048` textures while defaulting
+    `>256` px MATs to 1 stored mip with a `std3D_GetValidDimension` 256-unit UV domain advisory. 133 `red-agent` CLI
+    commands and 131 `red-mcp` tools.
+    [Modern Graphics authoring](docs/modern_graphics_authoring.md)
 - **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
   a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
   share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original

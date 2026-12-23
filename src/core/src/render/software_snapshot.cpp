@@ -358,6 +358,11 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
     // stamps the pixels it has already blended.
     std::vector<std::uint32_t> blendStamp{};
     std::uint32_t blendId = 0;
+    std::vector<std::uint8_t> fogClassBuf{};
+    if ( options.levelFog )
+    {
+        fogClassBuf.assign(zbuffer.size(), static_cast<std::uint8_t>(assets::LevelFogSurfaceClass::Normal));
+    }
     // `only` set: the blended pass, drawing that one deferred surface.
     const auto drawSector = [&](const Sector& sector, const UvCoordinateSpace uvSpace,
                                 const bool thing, const bool doubleSided,
@@ -471,6 +476,10 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
                 && !(surface.surfaceFlags & (SF_SkyHorizon | SF_SkyCeiling))
                 && ((diagMode == UvDiagnosticMode::ruler && material && !material->image.empty())
                     || diagMode == UvDiagnosticMode::asymmetricF);
+            const assets::LevelFogSurfaceClass surfaceFogClass = options.levelFog
+                ? assets::classifyLevelFogMaterial(
+                    *options.levelFog, surface.material, (surface.surfaceFlags & (SF_SkyHorizon | SF_SkyCeiling)) != 0)
+                : assets::LevelFogSurfaceClass::Normal;
             if (material || indexed) ++result.materialsUsed; else ++result.materialsMissing;
 
             std::vector<ViewVertex> poly{};
@@ -692,6 +701,7 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
                             pixels[pi * 4 + 1] = color.g;
                             pixels[pi * 4 + 2] = color.b;
                             zbuffer[pi] = depth;
+                            if ( !fogClassBuf.empty() ) fogClassBuf[pi] = static_cast<std::uint8_t>(surfaceFogClass);
                             continue;
                         }
                         std::array<double, 3> rgb{ 0.75, 0.75, 0.75 };
@@ -722,6 +732,7 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
                         else
                         {
                             zbuffer[pi] = depth;
+                            if ( !fogClassBuf.empty() ) fogClassBuf[pi] = static_cast<std::uint8_t>(surfaceFogClass);
                         }
                         double lightR = shadeR, lightG = shadeG, lightB = shadeB;
                         if ( thing && surface.light == 0 )
@@ -786,6 +797,45 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
     for ( const DeferredSurface& deferred : translucentSurfaces )
     {
         drawSector(*deferred.sector, deferred.uvSpace, false, false, deferred.surface);
+    }
+
+    if ( options.levelFog )
+    {
+        const assets::LevelFogProfile fog = assets::evaluateLevelFog(
+            *options.levelFog, options.levelFogSector, options.levelFogUnderwater,
+            static_cast<float>(cam.position.z));
+        if ( fog.enabled && fog.mode != assets::LevelFogMode::Off )
+        {
+            for ( int y = 0; y < options.height; ++y )
+            {
+                const double ndcY = 1.0 - ((static_cast<double>(y) + 0.5) / static_cast<double>(options.height)) * 2.0;
+                const double ry = ndcY * tanV;
+                for ( int x = 0; x < options.width; ++x )
+                {
+                    const std::size_t pi = static_cast<std::size_t>(y)
+                        * static_cast<std::size_t>(options.width) + static_cast<std::size_t>(x);
+                    if ( !std::isfinite(zbuffer[pi]) ) continue;
+                    const auto surfClass = static_cast<assets::LevelFogSurfaceClass>(fogClassBuf[pi]);
+                    double fogDist = zbuffer[pi];
+                    if ( fog.radial && !cam.orthographic )
+                    {
+                        const double ndcX = ((static_cast<double>(x) + 0.5) / static_cast<double>(options.width)) * 2.0 - 1.0;
+                        const double rx = ndcX * tanH;
+                        fogDist = zbuffer[pi] * std::sqrt(1.0 + rx * rx + ry * ry);
+                    }
+                    const float factor = assets::computeLevelFogFactor(fog, static_cast<float>(fogDist), surfClass);
+                    if ( factor <= 0.0f ) continue;
+                    const double f = static_cast<double>(factor);
+                    for ( std::size_t ch = 0u; ch < 3u; ++ch )
+                    {
+                        const double src = static_cast<double>(pixels[pi * 4u + ch]);
+                        const double dst = static_cast<double>(fog.color[ch]) * 255.0;
+                        const double blended = src + (dst - src) * f;
+                        pixels[pi * 4u + ch] = static_cast<std::uint8_t>(std::clamp(std::lround(blended), 0L, 255L));
+                    }
+                }
+            }
+        }
     }
 
     result.png = encodePngRgba8(options.width, options.height, pixels);

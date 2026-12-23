@@ -120,14 +120,21 @@ void basicControls()
     auto* format = control<QComboBox>(dialog, "materialFormat");
     if ( format )
     {
-        check(format->currentData().toString() == "indexed8" && format->findData("rgb565") >= 0,
-            "format selection preserves indexed default and exposes RGB565");
+        check(format->currentData().toString() == "indexed8"
+                && format->findData("rgb565") >= 0
+                && format->findData("argb1555") >= 0,
+            "format selection preserves indexed default and exposes RGB565 and ARGB1555");
     }
     control<QListWidget>(dialog, "materialSources");
     control<QLineEdit>(dialog, "materialCmpPath");
     control<QCheckBox>(dialog, "materialResize");
-    control<QComboBox>(dialog, "materialWidth");
-    control<QComboBox>(dialog, "materialHeight");
+    auto* width = control<QComboBox>(dialog, "materialWidth");
+    auto* height = control<QComboBox>(dialog, "materialHeight");
+    if ( width && height )
+    {
+        check(width->findData(2048) >= 0 && height->findData(2048) >= 0,
+            "dimension selectors expose up to 2048 px");
+    }
     auto* mips = control<QSpinBox>(dialog, "materialMipmaps");
     auto* low = control<QSpinBox>(dialog, "materialIndexMin");
     auto* high = control<QSpinBox>(dialog, "materialIndexMax");
@@ -620,6 +627,77 @@ void pngHeaderAdmission()
         "PNG must expose its leading dimensions before pixel allocation");
 }
 
+void argb1555CutoutAndHiResAdvisory()
+{
+    QTemporaryDir root;
+    QImage image(16, 16, QImage::Format_RGBA8888);
+    image.fill(QColor(220, 180, 140, 255));
+    image.setPixelColor(0, 0, QColor(0, 0, 0, 0));
+    const QString source = root.path() + "/grate1555.png";
+    check(image.save(source, "PNG"), "write synthetic ARGB1555 source PNG");
+
+    Dialog dialog({});
+    auto* format = control<QComboBox>(dialog, "materialFormat");
+    auto* guardRight = control<QCheckBox>(dialog, "materialGuardRight");
+    auto* colorKey = control<QCheckBox>(dialog, "materialColorKey");
+    auto* warning = control<QLabel>(dialog, "materialOpaqueWarning");
+    auto* preview = control<QPushButton>(dialog, "materialPreview");
+    auto* create = control<QPushButton>(dialog, "materialCreate");
+    auto* report = control<QPlainTextEdit>(dialog, "materialReport");
+    if ( !format || !guardRight || !colorKey || !warning || !preview || !create || !report )
+    {
+        return;
+    }
+
+    addImage(dialog, source);
+    format->setCurrentIndex(format->findData("argb1555"));
+    check(!control<QLineEdit>(dialog, "materialCmpPath")->isEnabled()
+            && !colorKey->isEnabled()
+            && guardRight->isEnabled(),
+        "ARGB1555 disables palette/colorKey controls while keeping edge guards enabled");
+    check(warning->text().contains("ARGB1555") && warning->text().contains("alpha"),
+        "ARGB1555 warning describes 1-bit cutout transparency");
+
+    guardRight->setChecked(true);
+    preview->click();
+    waitReady(dialog);
+    check(create->isEnabled() && report->toPlainText().contains("16-bit ARGB1555 cutout")
+            && report->toPlainText().contains("Transparent texels:"),
+        "ARGB1555 preview succeeds without palette and reports cutout metrics");
+
+    const QString output = root.path() + "/grate1555.mat";
+    control<QLineEdit>(dialog, "materialOutputPath")->setText(output);
+    create->click();
+    waitReady(dialog);
+    check(QFile::exists(output), "ARGB1555 GUI publishes a new MAT");
+    if ( QFile::exists(output) )
+    {
+        const QByteArray saved = readFile(output);
+        std::vector<std::byte> bytes(static_cast<std::size_t>(saved.size()));
+        std::memcpy(bytes.data(), saved.constData(), bytes.size());
+        const auto mat = sed::assets::MatFile::parse(std::move(bytes));
+        const auto rgba = mat.decodeCelRgba8(0);
+        check(mat.isTrueColor() && mat.bitsPerPixel() == 16 && mat.colorInfo().alphaBPP == 1
+                && mat.hasColorKey() && rgba.rgba[3] == 0 && rgba.rgba[7] == 255 && rgba.rgba[63] == 0,
+            "published ARGB1555 MAT preserves 1-bit alpha cutout, opaque neighbor, and right guard edge");
+    }
+
+    // High-res 512x512 defaults to 1 stored mip and shows std3D_GetValidDimension 256-unit UV advisory
+    control<QCheckBox>(dialog, "materialResize")->setChecked(true);
+    control<QComboBox>(dialog, "materialWidth")->setCurrentText("512");
+    control<QComboBox>(dialog, "materialHeight")->setCurrentText("512");
+    control<QSpinBox>(dialog, "materialMipmaps")->setValue(4);
+    check(warning->text().contains("std3D_GetValidDimension") && warning->text().contains("256"),
+        "oversized (>256 px) resize displays 1-mip std3D_GetValidDimension advisory");
+    preview->click();
+    waitReady(dialog);
+    check(create->isEnabled()
+            && report->toPlainText().contains("512 × 512")
+            && report->toPlainText().contains("Mipmaps: 1")
+            && report->toPlainText().contains("UV domain: 256 × 256"),
+        "oversized (>256 px) preview defaults to 1 stored mip and reports 256-unit UV domain");
+}
+
 void renderSnapshot(const QString& destination)
 {
     QTemporaryDir root;
@@ -662,6 +740,7 @@ int main(int argc, char** argv)
     jpegAndPaletteBoundaries();
     indexedCutout();
     rgb565WithoutPalette();
+    argb1555CutoutAndHiResAdvisory();
     cancellationAndStalePublication();
     outputPathChanges();
     pngHeaderAdmission();

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "sed/geometry.hpp"
+#include "sed/assets/level_fog.hpp"
 #include "sed/assets/mat.hpp"
 #include "sed/image.hpp"
 #include "sed/level.hpp"
@@ -97,6 +98,12 @@ struct SoftwareSnapshotOptions
     std::vector<assets::CmpFile> indexedColormaps{};
     // Authored CMP slot names (needed for JED/native sectors with name-only bindings).
     std::vector<std::string> indexedColormapNames{};
+    // Optional OpenJKDF2-MotS-Fixes per-level depth fog preview (misc/fog.json).
+    std::optional<assets::LevelFogEntry> levelFog{};
+    // Camera sector ID used to evaluate levelFog overrides (-1 = base/height only).
+    std::int32_t levelFogSector{ -1 };
+    // Whether the camera sector is underwater for levelFog evaluation.
+    bool levelFogUnderwater{ false };
 };
 
 struct SoftwareSnapshotResult

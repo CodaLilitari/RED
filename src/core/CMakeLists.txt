@@ -167,6 +167,8 @@ add_library(sed_core
   src/assets/tpl.cpp
   src/assets/template_provenance.cpp
   src/assets/mat_palette_check.cpp
+  src/assets/level_fog.cpp
+  src/assets/jkgm_pbr.cpp
   src/assets/wav.cpp
   src/assets/model_articulation_tools.cpp
   src/assets/par_authoring.cpp
@@ -827,11 +829,28 @@ set_tests_properties(sed_player_view_audit PROPERTIES
   TIMEOUT 60
 )
 
+add_executable(sed_level_fog_tests tests/assets/level_fog_tests.cpp)
+target_link_libraries(sed_level_fog_tests PRIVATE sed_core)
+add_test(NAME sed_level_fog COMMAND sed_level_fog_tests)
+set_tests_properties(sed_level_fog PROPERTIES LABELS "unit;assets;render" TIMEOUT 60)
+
+add_executable(sed_jkgm_pbr_tests tests/assets/jkgm_pbr_tests.cpp)
+target_link_libraries(sed_jkgm_pbr_tests PRIVATE sed_core)
+add_test(NAME sed_jkgm_pbr COMMAND sed_jkgm_pbr_tests)
+set_tests_properties(sed_jkgm_pbr PROPERTIES LABELS "unit;assets;level" TIMEOUT 60)
+
+add_executable(sed_mat_argb1555_hires_tests tests/assets/mat_argb1555_hires_tests.cpp)
+target_link_libraries(sed_mat_argb1555_hires_tests PRIVATE sed_core)
+add_test(NAME sed_mat_argb1555_hires COMMAND sed_mat_argb1555_hires_tests)
+set_tests_properties(sed_mat_argb1555_hires PROPERTIES LABELS "unit;assets" TIMEOUT 60)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
   set_source_files_properties(
     src/assets/model_articulation_tools.cpp
     src/assets/par_authoring.cpp
     src/assets/gltf_level_export.cpp
+    src/assets/level_fog.cpp
+    src/assets/jkgm_pbr.cpp
     src/level/sky_panorama_tools.cpp
     src/level/gameplay_sight_and_water_rays.cpp
     src/level/player_view_audit.cpp
@@ -845,7 +864,10 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
       sed_sky_panorama_tools_tests
       sed_gameplay_sight_and_water_rays_tests
       sed_player_view_audit_tests
-      sed_ai_pack_par_audio_diff_glb_tests)
+      sed_ai_pack_par_audio_diff_glb_tests
+      sed_level_fog_tests
+      sed_jkgm_pbr_tests
+      sed_mat_argb1555_hires_tests)
     target_compile_options(${ai_pack_test_target} PRIVATE -Wall -Wextra -Werror)
   endforeach()
 endif()

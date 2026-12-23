@@ -922,7 +922,13 @@ void matCreateContracts()
     fixture(schema, indexed + R"(,"colorKey":true,"guardEdges":["middle"]})", false, "unknown cutout edge is refused");
     fixture(schema, prefix + '}', false, "omitted format still requires a palette");
     fixture(schema, prefix + R"(,"format":"indexed8"})", false, "explicit indexed8 requires a palette");
-    fixture(schema, rgb + R"(,"schemaVersion":1.0,"mipmaps":1,"resize":[8,1024]})", true, "MAT supported bounds and numeric version");
+    fixture(schema, rgb + R"(,"schemaVersion":1.0,"mipmaps":1,"resize":[8,2048]})", true, "MAT supported bounds (up to 2048) and numeric version");
+    fixture(schema, prefix + R"(,"format":"argb1555","alphaThreshold":192,"guardEdges":["top","bottom"],"allowOversizedMipChain":true,"resize":[512,512]})",
+        true, "ARGB1555 cutout MAT with alphaThreshold, guardEdges, and high-res opt-in");
+    fixture(schema, prefix + R"(,"format":"argb1555","palette":)" + source + '}', false, "ARGB1555 forbids palette");
+    fixture(schema, prefix + R"(,"format":"argb1555","neutralGreys":true})", false, "ARGB1555 forbids RGB565-only neutralGreys");
+    fixture(schema, rgb + R"(,"alphaThreshold":128})", false, "RGB565 forbids ARGB1555-only alphaThreshold");
+    fixture(schema, indexed + R"(,"alphaThreshold":128})", false, "indexed8 forbids ARGB1555-only alphaThreshold");
     fixture(schema, rgb + R"(,"schemaVersion":2})", false, "MAT unsupported version");
     fixture(schema, rgb + R"(,"unknown":null})", false, "MAT root unknown fields are refused");
     fixture(schema, prefix + R"(,"format":"RGB565"})", false, "MAT format spelling is case sensitive");
@@ -939,7 +945,7 @@ void matCreateContracts()
     {
         fixture(schema, rgb + ",\"mipmaps\":" + value + '}', false, "MAT mip count is integer 1..4");
     }
-    for ( const char* resize : { "[]", "[8]", "[8,8,8]", "[4,8]", "[8,2048]", "[12,16]", "[8.5,16]" } )
+    for ( const char* resize : { "[]", "[8]", "[8,8,8]", "[4,8]", "[8,4096]", "[12,16]", "[8.5,16]" } )
     {
         fixture(schema, rgb + ",\"resize\":" + resize + '}', false, "MAT resize is exactly two supported powers of two");
     }
