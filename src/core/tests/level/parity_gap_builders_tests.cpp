@@ -186,6 +186,59 @@ void testQuickhullSectorFromPointCloud()
     CHECK(levelValidateSurfaceRetailLimits(level).empty());
 }
 
+/**
+ * A corner that lies a hair above or below the plane of its neighbours is a real corner. The hull has to
+ * fold that side outward, whichever diagonal it began with.
+ */
+void testPointCloudWithAlmostFlatSides()
+{
+    using namespace sed;
+    using namespace sed::level;
+
+    constexpr std::size_t kCorners = 8;
+    for (const double lift : { 1e-13, 1e-12, 1e-11, 1e-10, 1e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4 })
+    {
+        int refused = 0;
+        std::string reason{};
+        for (std::size_t moved = 0; moved < kCorners * 6u; ++moved)
+        {
+            // A box that leans and stands off the axes, so that no coordinate is exact.
+            std::vector<TVector> cloud{};
+            for (std::size_t corner = 0; corner < kCorners; ++corner)
+            {
+                TVector local{ corner % 2u ? 1.3 : -1.3, corner / 2u % 2u ? 0.9 : -0.9, corner / 4u ? 1.8 : 0.0 };
+                if (corner == moved % kCorners)
+                {
+                    const std::size_t direction = moved / kCorners;
+                    const double step = direction % 2u ? lift : -lift;
+                    local.x += direction / 2u == 0u ? step : 0.0;
+                    local.y += direction / 2u == 1u ? step : 0.0;
+                    local.z += direction / 2u == 2u ? step : 0.0;
+                }
+                cloud.push_back({
+                    12.7 + 0.8 * local.x - 0.6 * local.y + 0.1 * local.z,
+                    45.6 + 0.6 * local.x + 0.8 * local.y - 0.2 * local.z,
+                    5.9 + 0.05 * local.x + local.z,
+                });
+            }
+            Level level{};
+            level.masterCMP = "dflt.cmp";
+            const auto built = levelBuildSectorFromPointCloud(level, cloud, 1e-5);
+            if (!built.ok())
+            {
+                ++refused;
+                reason = built.error();
+                continue;
+            }
+            const Sector& sec = level.sectors[static_cast<std::size_t>(*built)];
+            CHECK(sec.vertices.size() == kCorners);
+            CHECK(sectorIsConvex(sec));
+        }
+        CHECK_MSG(refused == 0, std::to_string(refused) + " of " + std::to_string(kCorners * 6u) + " boxes with a corner "
+            + std::to_string(lift * 1e6) + "e-6 out of place were refused: " + reason);
+    }
+}
+
 void testDeleteVertexAndDissolveSurface()
 {
     using namespace sed;
@@ -320,6 +373,7 @@ int main()
 {
     testConeAndSphereSectors();
     testQuickhullSectorFromPointCloud();
+    testPointCloudWithAlmostFlatSides();
     testDeleteVertexAndDissolveSurface();
 
     if (gFailures != 0)

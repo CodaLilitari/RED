@@ -144,7 +144,7 @@ inspect:
     if (GetThingType(subject) != 10) return;
     if ((GetThingFlags(subject) & 0x80202) != 0) return;
     if (GetPhysicsFlags(subject) == -1) return;
-    if (GetThingHealth(subject) <= 0) return;
+    if ((subject == GetLocalPlayerThing()) && (GetThingHealth(subject) <= 0)) return;
     valid = 1;
     delta = VectorSub(GetThingPos(subject), GetThingPos(gate));
     along = VectorDot(delta, axis);

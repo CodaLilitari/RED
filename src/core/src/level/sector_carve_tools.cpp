@@ -2,6 +2,7 @@
 
 #include "sed/level/cleave.hpp"
 #include "sed/level/geometry.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/text.hpp"
 
 #include <algorithm>
@@ -440,26 +441,23 @@ bool levelUnadjoinSurfaceRestoringMemory(
         return false;
     }
 
-    std::optional<SurfaceRef> reciprocalMirror{};
-    const SurfaceRef otherRef = *src.adjoin;
-    if ( isValidSurfaceRefLocal(level, otherRef) )
+    // Every face this may close: the two sides of the adjoin, and for a closed back all the openings that share it.
+    std::vector<SurfaceRef> affected{};
+    try
     {
-        const Surface& other = level.sectors[static_cast<std::size_t>(otherRef.sector)]
-            .surfaces[static_cast<std::size_t>(otherRef.surface)];
-        if ( other.adjoin.has_value()
-            && other.adjoin->sector == surface.sector
-            && other.adjoin->surface == surface.surface )
+        if ( surfaceIsClosedBack(src) && openingStandsAlone(level, surface) )
         {
-            reciprocalMirror = otherRef;
+            affected = levelOpeningsOnto(level, surface);
         }
+        else if ( levelOpeningLink(level, surface) == OpeningLink::Paired )
+        {
+            affected.push_back(*src.adjoin);
+        }
+        affected.push_back(surface);
     }
-
-    const std::optional<PreAdjoinSurfaceMemory> memA = src.preAdjoinMemory;
-    std::optional<PreAdjoinSurfaceMemory> memB{};
-    if ( reciprocalMirror.has_value() )
+    catch ( ... )
     {
-        memB = level.sectors[static_cast<std::size_t>(reciprocalMirror->sector)]
-            .surfaces[static_cast<std::size_t>(reciprocalMirror->surface)].preAdjoinMemory;
+        return false;
     }
 
     if ( !levelUnadjoinSurface(level, surface) )
@@ -469,21 +467,17 @@ bool levelUnadjoinSurfaceRestoringMemory(
 
     if ( restoreWallMemory )
     {
-        if ( memA.has_value() )
+        for ( const SurfaceRef ref : affected )
         {
-            (void)restorePreAdjoinMemoryToSurface(
-                level,
-                level.sectors[static_cast<std::size_t>(surface.sector)]
-                    .surfaces[static_cast<std::size_t>(surface.surface)],
-                *memA);
-        }
-        if ( reciprocalMirror.has_value() && memB.has_value() )
-        {
-            (void)restorePreAdjoinMemoryToSurface(
-                level,
-                level.sectors[static_cast<std::size_t>(reciprocalMirror->sector)]
-                    .surfaces[static_cast<std::size_t>(reciprocalMirror->surface)],
-                *memB);
+            Surface& face = level.sectors[static_cast<std::size_t>(ref.sector)]
+                .surfaces[static_cast<std::size_t>(ref.surface)];
+            // A back that passed to the next opening is still in use and keeps its memory.
+            if ( face.adjoin || !face.preAdjoinMemory )
+            {
+                continue;
+            }
+            const PreAdjoinSurfaceMemory memory = *face.preAdjoinMemory;
+            (void)restorePreAdjoinMemoryToSurface(level, face, memory);
         }
     }
     return true;

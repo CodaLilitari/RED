@@ -40,8 +40,8 @@ void testCatalog()
     const std::filesystem::path lib = library();
     check(!lib.empty(), "COG templates: the library is found in data/cog_templates");
     if (lib.empty()) return;
-    check(cogTemplateCatalog().size() == 10 && findCogTemplateSet("Kell-Rideable") != nullptr,
-        "COG templates: ten sets, found by id in any case");
+    check(cogTemplateCatalog().size() == 11 && findCogTemplateSet("Kell-Rideable") != nullptr,
+        "COG templates: eleven sets, found by id in any case");
     for (const CogTemplateSet& set : cogTemplateCatalog())
     {
         check(cogTemplateRows(lib, set).size() == set.templates.size(), ("COG templates: every template row of " + set.id + " is in the library").c_str());
@@ -57,6 +57,20 @@ void testCatalog()
         "COG templates: the enemy swoop asks for its rider script and model, not the script RED ships");
     const auto player = cogTemplateUserFiles(lib, *findCogTemplateSet("swoop-player"));
     check(has(player, "swpclanim.3do"), "COG templates: the player swoop asks for its bike model");
+    const CogTemplateSet* race = findCogTemplateSet("swoop-race");
+    check(race != nullptr, "COG templates: the race set is there");
+    if ( race )
+    {
+        const auto rows = cogTemplateRows(lib, *race);
+        check(rows.size() == 2 && rows.back().rfind("+swrmark ", 0) == 0,
+            "COG templates: the race set brings its marker and the helper Thing its scripts create");
+        check(has(cogTemplateUserFiles(lib, *race), "beep1.wav") && !has(cogTemplateUserFiles(lib, *race), "swr_race.cog"),
+            "COG templates: the race set names the sounds it plays");
+        const std::string raceNotes = cogTemplateNotes(lib, *race);
+        check(raceNotes.find("Values in order: fleet (-1), line (-1), gates (0), sprint (0)") != std::string::npos
+                && raceNotes.find("goPost (-1), coursePost (-1), sprint (0), racelaps (3)") != std::string::npos,
+            "COG templates: the race notes list the placed values in order");
+    }
     const auto fighter = cogTemplateNamedTemplates(lib, *findCogTemplateSet("sote-space-fighter"));
     check(has(fighter, "+swo_pilotbolt") && has(cogTemplateUserFiles(lib, *findCogTemplateSet("sote-jetpack")), "dr1jp.3do"),
         "COG templates: a set without template rows names the templates and models its scripts use");
