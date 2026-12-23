@@ -53,6 +53,16 @@ into it, and it stays convex.
   lamp under the ground does not shine up through it.
 - RED's bakers follow this rule for sun, lamps, indirect light and ARCH model light.
 
+## Order of the scenery
+
+The engine draws the Things of a room one after another, and starts with the last one in the level's list. A model with
+see-through faces writes depth like any other. A Thing that is drawn after it and stands behind it is therefore left
+out, and the bare room shows through the glass or the beam of light.
+
+List see-through models before the solid ones that can stand behind them, so that they are drawn last. Where several of
+them overlap, put the ones nearest to the player's path first. A Thing that enters the room during the game is drawn
+before all that were there at the start, so players and vehicles stay visible through them.
+
 ## Limits in the original game
 
 The arrangement works in the original Jedi Knight 1.01. Eight race tracks with one shared back each load there and look
