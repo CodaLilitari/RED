@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sed/level/portal_routes.hpp"
+#include "sed/level/shared_openings.hpp"
 
 #include <set>
 #include <stdexcept>
@@ -80,6 +81,9 @@ inline Graph buildGraph(const Level& level, const PortalRouteRequest& request, P
         exclusions.insert(before(face, *peer) ? face : *peer);
     }
 
+    // A window onto a shared far face has no way back and no mirror to check. It is a route only for a player it
+    // lets through, and only outward.
+    const StandaloneOpenings standalone(level);
     Graph graph;
     graph.outgoing.resize(level.sectors.size());
     for ( std::size_t s = 0; s < level.sectors.size(); ++s )
@@ -94,6 +98,19 @@ inline Graph buildGraph(const Level& level, const PortalRouteRequest& request, P
             }
             const SurfaceRef from{ static_cast<std::int32_t>(s), static_cast<std::int32_t>(f) };
             const SurfaceRef to = *face.adjoin;
+            const bool isBack = surfaceIsClosedBack(face) && levelOpeningLink(level, from) == OpeningLink::Paired;
+            if ( ((face.adjoinFlags & SAF_Visible) != 0 || isBack) && standalone.contains(from) )
+            {
+                const bool letsPlayersThrough = (face.adjoinFlags & (SAF_Move | SAF_NoPlayerMove)) == SAF_Move;
+                if ( letsPlayersThrough && request.policy == PortalRoutePolicy::movementBit )
+                {
+                    const auto farFlags = level.sectors[to.sector].surfaces[to.surface].adjoinFlags;
+                    graph.outgoing[s].push_back({ PortalHop{ from, to, static_cast<std::uint32_t>(face.adjoinFlags),
+                        static_cast<std::uint32_t>(farFlags) }, false });
+                    ++graph.arcCount;
+                }
+                continue;
+            }
             const auto problem = referenceProblem(level, from, to);
             if ( !problem.empty() )
             {

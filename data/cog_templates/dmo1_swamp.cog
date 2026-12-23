@@ -188,7 +188,7 @@ inrange:
     if (candidate < 0) return;
     if (GetThingType(candidate) != 10) return;
     if ((GetThingFlags(candidate) & 0x80202) != 0) return;
-    if (GetThingHealth(candidate) <= 0) return;
+    if ((candidate == GetLocalPlayerThing()) && (GetThingHealth(candidate) <= 0)) return;
     delta = VectorSub(GetThingPos(candidate), GetThingPos(creature));
     height = VectorZ(delta);
     if (height < 0) height = -height;

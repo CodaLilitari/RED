@@ -1,0 +1,707 @@
+# swr_lap.cog: one rider's race, on that rider's own machine.
+# Gates, splits, lap times, boost plates, the starting grid, and the way back
+# after a wreck. Every player runs it for himself; swr_race.cog on the host
+# starts the races and ranks the finish.
+# By Red for Andrei, from the Swoop! SE tracks (December 2026).
+#
+# It works with RED's swoop scripts (swp_*) as they are. A bike's controller
+# sets the rider's speed after the physics of a frame. A boost plate and the
+# starting grid overrule it with a timer, which runs before the physics of the
+# next, so the order of the COGs in the level does not matter.
+#
+# Every place is a marker, a Thing of the template +swrmark. Its position and
+# heading count. A gate is an upright plane through its marker that reaches
+# `reach` units to each side; a rider passes it by crossing it the way the
+# marker looks, wherever on the plane a frame happens to fall.
+#
+# Triggers  64840 countdown (seconds left, laps, course)   64844 go
+#           64845 finished (player, time)                  64847 race over
+#           64848 result (place, player, time)             64851 course chosen
+#           64852 progress (player, lap*100+gate, time)
+#           64853 bring my swoop (player, where it went down)
+
+flags=0x240
+
+symbols
+
+message     startup
+message     pulse
+message     timer
+message     trigger
+
+cog         fleet=-1                   nolink
+thing       line=-1                    nolink
+int         gates=0
+int         sprint=0
+int         pads=0
+int         slots=0
+int         waters=0
+int         names=0
+flex        reach=1.5
+flex        surgespeed=7.5
+flex        surgetime=1.1
+material    lights=dflt.mat            nolink
+thing       gate0=-1                   nolink
+thing       gate1=-1                   nolink
+thing       gate2=-1                   nolink
+thing       gate3=-1                   nolink
+thing       gate4=-1                   nolink
+thing       gate5=-1                   nolink
+thing       gate6=-1                   nolink
+thing       gate7=-1                   nolink
+thing       gate8=-1                   nolink
+thing       gate9=-1                   nolink
+thing       gate10=-1                  nolink
+thing       gate11=-1                  nolink
+thing       pad0=-1                    nolink
+thing       pad1=-1                    nolink
+thing       pad2=-1                    nolink
+thing       pad3=-1                    nolink
+thing       pad4=-1                    nolink
+thing       pad5=-1                    nolink
+thing       pad6=-1                    nolink
+thing       pad7=-1                    nolink
+thing       pad8=-1                    nolink
+thing       pad9=-1                    nolink
+thing       pad10=-1                   nolink
+thing       pad11=-1                   nolink
+thing       slot0=-1                   nolink
+thing       slot1=-1                   nolink
+thing       slot2=-1                   nolink
+thing       slot3=-1                   nolink
+thing       slot4=-1                   nolink
+thing       slot5=-1                   nolink
+thing       slot6=-1                   nolink
+thing       slot7=-1                   nolink
+thing       alt0=-1                    nolink
+thing       alt1=-1                    nolink
+thing       alt2=-1                    nolink
+thing       alt3=-1                    nolink
+thing       alt4=-1                    nolink
+thing       alt5=-1                    nolink
+thing       alt6=-1                    nolink
+thing       alt7=-1                    nolink
+thing       water0=-1                  nolink
+thing       water1=-1                  nolink
+thing       water2=-1                  nolink
+thing       water3=-1                  nolink
+flex        watersize0=4.0
+flex        watersize1=4.0
+flex        watersize2=4.0
+flex        watersize3=4.0
+
+template    spot=swpcam                local
+sound       gateSound=beep2.wav        local
+sound       lapSound=accomplish1.wav   local
+sound       countSound=beep1.wav       local
+sound       padSound=ForceThrow01.WAV  local
+sound       badSound=lvrclik1.wav      local
+
+# 0 free, 1 time trial, 2 held on the grid, 3 racing, 4 race on, line not crossed yet
+int         state=0                    local
+# 0 the main course, 1 the sprint, 2 free roam
+int         mode=0                     local
+int         total=0                    local
+int         next=0                     local
+int         lap=1                      local
+int         laps=3                     local
+int         counting=0                 local
+int         hover=0                    local
+int         air=0                      local
+int         settled=0                  local
+int         dead=0                     local
+int         safes=0                    local
+int         near=0                     local
+int         hit=0                      local
+int         i=0                        local
+int         j=0                        local
+int         k=0                        local
+int         m=0                        local
+int         num=0                      local
+int         box=0                      local
+int         mine=0                     local
+int         ahead=0                    local
+int         field=0                    local
+int         dummy=0                    local
+thing       me=-1                      local
+thing       t=-1                       local
+thing       safe0=-1                   local
+thing       safe1=-1                   local
+flex        now=0                      local
+flex        before=0                   local
+flex        at=0                       local
+flex        lapstart=0                 local
+flex        racestart=0                local
+flex        best=0                     local
+flex        s=0                        local
+flex        d0=0                       local
+flex        d1=0                       local
+flex        side=0                     local
+flex        surge=0                    local
+flex        padnext=0                  local
+flex        safenext=0                 local
+flex        warnnext=0                 local
+vector      p                          local
+vector      q                          local
+vector      c                          local
+vector      dir                        local
+flex        cur0=0                     local
+flex        cur1=0                     local
+flex        cur2=0                     local
+flex        cur3=0                     local
+flex        cur4=0                     local
+flex        cur5=0                     local
+flex        cur6=0                     local
+flex        cur7=0                     local
+flex        cur8=0                     local
+flex        cur9=0                     local
+flex        cur10=0                    local
+flex        cur11=0                    local
+flex        cur12=0                    local
+flex        top0=0                     local
+flex        top1=0                     local
+flex        top2=0                     local
+flex        top3=0                     local
+flex        top4=0                     local
+flex        top5=0                     local
+flex        top6=0                     local
+flex        top7=0                     local
+flex        top8=0                     local
+flex        top9=0                     local
+flex        top10=0                    local
+flex        top11=0                    local
+flex        top12=0                    local
+int         prog0=0                    local
+int         prog1=0                    local
+int         prog2=0                    local
+int         prog3=0                    local
+int         prog4=0                    local
+int         prog5=0                    local
+int         prog6=0                    local
+int         prog7=0                    local
+int         prog8=0                    local
+int         prog9=0                    local
+int         prog10=0                   local
+int         prog11=0                   local
+int         prog12=0                   local
+int         prog13=0                   local
+int         prog14=0                   local
+int         prog15=0                   local
+flex        ptime0=0                   local
+flex        ptime1=0                   local
+flex        ptime2=0                   local
+flex        ptime3=0                   local
+flex        ptime4=0                   local
+flex        ptime5=0                   local
+flex        ptime6=0                   local
+flex        ptime7=0                   local
+flex        ptime8=0                   local
+flex        ptime9=0                   local
+flex        ptime10=0                  local
+flex        ptime11=0                  local
+flex        ptime12=0                  local
+flex        ptime13=0                  local
+flex        ptime14=0                  local
+flex        ptime15=0                  local
+
+end
+
+code
+
+startup:
+    if ((line < 0) || (fleet < 0)) return;
+    total = gates;
+    dummy = SetMaterialCel(lights, 0);
+    SetPulse(0.04);
+    return;
+
+pulse:
+    me = GetLocalPlayerThing();
+    if (me < 0) return;
+    now = GetLevelTime();
+    if (GetThingHealth(me) <= 0)
+    {
+        dead = 1;
+        settled = 0;
+        surge = 0;
+        if (state == 2) state = 4;
+        return;
+    }
+    if (dead != 0)
+    {
+        dead = 0;
+        if (((state == 1) || (state == 3)) && (safes > 1))
+        {
+            // back on the road, just short of the place where the swoop went down
+            TeleportThing(me, safe0);
+            dir = GetThingLVec(safe0);
+            SetThingLook(me, VectorSet(VectorX(dir), VectorY(dir), 0));
+            StopThing(me);
+            SendTrigger(-1, 64853, GetPlayerNum(me), VectorX(q), VectorY(q), VectorZ(q));
+            Print("A swoop is on its way. Mount up and go on!");
+        }
+        return;
+    }
+    // A hovering swoop's rider has no gravity and no floor grip. A jump does not end the ride.
+    air = 1;
+    if ((GetPhysicsFlags(me) & 0x40) == 0) air = 0;
+    if (SendMessageEx(fleet, user5, GetPlayerNum(me), 0, 0, 0) != 1) hover = 0;
+    else
+    {
+        if (air == 0) hover = 1;
+    }
+    if (hover == 0)
+    {
+        settled = 0;
+        // Whoever gets off leaves the grid, or the timer would hold him there on foot.
+        if (state == 2) state = 4;
+        return;
+    }
+    p = GetThingPos(me);
+    if (state == 2)
+    {
+        c = VectorSub(p, GetThingPos(slot0[box]));
+        if (VectorLen(VectorSet(VectorX(c), VectorY(c), 0)) > 0.15) TeleportThing(me, slot0[box]);
+        return;
+    }
+    if (settled < 8)
+    {
+        settled = settled + 1;
+        q = p;
+        before = now;
+        return;
+    }
+    if (counting != 0)
+    {
+        call grid;
+        q = p;
+        before = now;
+        return;
+    }
+    // A slow frame may cover a lot of road. Only a jump that no swoop can ride is a teleport.
+    if (VectorDist(p, q) < (1.5 + ((now - before) * 8.0)))
+    {
+        call plates;
+        call keepsafe;
+        if (mode != 2) call course;
+    }
+    q = p;
+    before = now;
+    return;
+
+plates:
+    if (now < padnext) return;
+    for (i=0; i<pads; i=i+1)
+    {
+        c = VectorSub(p, GetThingPos(pad0[i]));
+        if (VectorLen(c) < 0.8)
+        {
+            d0 = VectorDot(c, GetThingLVec(pad0[i]));
+            side = VectorDot(c, GetThingRVec(pad0[i]));
+            if ((d0 > -0.62) && (d0 < 0.62) && (side > -0.38) && (side < 0.38))
+            {
+                padnext = now + 0.9;
+                if (surge <= 0) SetTimerEx(0.001, 1, 0, 0);
+                surge = now + surgetime;
+                dummy = PlaySoundLocal(padSound, 0.8, 0.0, 0x0);
+                return;
+            }
+        }
+    }
+    return;
+
+timer:
+    if (GetSenderId() != 1) return;
+    me = GetLocalPlayerThing();
+    if (me < 0) return;
+    dir = GetThingVel(me);
+    if (state == 2)
+    {
+        // The height stays with the controller, or the swoop would sink.
+        SetThingVel(me, VectorSet(0, 0, VectorZ(dir)));
+        SetTimerEx(0.001, 1, 0, 0);
+        return;
+    }
+    if (surge <= 0) return;
+    // Raise the speed the controller chose, along its own direction, until the plate wears
+    // off, the rider lets go of the throttle or something stops him.
+    c = VectorSet(VectorX(dir), VectorY(dir), 0);
+    s = VectorLen(c);
+    if ((GetLevelTime() >= surge) || (s < 1.0) || (VectorY(GetThingThrust(me)) < 0.01))
+    {
+        surge = 0;
+        return;
+    }
+    if (s < surgespeed)
+    {
+        c = VectorScale(c, surgespeed / s);
+        SetThingVel(me, VectorSet(VectorX(c), VectorY(c), VectorZ(dir)));
+    }
+    SetTimerEx(0.001, 1, 0, 0);
+    return;
+
+// Two markers of our own trail the rider; the older one is a safe place to come back to.
+keepsafe:
+    if ((now < safenext) || (air != 0)) return;
+    safenext = now + 0.25;
+    for (i=0; i<waters; i=i+1)
+    {
+        if (VectorDist(p, GetThingPos(water0[i])) < watersize0[i]) return;
+    }
+    if (safes < 2)
+    {
+        t = CreateThingAtPosNR(spot, GetThingSector(me), p, '0 0 0');
+        if (t < 0) return;
+        SetThingLook(t, GetThingLVec(me));
+        safe0[safes] = t;
+        safes = safes + 1;
+        return;
+    }
+    TeleportThing(safe0, safe1);
+    TeleportThing(safe1, me);
+    return;
+
+// Did the way from q to p cross marker t? hit: 1 forward, -1 backward; at: when
+cross:
+    hit = 0;
+    if (t < 0) return;
+    c = GetThingPos(t);
+    if (VectorDist(p, c) > (reach + 1.5 + VectorDist(p, q))) return;
+    dir = GetThingLVec(t);
+    d0 = VectorDot(VectorSub(q, c), dir);
+    d1 = VectorDot(VectorSub(p, c), dir);
+    if ((d0 < 0) && (d1 < 0)) return;
+    if ((d0 >= 0) && (d1 >= 0)) return;
+    s = d0 / (d0 - d1);
+    c = VectorSub(VectorAdd(q, VectorScale(VectorSub(p, q), s)), c);
+    side = VectorDot(c, VectorSet(VectorY(dir), -VectorX(dir), 0));
+    if ((side > reach) || (side < -reach)) return;
+    if ((VectorZ(c) > 2.5) || (VectorZ(c) < -1.0)) return;
+    at = before + (now - before) * s;
+    hit = 1;
+    if (d0 >= 0) hit = -1;
+    return;
+
+pick:
+    if (mode == 0) t = gate0[j];
+    else t = alt0[j];
+    return;
+
+course:
+    if ((state == 1) || (state == 3))
+    {
+        if (next < total)
+        {
+            j = next;
+            call pick;
+            call cross;
+            if (hit == 1)
+            {
+                call gatepass;
+                return;
+            }
+            if (next + 1 < total)
+            {
+                j = next + 1;
+                call pick;
+                call cross;
+                if (hit == 1)
+                {
+                    call missed;
+                    return;
+                }
+            }
+        }
+        if (next > 0)
+        {
+            j = next - 1;
+            call pick;
+            call cross;
+            if ((hit == -1) && (now > warnnext))
+            {
+                warnnext = now + 3;
+                dummy = PlaySoundLocal(badSound, 1.0, 0.0, 0x0);
+                Print("WRONG WAY -- turn around");
+                return;
+            }
+        }
+    }
+    t = line;
+    call cross;
+    if (hit != 1) return;
+    if (((state == 1) || (state == 3)) && (next >= total))
+    {
+        call lapdone;
+        return;
+    }
+    if ((state == 1) || (state == 3))
+    {
+        if (next > 0) call missed;
+        if (state == 3) return;
+    }
+    if (state == 4) state = 3;
+    else
+    {
+        if (state == 0) Print("TIME TRIAL -- the clock is running");
+        state = 1;
+        racestart = at;
+    }
+    lap = 1;
+    next = 0;
+    lapstart = at;
+    dummy = PlaySoundLocal(gateSound, 0.8, 0.0, 0x0);
+    return;
+
+missed:
+    if (now < warnnext) return;
+    warnnext = now + 3;
+    dummy = PlaySoundLocal(badSound, 1.0, 0.0, 0x0);
+    jkStringClear();
+    jkStringConcatAsciiString("MISSED  ");
+    k = next;
+    call gatename;
+    jkStringOutput(-1, -1);
+    return;
+
+gatepass:
+    next = next + 1;
+    s = at - lapstart;
+    cur0[next] = s;
+    dummy = PlaySoundLocal(gateSound, 0.7, 0.0, 0x0);
+    jkStringClear();
+    call place;
+    k = next - 1;
+    call gatename;
+    jkStringConcatAsciiString("  ");
+    call saytime;
+    s = cur0[next] - top0[next];
+    if ((best > 0) && (top0[next] > 0)) call saygap;
+    jkStringOutput(-1, -1);
+    if (IsMulti() && (state == 3)) SendTrigger(-1, 64852, GetPlayerNum(me), lap * 100 + next, at - racestart, 0);
+    return;
+
+lapdone:
+    d1 = at - lapstart;
+    lapstart = at;
+    next = 0;
+    dummy = PlaySoundLocal(lapSound, 1.0, 0.0, 0x0);
+    jkStringClear();
+    jkStringConcatAsciiString("LAP ");
+    jkStringConcatInt(lap);
+    if (state == 3)
+    {
+        jkStringConcatAsciiString("/");
+        jkStringConcatInt(laps);
+    }
+    jkStringConcatAsciiString("  ");
+    s = d1;
+    call saytime;
+    if ((best <= 0) || (d1 < best))
+    {
+        if (best > 0) jkStringConcatAsciiString("  NEW BEST LAP");
+        best = d1;
+        for (i=0; i<=total; i=i+1) top0[i] = cur0[i];
+    }
+    else
+    {
+        s = d1 - best;
+        call saygap;
+    }
+    jkStringOutput(-1, -1);
+    if ((state == 3) && (lap >= laps))
+    {
+        state = 0;
+        jkStringClear();
+        jkStringConcatAsciiString("FINISH  ");
+        s = at - racestart;
+        call saytime;
+        jkStringOutput(-1, -1);
+        SendTrigger(-1, 64845, GetPlayerNum(me), at - racestart, 0, 0);
+        return;
+    }
+    lap = lap + 1;
+    if ((state == 3) && (lap == laps)) Print("FINAL LAP");
+    if (IsMulti() && (state == 3)) SendTrigger(-1, 64852, GetPlayerNum(me), lap * 100, at - racestart, 0);
+    return;
+
+saytime:
+    m = 0;
+    while (s >= 60)
+    {
+        s = s - 60;
+        m = m + 1;
+    }
+    jkStringConcatInt(m);
+    if (s < 10) jkStringConcatAsciiString(":0");
+    else jkStringConcatAsciiString(":");
+    jkStringConcatFormattedFlex(s, "%.2f");
+    return;
+
+saygap:
+    if (s < 0) jkStringConcatFormattedFlex(s, "  %.2f");
+    else jkStringConcatFormattedFlex(s, "  +%.2f");
+    return;
+
+// "P2/5  " in a multiplayer race
+place:
+    if ((IsMulti() == 0) || (state != 3)) return;
+    num = GetPlayerNum(me);
+    mine = lap * 100 + next;
+    ahead = 1;
+    field = 1;
+    for (i=0; i<16; i=i+1)
+    {
+        if ((i != num) && (prog0[i] > 0))
+        {
+            field = field + 1;
+            if (prog0[i] > mine) ahead = ahead + 1;
+            if ((prog0[i] == mine) && (ptime0[i] <= at - racestart)) ahead = ahead + 1;
+        }
+    }
+    if (field < 2) return;
+    jkStringConcatAsciiString("P");
+    jkStringConcatInt(ahead);
+    jkStringConcatAsciiString("/");
+    jkStringConcatInt(field);
+    jkStringConcatAsciiString("  ");
+    return;
+
+// Gate k, counted from 0: its name from cogStrings.uni, or its number.
+// The names of the sprint's gates follow those of the main course.
+gatename:
+    if (names > 0)
+    {
+        if (mode == 0) jkStringConcatUNIString(names + k);
+        else jkStringConcatUNIString(names + gates + k);
+        return;
+    }
+    jkStringConcatAsciiString("GATE ");
+    jkStringConcatInt(k + 1);
+    return;
+
+// Put a mounted rider into his box and hold the swoop there.
+grid:
+    if (slots < 1) return;
+    box = GetPlayerNum(me);
+    while (box >= slots) box = box - slots;
+    state = 2;
+    TeleportThing(me, slot0[box]);
+    StopThing(me);
+    if (surge <= 0) SetTimerEx(0.001, 1, 0, 0);
+    surge = 0;
+    return;
+
+letgo:
+    if (state != 2) return;
+    q = GetThingPos(me);
+    before = now;
+    return;
+
+trigger:
+    k = GetSourceRef();
+    if ((k < 64840) || (k > 64852) || (line < 0)) return;
+    me = GetLocalPlayerThing();
+    if (me < 0) return;
+    now = GetLevelTime();
+    if (k == 64840)
+    {
+        num = GetParam(0);
+        laps = GetParam(1);
+        mode = GetParam(2);
+        total = gates;
+        if (mode == 1) total = sprint;
+        if (num > 5)
+        {
+            jkStringClear();
+            jkStringConcatAsciiString("RACE IN ");
+            jkStringConcatInt(num);
+            jkStringConcatAsciiString(" SECONDS -- ");
+            jkStringConcatInt(laps);
+            jkStringConcatAsciiString(" laps. Mount up!");
+            jkStringOutput(-1, -1);
+            state = 0;
+            return;
+        }
+        counting = 1;
+        for (i=0; i<16; i=i+1) prog0[i] = 0;
+        dummy = SetMaterialCel(lights, 6 - num);
+        dummy = PlaySoundLocal(countSound, 1.0, 0.0, 0x0);
+        return;
+    }
+    if (k == 64844)
+    {
+        counting = 0;
+        dummy = SetMaterialCel(lights, 6);
+        dummy = PlaySoundLocal(gateSound, 1.0, 0.0, 0x0);
+        racestart = now;
+        lapstart = now;
+        lap = 1;
+        next = 0;
+        if (state == 2)
+        {
+            call letgo;
+            state = 3;
+            Print("GO!");
+        }
+        else
+        {
+            state = 4;
+            Print("The race is on. Mount up and cross the line to join.");
+        }
+        return;
+    }
+    if (k == 64847)
+    {
+        call letgo;
+        if (state > 1) state = 0;
+        counting = 0;
+        dummy = SetMaterialCel(lights, 0);
+        return;
+    }
+    if (k == 64848)
+    {
+        jkStringClear();
+        num = GetParam(0);
+        jkStringConcatInt(num);
+        if (num == 1) jkStringConcatAsciiString("st  ");
+        if (num == 2) jkStringConcatAsciiString("nd  ");
+        if (num == 3) jkStringConcatAsciiString("rd  ");
+        if (num > 3) jkStringConcatAsciiString("th  ");
+        if (IsMulti())
+        {
+            jkStringConcatPlayerName(GetPlayerThing(GetParam(1)));
+            jkStringConcatAsciiString("  ");
+        }
+        s = GetParam(2);
+        call saytime;
+        jkStringOutput(-1, -1);
+        return;
+    }
+    if (k == 64851)
+    {
+        call letgo;
+        mode = GetParam(0);
+        total = gates;
+        if (mode == 1) total = sprint;
+        state = 0;
+        next = 0;
+        best = 0;
+        counting = 0;
+        for (i=0; i<13; i=i+1) top0[i] = 0;
+        dummy = PlaySoundLocal(padSound, 0.6, 0.0, 0x0);
+        if (mode == 0) Print("COURSE: GRAND PRIX");
+        if (mode == 1) Print("COURSE: SPRINT");
+        if (mode == 2) Print("FREE ROAM -- every barrier is down");
+        return;
+    }
+    if (k == 64852)
+    {
+        j = GetParam(0);
+        if ((j < 0) || (j > 15)) return;
+        prog0[j] = GetParam(1);
+        ptime0[j] = GetParam(2);
+        return;
+    }
+    return;
+
+end

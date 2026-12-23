@@ -525,6 +525,18 @@ Portal commands are also available here. **Adjoin** links compatible matching fa
 portal link, and **Connect Surfaces** creates the required connection geometry between selected faces in different
 sectors. The editor validates reciprocal portal ownership before publishing the change.
 
+**Outdoor windows** are the exception to two-way portals. A level can have one large outdoor room around many small
+ones, and all the small rooms' open sides look into it through one shared far face, which stays a wall. The commands
+treat such a window as a face of its own:
+
+- **Cleave**, **Merge**, **Extrude**, **Delete**, **Move**, **Rotate** and **Scale** on a small room leave the outdoor
+  room alone. If the window that the far face is linked to disappears, another window takes its place.
+- **Unadjoin** on a window turns it back into the wall it was. On the shared far face it closes every window.
+- Two windows cannot be merged into one face. Merge the walls first and open them afterwards.
+
+Agents open such windows with `openOutdoorWindows`; the editor has no command for it yet. See
+[Many windows onto one outdoor room](knowledge/levels/outdoor_windows.md).
+
 In Vertex mode, **Properties > Position** edits an absolute X, Y or Z coordinate. Matching reciprocal
 portal corners move together in one Undo step; unrelated coincident vertices remain separate. The
 edit refuses broken portal correspondence, invalid closed geometry, and any affected hidden or
@@ -2283,6 +2295,11 @@ values may remain in an imported or native project, but NDY export stops with a 
 **Level Settings > Extra Buffers** to repair Materials. The report stays available for that repair, and a zero total
 capacity is not rejected solely because it is zero.
 
+Export lists a sprite or keyframe only when the project's resources have it. The game refuses a level that lists one it
+cannot load, while a name left out loads when a template or puppet asks for it. Each name left out keeps a free slot,
+and a warning names it. When a resource cannot be read, export also keeps the resource rows of the imported file, since
+nothing then shows that they are unused.
+
 COG scripts and COG instances are separate rows. Script filenames are deduplicated for the script list, while every
 explicit non-empty/non-`none` `cog=` occurrence on an emitted template or placed Thing consumes an instance. Repeated
 uses of the same script therefore increase Required COG instances even when Required COG scripts stays unchanged.
@@ -3046,6 +3063,10 @@ merges, or recovery from a damaged file.
 For a saved level, the [portal route query](agent_workflow.md#compare-portal-routes) shows which sectors lose
 their connection to a chosen start when you close a specific portal pair. It also identifies alternate routes
 and individual pairs that cut off a target. Test actual door behavior and player clearance in the game.
+
+Outdoor windows that share one far face are accepted. The checker warns about a window that players can leave through,
+since nothing leads back, and about a window that lies outside the room it looks into. The optional sector-overlap check
+leaves out outdoor rooms, because they overlap the rooms inside them on purpose.
 
 For JK and MotS, the **COG reference validity** consistency check warns when a typed Thing parameter
 points at a placed Thing whose effective flags exclude it on Easy, Medium, or Hard. It names the COG,

@@ -3,6 +3,8 @@
 # the speeds below; alt fire toggles full-speed boost (kept by swp_aux.cog).
 # The bike hovers over water and will not land on it (with swp_aux.cog).
 # Every change is marked "Boost mod". Retail JK only; no engine changes.
+# Only the local player is asked for his health. Another player's stays 0 on
+# this machine after his first death; his flags tell whether he is alive.
 # Derived from Lilitari/Lily and Andrei's accepted07/08 work.
 # Native-only; host leases and shared fleet ownership remain authoritative.
 # One controller + helper per bike; no player model or puppet replacement.
@@ -267,7 +269,7 @@ trigger:
 
         if (rxaction == 0)
         {
-            if ((phase0[rxslot] != 0) || (GetThingHealth(rxthing) <= 0) ||
+            if ((phase0[rxslot] != 0) || ((rxthing == GetLocalPlayerThing()) && (GetThingHealth(rxthing) <= 0)) ||
                 (GetPhysicsFlags(rxthing) == -1)) return;
             if (((GetPhysicsFlags(rxthing) & 0x43) != 0x43) ||
                 ((GetPhysicsFlags(rxthing) & 0x2080) != 0) ||
@@ -333,7 +335,7 @@ trigger:
         {
             if ((rxplayer != owner0[rxslot]) ||
                 (GetThingSignature(rxthing) != authsig0[rxslot]) ||
-                (GetThingHealth(rxthing) <= 0) ||
+                ((rxthing == GetLocalPlayerThing()) && (GetThingHealth(rxthing) <= 0)) ||
                 ((GetThingFlags(rxthing) & 0x80202) != 0) ||
                 (rxbasez < VectorZ(GetThingPos(rxthing)) - 0.60) ||
                 (rxbasez > VectorZ(GetThingPos(rxthing)) + 0.30)) return;
@@ -482,11 +484,11 @@ pulse:
                             {
                                 if (GetThingSignature(subject) == authsig0[h])
                                 {
-                                    if ((GetThingHealth(subject) <= 0) ||
+                                    if (((subject == GetLocalPlayerThing()) && (GetThingHealth(subject) <= 0)) ||
                                         ((GetThingFlags(subject) & 0x200) != 0)) deadowner = 1;
                                 }
                                 if ((GetThingSignature(subject) == authsig0[h]) &&
-                                    (GetThingHealth(subject) > 0) &&
+                                    ((subject != GetLocalPlayerThing()) || (GetThingHealth(subject) > 0)) &&
                                     ((GetThingFlags(subject) & 0x80202) == 0)) ok = 1;
                             }
                         }
@@ -517,7 +519,7 @@ pulse:
                         {
                             if (GetThingType(subject) == 10)
                             {
-                                if ((GetThingHealth(subject) > 0) &&
+                                if (((subject != GetLocalPlayerThing()) || (GetThingHealth(subject) > 0)) &&
                                     ((GetThingFlags(subject) & 0x80202) == 0))
                                 {
                                     clearance = GetThingCollideSize(bike0[h]) + GetThingCollideSize(subject) + clearpadding;
@@ -673,7 +675,7 @@ applyview:
         seenrev0[v] = -1;
         return;
     }
-    if ((GetThingHealth(subject) <= 0) ||
+    if (((subject == GetLocalPlayerThing()) && (GetThingHealth(subject) <= 0)) ||
         ((GetThingFlags(subject) & 0x80202) != 0)) return;
 
     if (subject == GetLocalPlayerThing())
@@ -776,7 +778,7 @@ updateview:
         if (GetThingType(viewrider0[v]) == 10)
         {
             if ((GetThingSignature(viewrider0[v]) == viewsig0[v]) &&
-                (GetThingHealth(viewrider0[v]) > 0) &&
+                ((viewrider0[v] != GetLocalPlayerThing()) || (GetThingHealth(viewrider0[v]) > 0)) &&
                 ((GetThingFlags(viewrider0[v]) & 0x80202) == 0)) ok = 1;
         }
     }
@@ -911,7 +913,7 @@ endview:
                 # normally resets them already; preserve yaw and linear motion.
                 velocity = GetThingRotVel(viewrider0[v]);
                 SetThingRotVel(viewrider0[v], VectorSet(0, VectorY(velocity), 0));
-                if ((GetThingHealth(viewrider0[v]) > 0) &&
+                if (((viewrider0[v] != GetLocalPlayerThing()) || (GetThingHealth(viewrider0[v]) > 0)) &&
                     ((GetThingFlags(viewrider0[v]) & 0x80202) == 0))
                 {
                     heading = GetThingLVec(viewrider0[v]);

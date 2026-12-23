@@ -10,6 +10,8 @@ must also follow [AGENTS.md](../AGENTS.md).
 [walkway clearance](walkway_clearance.md) and the [Lumen-grade craft workflow](lumen_grade_workflow.md) cover lighting
 comparisons, retail draw order, movement-space checks and quantitative level-craft gates.
 [Player view audit](player_view_audit.md) checks a finished level from the places a player can reach.
+[Building a track that swoops can ride](knowledge/levels/swoop_tracks.md) leads through the road builder, the race
+scripts and the ride check.
 
 [Product roadmap](product_roadmap.md) tracks approved work, implementation evidence, dependencies and acceptance gates.
 

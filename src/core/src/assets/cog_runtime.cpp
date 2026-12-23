@@ -85,6 +85,7 @@ enum Op : std::int32_t
 
 constexpr std::size_t kStackSize = 64;      // SITHCOGVM_MAX_STACKSIZE
 constexpr std::int32_t kCallDepth = 4;      // sithCog::callstack
+constexpr std::int32_t kCogSender = 9;      // SENDERTYPE_COG
 
 enum class Running
 {
@@ -398,7 +399,7 @@ struct CogRuntime::Impl
             case 3: return thingName(ref);
             case 5: return "sector " + std::to_string(ref);
             case 6: return "surface " + std::to_string(ref);
-            case 1: return "cog " + std::to_string(ref);
+            case kCogSender: return "cog " + std::to_string(ref);
             case 0: return ref < 0 ? "the runtime" : "object " + std::to_string(ref);
             default: return "type " + std::to_string(type) + " ref " + std::to_string(ref);
         }
@@ -696,7 +697,7 @@ const std::unordered_map<std::string, Verb>& verbs()
             const std::int32_t message = r.popInt(c);
             const std::int32_t target = r.popIndex(c);
             r.log(self, "verb", "SendMessage(cog " + std::to_string(target) + ", " + r.messageName(message) + ")");
-            r.deliver(target, r.messageName(message), 1, self, -1, 0, -1, {});
+            r.deliver(target, r.messageName(message), kCogSender, self, 0, c.sourceType, c.sourceRef, {});
         };
         t["sendmessageex"] = [](Impl& r, Cog& c, std::int32_t self) {
             std::array<float, 4> p{};
@@ -704,7 +705,7 @@ const std::unordered_map<std::string, Verb>& verbs()
             const std::int32_t message = r.popInt(c);
             const std::int32_t target = r.popIndex(c);
             r.log(self, "verb", "SendMessageEx(cog " + std::to_string(target) + ", " + r.messageName(message) + ")");
-            const float result = r.deliver(target, r.messageName(message), 1, self, -1, 0, -1, p);
+            const float result = r.deliver(target, r.messageName(message), kCogSender, self, 0, c.sourceType, c.sourceRef, p);
             r.push(c, CogRuntimeValue::ofFlex(result));
         };
 

@@ -3,6 +3,7 @@
 #include "sed/level/arch_lighting.hpp"
 #include "sed/level/lighting_layers.hpp"
 #include "sed/level/mirror.hpp"
+#include "sed/level/shared_openings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -233,16 +234,22 @@ Vec point(const Sector& sector, int index)
 
 int portalTarget(const Level& level, const Surface& face, int sectorIndex, int faceIndex)
 {
+    const SurfaceRef self{sectorIndex, faceIndex};
     if ( !face.adjoin )
     {
         return -1;
+    }
+    if ( openingStandsAlone(level, self) )
+    {
+        // The far face is a wall elsewhere in the room beyond, not the other side of this opening.
+        return surfaceIsClosedBack(face) || (face.adjoinFlags & SAF_BlockLight) ? -1 : face.adjoin->sector;
     }
     const auto [s, f] = *face.adjoin;
     require(s >= 0 && static_cast<std::size_t>(s) < level.sectors.size() && s != sectorIndex && f >= 0 &&
                 static_cast<std::size_t>(f) < level.sectors[s].surfaces.size(),
             "Ray lighting requires valid reciprocal adjoins.");
     const auto& other = level.sectors[s].surfaces[f];
-    require(other.adjoin == SurfaceRef{sectorIndex, faceIndex} && other.vertices.size() == face.vertices.size(),
+    require(other.adjoin == self && other.vertices.size() == face.vertices.size(),
             "Ray lighting requires valid reciprocal adjoins.");
     // The two directions must describe the same physical opening, in reverse.
     const auto count = face.vertices.size();
@@ -283,7 +290,7 @@ void appendFace(Scene& scene, const Level& level, int s, int f, const RayLightin
         data.albedo = rgb(material->albedo);
         data.emission = rgb(material->emission);
     }
-    if ( surface.adjoin )
+    if ( surface.adjoin && !(surfaceIsClosedBack(surface) && openingStandsAlone(level, SurfaceRef{s, f})) )
     {
         // A blocked portal remains a blocker even when it carries a sky MAT.
         data.sky = false;

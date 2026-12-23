@@ -749,6 +749,12 @@ source sector:
 A generation-stamped visited array avoids clearing one mark per sector for every light/vertex query. The generation is
 advanced per query and the array is cleared only on integer wrap. `LF_NoBlock` bypasses this entire walk.
 
+Several rooms may look into one [outdoor room](knowledge/levels/outdoor_windows.md) through windows that share one
+closed far face. Light passes such a window, and the shared face is a wall to it. Because nothing leads back from the
+outdoor room, a walk that starts there runs in reverse: from the lit corner's room through its window to the light. The
+sun pass, the ray-traced bake and the ARCH occluders follow the same rule. An adjoin that names the very face behind
+it while that face names another is damaged, and every baker refuses or skips it as before.
+
 The older `levelCalcLighting` implementation remains available for compatibility/testing, but the application uses the
 interruptible new path.
 

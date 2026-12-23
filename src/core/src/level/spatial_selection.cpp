@@ -10,6 +10,7 @@
 
 #include "sed/assets/jkl.hpp"
 #include "sed/level/geometry.hpp"
+#include "sed/level/shared_openings.hpp"
 
 namespace sed::level
 {
@@ -437,6 +438,12 @@ SpatialSelection selectSectorAtPoint(
         SpatialSelection result;
         result.match = SpatialMatch::none;
         return result;
+    }
+    // An outdoor room overlaps the rooms that look into it, so it is an answer only when no other room is.
+    const auto isRoom = [&level](const std::int32_t sector) { return !sectorIsLookedInto(level, sector); };
+    if (std::any_of(candidates.begin(), candidates.end(), isRoom))
+    {
+        std::erase_if(candidates, [&isRoom](const std::int32_t sector) { return !isRoom(sector); });
     }
     if (candidates.size() > 1)
     {
