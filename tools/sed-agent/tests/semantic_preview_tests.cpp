@@ -382,7 +382,7 @@ void testDiscovery()
     {
         operationNames.insert(operation.str.substr(0, operation.str.find('{')));
     }
-    check(operationNames.size() == 132 && operationNames.contains("panelSwitch")
+    check(operationNames.size() == 137 && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("scatterThings")
             && operationNames.contains("buildArchitecturalRelief") && operationNames.contains("carveWallFixture"),
         "semantic-preview discovery includes the existing operations, panel switch, Lumen ops and community parity ops");
@@ -399,7 +399,7 @@ void testDiscovery()
             "level-metrics", "lower-split-cogs", "play-from-here", "cog-trace-parse",
             "model-dissolve", "model-transplant-hierarchy", "mat-recipe-compile",
             "mat-batch-cmp", "mat-fullbright", "terrain-3do-tiles", "cutscene-dialogue-script",
-            "export-sectors-model", "model-clip-sectors", "craft-audit",
+            "export-sectors-model", "model-clip-sectors", "craft-audit", "ride-audit",
             "uv-align-edge", "carve-polygon", "hollow-block", "split-oversized-faces",
             "light-loss-cuts", "cog-wiring-graph", "template-provenance", "mat-convert-16bit", "export-floorplan",
             "thing-resize", "surface-stamp-decal", "terrain-bake-atlas",

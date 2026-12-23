@@ -1,6 +1,7 @@
 #include "sed/level/vertex_position.hpp"
 
 #include "sed/level/geometry.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/level/transform.hpp"
 
 #include <algorithm>
@@ -309,12 +310,12 @@ VertexPositionResult preparePosition(Level& level, const VertexRef vertex,
         for ( std::size_t f = 0; f < sector.surfaces.size(); ++f )
         {
             const auto& surface = sector.surfaces[f];
-            if ( !surface.adjoin )
+            const sed::SurfaceRef face{ ref.sector, static_cast<std::int32_t>(f) };
+            if ( !surface.adjoin || sed::level::openingStandsAlone(level, face) )
             {
                 continue;
             }
-            const auto correspondence = portalVertices(level,
-                { ref.sector, static_cast<std::int32_t>(f) }, work, options);
+            const auto correspondence = portalVertices(level, face, work, options);
             const auto corner = std::find(surface.vertices.begin(), surface.vertices.end(), ref.vertex);
             if ( corner == surface.vertices.end() )
             {
