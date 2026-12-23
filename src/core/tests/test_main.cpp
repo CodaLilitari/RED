@@ -76,6 +76,7 @@ void runArchPreviewTests();
 void runJklSaveTests();
 void runJklPreservationParityTests();
 void runJklSoundPreloadTests();
+void runJklResourceListTests();
 void runJklExportTransactionTests();
 void runJklGeoPreservationTests();
 void runJklLegacyFrameTests();
@@ -108,9 +109,11 @@ void runCogSchemaTests();
 void runCogPreflightTests();
 void runCogCompilerTests();
 void runCogRuntimeTests();
+void runSwoopRaceScriptTests();
 void runGameplayAssistantsTests();
 void runModelHierarchyTests();
 void runCogTemplateLibraryTests();
+void runCogTemplateMultiplayerTests();
 void runCogBindingTests();
 void runCogLogicalBindingsTests();
 void runCogMutationTests();
@@ -197,6 +200,11 @@ int main(const int argc, char** argv)
         sed::tests::runJklSoundPreloadTests();
         return sed::tests::failures == 0 ? 0 : 1;
     }
+    if ( argc == 2 && std::strcmp(argv[1], "--jkl-resource-lists") == 0 )
+    {
+        sed::tests::runJklResourceListTests();
+        return sed::tests::failures == 0 ? 0 : 1;
+    }
     if (argc == 2 && std::strcmp(argv[1], "--cog-script") == 0)
     {
         sed::tests::runCogScriptTests();
@@ -212,9 +220,19 @@ int main(const int argc, char** argv)
         sed::tests::runCogRuntimeTests();
         return sed::tests::failures == 0 ? 0 : 1;
     }
+    if (argc == 2 && std::strcmp(argv[1], "--swoop-race-script") == 0)
+    {
+        sed::tests::runSwoopRaceScriptTests();
+        return sed::tests::failures == 0 ? 0 : 1;
+    }
     if (argc == 2 && std::strcmp(argv[1], "--cog-template-library") == 0)
     {
         sed::tests::runCogTemplateLibraryTests();
+        return sed::tests::failures == 0 ? 0 : 1;
+    }
+    if (argc == 2 && std::strcmp(argv[1], "--cog-template-multiplayer") == 0)
+    {
+        sed::tests::runCogTemplateMultiplayerTests();
         return sed::tests::failures == 0 ? 0 : 1;
     }
     if (argc == 2 && std::strcmp(argv[1], "--model-hierarchy") == 0)
@@ -406,6 +424,7 @@ runGroup("level-statistics", sed::tests::runStatisticsTests);
     runGroup("jkl-save", sed::tests::runJklSaveTests);
     runGroup("jkl-preservation-parity", sed::tests::runJklPreservationParityTests);
     runGroup("jkl-sound-preloads", sed::tests::runJklSoundPreloadTests);
+    runGroup("jkl-resource-lists", sed::tests::runJklResourceListTests);
     runGroup("jkl-export-transaction", sed::tests::runJklExportTransactionTests);
     runGroup("jkl-geo-preservation", sed::tests::runJklGeoPreservationTests);
     runGroup("jkl-legacy-frame", sed::tests::runJklLegacyFrameTests);
@@ -438,9 +457,11 @@ runGroup("level-statistics", sed::tests::runStatisticsTests);
     runGroup("cog-preflight", sed::tests::runCogPreflightTests);
     runGroup("cog-compiler", sed::tests::runCogCompilerTests);
     runGroup("cog-runtime", sed::tests::runCogRuntimeTests);
+    runGroup("swoop-race-script", sed::tests::runSwoopRaceScriptTests);
     runGroup("gameplay-assistants", sed::tests::runGameplayAssistantsTests);
     runGroup("model-hierarchy", sed::tests::runModelHierarchyTests);
     runGroup("cog-template-library", sed::tests::runCogTemplateLibraryTests);
+    runGroup("cog-template-multiplayer", sed::tests::runCogTemplateMultiplayerTests);
     runGroup("cog-binding", sed::tests::runCogBindingTests);
     runGroup("cog-logical-bindings", sed::tests::runCogLogicalBindingsTests);
     runGroup("prefab-csg-workspace", sed::tests::runPrefabCsgWorkspaceTests);

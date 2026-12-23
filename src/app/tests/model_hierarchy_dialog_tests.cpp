@@ -11,7 +11,9 @@
 #include <QLineEdit>
 #include <QTemporaryDir>
 
+#include <algorithm>
 #include <fstream>
+#include <string_view>
 
 namespace sed::app_tests
 {
@@ -61,18 +63,32 @@ void editAndSave()
         "3DO Hierarchy dialog: the fixed KEY matches the model");
 }
 
+int rowOfSet(const std::string_view id)
+{
+    const auto& sets = assets::cogTemplateCatalog();
+    const auto found = std::find_if(sets.begin(), sets.end(),
+        [id](const assets::CogTemplateSet& set) { return set.id == id; });
+    return found == sets.end() ? -1 : static_cast<int>(found - sets.begin());
+}
+
 void cogTemplates()
 {
     QTemporaryDir dir;
     const std::filesystem::path project = std::filesystem::path(dir.path().toStdString()) / "proj";
     const auto library = assets::findCogTemplateLibrary({ std::filesystem::path(__FILE__).parent_path() / ".." / ".." / ".." / "data" / "cog_templates" });
     ui::resources::CogTemplatesDialog dialog(library, project);
-    dialog.selectSet(3);
+    dialog.selectSet(rowOfSet("kell-rideable"));
     check(library.has_value() && dialog.notesText().contains(QStringLiteral("kc_mount.cog")) && dialog.notesText().contains(QStringLiteral("Lily")),
         "COG Templates: shows a set's notes");
     check(dialog.copySelected().startsWith(QStringLiteral("Copied 5")) && std::filesystem::exists(project / "cog" / "kc_mount.cog"),
         "COG Templates: copies the set into the project");
     check(dialog.copySelected().startsWith(QStringLiteral("Copied 0")), "COG Templates: a second copy finds everything there");
+    dialog.selectSet(rowOfSet("swoop-race"));
+    check(dialog.notesText().contains(QStringLiteral("swr_lap.cog")) && !dialog.notesText().contains(QStringLiteral("kc_mount.cog")),
+        "COG Templates: shows the race set's notes");
+    check(dialog.copySelected().startsWith(QStringLiteral("Copied 4")) && std::filesystem::exists(project / "cog" / "swr_lap.cog")
+            && std::filesystem::exists(project / "cog" / "swr_race.cog"),
+        "COG Templates: copies the race set beside another one");
 }
 
 void toolsMenuHasIt()
