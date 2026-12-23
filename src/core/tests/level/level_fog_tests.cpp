@@ -656,6 +656,26 @@ void testAuditAgainstALevel()
         "fields the modern renderer does not read are named when they are set to something else");
     check(modern(R"({"underwater": {"skyFogFactor": 0}})") && modern(R"({"heightZones": [{"minZ": 0, "emissiveAttenuation": 0.75}]})"),
         "wherever in the entry they are set");
+    // Seen in the engine with its modern world pass on: a wall of an excluded material and a wall of a material
+    // listed as sky were fogged like any other wall. That pass knows sky by the level's surface flags alone.
+    const auto namedBy = [&](const std::string& json)
+    {
+        const level::LevelFogDiagnostic* note = modern(json);
+        return note ? note->message.substr(0, note->message.find(':')) : std::string{};
+    };
+    const std::string bothLists = namedBy(R"({"skyMaterials": ["sky.mat"], "excludeMaterials": ["hud.mat"]})");
+    check(bothLists.find("\"skyMaterials\", \"excludeMaterials\"") != std::string::npos
+            && bothLists.find("maxOpacity") == std::string::npos,
+        "the material lists are named too, as the modern renderer does not read them");
+    const std::string skyList = namedBy(R"({"skyMaterials": ["sky.mat"]})");
+    const std::string excludedList = namedBy(R"({"excludeMaterials": ["hud.mat"]})");
+    check(skyList.find("skyMaterials") != std::string::npos && skyList.find("excludeMaterials") == std::string::npos
+            && excludedList.find("excludeMaterials") != std::string::npos
+            && excludedList.find("skyMaterials") == std::string::npos,
+        "each list is named when it alone holds a material");
+    check(!modern(R"({"skyMaterials": [], "excludeMaterials": []})") && !modern(R"({"skyMaterials": []})")
+            && !modern(R"({"excludeMaterials": []})"),
+        "empty lists draw no remark");
     Level dry = rooms(2);
     const level::LevelFogAudit unused = level::auditLevelFog(dry, entryOf(R"({"skyFogFactor":0.5,"underwater":{"end":3}})"));
     check(has(unused.diagnostics, "fogSkyFactorUnused") && has(unused.diagnostics, "fogUnderwaterUnused"),

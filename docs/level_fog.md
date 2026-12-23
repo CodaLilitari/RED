@@ -58,8 +58,8 @@ will ship under another name.
 | `underwater` | Fields that replace the others while the camera is in a sector with the underwater flag. |
 | `heightZones` | Fields that apply while the camera's Z is from `minZ` to `maxZ`, both included. One bound is enough. Zones apply in their order. |
 | `sectorGroups` | Fields for some sectors, named by `sectors` (indices) or by `layer` (every sector on that editor layer). A sector may be in one group only. |
-| `skyMaterials` | MAT file names that are drawn as sky: they take `skyFogFactor` instead of fog by distance. Sky surfaces of the level already do. |
-| `excludeMaterials` | MAT file names that fog never touches, such as a cockpit frame. |
+| `skyMaterials` | MAT file names that are drawn as sky: they take `skyFogFactor` instead of fog by distance. Sky surfaces of the level already do. Only the Classic [renderer](#renderers) reads the list. |
+| `excludeMaterials` | MAT file names that fog never touches, such as a cockpit frame. Only the Classic renderer reads the list. |
 | `mergeFrom`, `mergeFromSha256` | An existing `fog.json` to add this level to, and optionally the hash it must have. See [One file for an episode](#one-file-for-an-episode). |
 | `levelName` | The JKL file name to write the fog under, when it is not the level file's own name. |
 | `limit` | Rows in each list of the report, 1 to 1000. The default is 20. |
@@ -164,7 +164,8 @@ refused with `levelFogNoEntry`.
 ### What the engine does with a file
 
 These are the rules the check applies. They were taken from the engine's source and then compared with it by running
-both over the same files. See the [review](reviews/level_fog.md).
+both over the same files. A level with a file from `fog-profile` was then run in the game. See the
+[review](reviews/level_fog.md).
 
 - **The file.** At most 4 MiB of strict JSON: no comments, no trailing commas, no single quotes. A byte order mark is
   accepted. Of a member written twice, the last counts. A number too large for a double refuses the whole file. The
@@ -196,10 +197,22 @@ both over the same files. See the [review](reviews/level_fog.md).
 Those rules are the engine's Classic OpenGL renderer, its default. Its modern world shader, which the Modern and
 Ultra presets draw the world with, is given less
 ([source](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/6bf09821405ba0f30299050fa941e84c86d78669/src/Platform/GL/gl_modern_pbr.c#L809-L820)).
-It takes the mode, the colour, `start`, `end`, `density` and the material lists. Whatever the file says, it fogs up to
-a `maxOpacity` of 1 and the sky by a `skyFogFactor` of 0.35, measures distance from the eye, and fades glow fully.
-The check adds the note `fogModernRendererDiffers` when a file sets one of those four fields to something else. How
-the Vulkan renderers use the file was not traced.
+It takes the mode, the colour, `start`, `end` and `density`. Whatever the file says, it fogs up to a `maxOpacity` of
+1, measures distance from the eye, and fades glow fully.
+
+It does not ask the two material lists either
+([source](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/6bf09821405ba0f30299050fa941e84c86d78669/src/Platform/GL/gl_modern_pbr.c#L1037)).
+Its sky is what the level itself flags as sky, and takes a `skyFogFactor` of 0.35. A surface whose material is in
+`skyMaterials` or `excludeMaterials` is fogged by its distance like any other.
+
+It also blends in linear light
+([source](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/6bf09821405ba0f30299050fa941e84c86d78669/resource/shaders/modern_world_f.glsl#L563-L587)),
+where the brighter of two colours counts for more. Under the same half fog, a white wall stays paler than in Classic.
+The amounts in `probes` are the engine's blend factor, which is the share of the fog colour in the Classic picture
+only.
+
+The check adds the note `fogModernRendererDiffers` when a file sets `maxOpacity`, `skyFogFactor`, `radial` or
+`emissiveAttenuation` to something else, or lists a material. How the Vulkan renderers use the file was not traced.
 
 ### Findings
 

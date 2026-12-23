@@ -2364,10 +2364,14 @@ LevelFogAudit auditLevelFog(const Level& level, const LevelFogEntry& entry, cons
 
     // The engine's modern world shader is handed the mode, colour, start, end and density, and fixed values for the
     // rest (gl_modern_pbr.c): a maxOpacity of 1, a skyFogFactor of 0.35, distance from the eye and glow faded fully.
+    // It knows sky by the level's surface flags and never asks the file's two material lists. A run in the engine
+    // showed that: an excluded wall and a wall listed as sky were both fogged like any other.
     {
-        constexpr std::array<std::string_view, 4> kFixed{ "maxOpacity", "skyFogFactor", "radial",
-            "emissiveAttenuation" };
-        std::array<bool, 4> set{};
+        constexpr std::array<std::string_view, 6> kFixed{ "maxOpacity", "skyFogFactor", "radial",
+            "emissiveAttenuation", "skyMaterials", "excludeMaterials" };
+        std::array<bool, 6> set{};
+        set[4] = !entry.skyMaterials.empty();
+        set[5] = !entry.excludeMaterials.empty();
         const auto look = [&set](const LevelFogPatch& patch)
         {
             set[0] = set[0] || (patch.maxOpacity && *patch.maxOpacity != 1.0f);
@@ -2400,8 +2404,9 @@ LevelFogAudit auditLevelFog(const Level& level, const LevelFogEntry& entry, cons
         {
             add(LevelFogSeverity::Note, "fogModernRendererDiffers",
                 "the engine's modern renderer does not read " + names
-                    + ": it always fogs up to a \"maxOpacity\" of 1, the sky by a \"skyFogFactor\" of 0.35, by "
-                      "distance from the eye, and fades glow fully");
+                    + ": it always fogs up to a \"maxOpacity\" of 1, the level's sky surfaces by a "
+                      "\"skyFogFactor\" of 0.35, by distance from the eye, fades glow fully, and fogs the "
+                      "materials a file lists like any other surface");
         }
     }
 
