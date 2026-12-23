@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <set>
+#include <cstdint>
+#include <map>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace sed::level
 {
@@ -43,27 +45,46 @@ double groundSpan(const Level& level)
     return box ? std::hypot((*box)[1] - (*box)[0], (*box)[3] - (*box)[2]) : 24.0;
 }
 
-// The materials of the level's sky surfaces by the names the engine compares. It never matches one without `.mat`.
-std::vector<std::string> skyMaterialsOf(const Level& level)
+struct SkyUse
+{
+    bool drawn{};
+    /// Sorted file names, each once.
+    std::vector<std::string> materials{};
+};
+
+// Whether the level draws a sky, and the textures it draws more often as sky than on ordinary surfaces. The engine
+// fogs every surface with a listed material as sky, so grass that also covers one sky surface must stay off the list.
+SkyUse skyUseOf(const Level& level)
 {
     constexpr std::string_view kExtension = ".mat";
-    std::set<std::string> names{};
+    SkyUse out{};
+    std::map<std::string, std::int64_t> balance{};
     for ( const Sector& sector : level.sectors )
     {
         for ( const Surface& surface : sector.surfaces )
         {
-            if ( (surface.surfaceFlags & (SF_SkyCeiling | SF_SkyHorizon)) == 0 )
+            if ( surface.geo == 0 )
             {
                 continue;
             }
+            const bool sky = (surface.surfaceFlags & (SF_SkyCeiling | SF_SkyHorizon)) != 0;
+            out.drawn = out.drawn || sky;
+            // The engine compares whole file names and never matches one without its extension.
             std::string name = levelFogLevelKey(surface.material);
             if ( name.size() > kExtension.size() && std::string_view(name).ends_with(kExtension) )
             {
-                names.insert(std::move(name));
+                balance[std::move(name)] += sky ? 1 : -1;
             }
         }
     }
-    return { names.begin(), names.end() };
+    for ( const auto& [name, more] : balance )
+    {
+        if ( more > 0 )
+        {
+            out.materials.push_back(name);
+        }
+    }
+    return out;
 }
 
 template <typename Value>
@@ -99,10 +120,10 @@ std::optional<LevelFogPreset> levelFogPresetFromName(const std::string_view name
 LevelFogEntry scaffoldLevelFog(const Level& level, const LevelFogScaffoldOptions& options)
 {
     LevelFogEntry entry{};
-    entry.skyMaterials = skyMaterialsOf(level);
-    const bool hasSky = !entry.skyMaterials.empty();
+    const SkyUse use = skyUseOf(level);
+    entry.skyMaterials = use.materials;
     // Without a sky surface the field does nothing.
-    const auto sky = [hasSky](const float factor) { return hasSky ? std::optional{ factor } : std::nullopt; };
+    const auto sky = [&use](const float factor) { return use.drawn ? std::optional{ factor } : std::nullopt; };
     const auto farEnd = static_cast<float>(std::clamp(groundSpan(level) * 0.85, 8.0, 80.0));
 
     LevelFogPatch& base = entry.base;

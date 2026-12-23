@@ -35,9 +35,9 @@ struct LevelFogScaffoldOptions
 
 /** A first fog entry for a level, for its designer to adjust.
  *
- * The distance at which the fog closes follows the level's size. The materials of its sky surfaces go on
- * `skyMaterials`, so the same sky on a model is fogged alike. A level with underwater sectors gets `underwater`
- * fields. Fields the resulting mode does not read are left out unless `options.base` sets them.
+ * The distance at which the fog closes follows the level's size. Textures it draws more often as sky than on ordinary
+ * surfaces go on `skyMaterials`, so the same sky on a model is fogged alike. A level with underwater sectors gets
+ * `underwater` fields. Fields the resulting mode does not read are left out unless `options.base` sets them.
  */
 LevelFogEntry scaffoldLevelFog(const Level& level, const LevelFogScaffoldOptions& options = {});
 

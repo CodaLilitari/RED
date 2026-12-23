@@ -19,8 +19,8 @@ fog-author` and MCP `sed_fog_author` (schema topic `fog-author`) add a starting 
 
 - **`scaffold`** reads a `.jkl`, `.sed` or `.jed` level and makes a first entry for it from one of five presets:
   `mist`, `canyon`, `underwater`, `horror` or `clear`. The distance at which the fog closes follows the level's size.
-  The materials of `CEILING_SKY` and `HORIZON_SKY` surfaces go on `skyMaterials`, and a level with underwater sectors
-  gets `underwater` fields. `base` replaces fields of the preset.
+  Textures it draws more often on `CEILING_SKY` and `HORIZON_SKY` surfaces than elsewhere go on `skyMaterials`, and a
+  level with underwater sectors gets `underwater` fields. `base` replaces fields of the preset.
 - **`validate`** reports the findings for a `fogPath` or `fogText`. With a `levelPath` it also checks the level's
   entry against the level. `valid` is `true` when none of the findings is an error.
 - **`evaluate`** gives the fog for one camera state (`sector`, `underwater` and `cameraZ`) and, for a `distance` and

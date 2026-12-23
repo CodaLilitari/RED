@@ -349,6 +349,28 @@ void testLevelAwareValidationAndScaffold()
               && near(*scaffoldLevelFog(middling).base.end, 42.5),
           "scaffolded end is 85 % of the level's diagonal, from 8 to 80");
 
+    // The engine fogs every surface with a listed material as sky, alike at any distance. A texture that covers more
+    // ordinary surfaces than sky stays off the list. The sky surface itself is known by its flag.
+    sed::Level grass{};
+    grass.sectors.push_back(makeBoxSector(0, 0, 10, 0, 10, 0, 6, 0, true, "grass.mat", "grass.mat"));
+    const LevelFogEntry grassy = scaffoldLevelFog(grass);
+    check(grassy.skyMaterials.empty() && grassy.base.skyFogFactor.has_value(),
+          "a texture that is mostly not sky is not listed, and the sky still gets its share of fog");
+    sed::Level clouds{};
+    clouds.sectors.push_back(makeBoxSector(0, 0, 10, 0, 10, 0, 6, 0, true, "wall01.mat", "clouds.mat"));
+    clouds.sectors.push_back(makeBoxSector(1, 10, 20, 0, 10, 0, 6, 0, true, "wall01.mat", "clouds.mat"));
+    clouds.sectors[0].surfaces[2].material = "clouds.mat";
+    check(scaffoldLevelFog(clouds).skyMaterials == std::vector<std::string>{ "clouds.mat" },
+          "a sky texture stays listed when one ordinary surface has it as well");
+    sed::Level undrawn{};
+    undrawn.sectors.push_back(makeBoxSector(0, 0, 10, 0, 10, 0, 6, 0, true, "clouds.mat", "clouds.mat"));
+    for ( sed::Surface& surface : undrawn.sectors[0].surfaces )
+    {
+        surface.geo = (surface.surfaceFlags & sed::SF_SkyCeiling) != 0 ? surface.geo : 0;
+    }
+    check(scaffoldLevelFog(undrawn).skyMaterials == std::vector<std::string>{ "clouds.mat" },
+          "surfaces that are never drawn do not count");
+
     // The engine compares whole file names, so a sky surface without a MAT name is not listed.
     sed::Level odd{};
     odd.sectors.push_back(makeBoxSector(0, 0, 10, 0, 10, 0, 6, 0, true, "wall01.mat", "sky"));
