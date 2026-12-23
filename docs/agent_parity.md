@@ -57,7 +57,9 @@ with the agent's equivalent where there is one.
 | Binary glTF 2.0 (`.glb`) Level Scene Export | `export-level-glb` (`sed_export_level_glb`: Y-up, deduplicated PNGs, `COLOR_0` lighting, 3DO hierarchies, cameras) | covered |
 | Export Heightmap Terrain Model (3DO) | `terrain-3do`, `terrain-3do-tiles` | covered |
 | Mount Archive / Add Resource Root | per request: `resourceArchives`, `resourceRoots`, `gobs` | covered |
-| Level Statistics / Health / Craft Critic | `statistics`, `level-metrics`, `craft-audit` (`sed_craft_audit`) | covered (agent has full Anti-1997 Craft Critic; see `docs/lumen_grade_workflow.md`) |
+| Level Statistics / Health / Craft Critic | `statistics`, `level-metrics`, `craft-audit` (`sed_craft_audit`, optional `engineProfile`) | covered (agent has full Anti-1997 Craft Critic; see `docs/lumen_grade_workflow.md`) |
+| Target Engine Budget Profiler & 2D Heatmap (`STD3D_MAX_TEXTURES = 4096`, VRAM/WASM RAM, 8,192-tri flushes) | `engine-budget-audit` (`sed_engine_budget_audit`) | covered (agent/MCP; see [target_engine_profiles.md](target_engine_profiles.md)) |
+| JKWeb/JKZone & MotS-Fixes Episode / `-path` Mod Bundler + `models.dat`/`sabers.dat` Merge | `jkweb-bundle` (`sed_jkweb_bundle`), Target Engine Profile selector in Archive & Package Authoring | covered (see [target_engine_profiles.md](target_engine_profiles.md)) |
 | Player View Audit (see-through models, walls that do not stop the player, pickups on one spot) | `player-view-audit` (`sed_player_view_audit`) | agent only; no editor menu yet ([contract](player_view_audit.md)) |
 | Adaptive Lighting-Loss Cuts & `FULLYLIT` Bounce | `light-loss-cuts` (`sed_light_loss_cuts`) | covered |
 | Spatial COG Wiring Overlay / Reverse Lookup | `cog-wiring-graph` (`sed_cog_wiring_graph`) | covered |

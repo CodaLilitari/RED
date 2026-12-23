@@ -77,6 +77,7 @@ bool controls(Dialog& dialog)
         && widget<QSpinBox>(dialog, "packageMaxBytes")
         && widget<QCheckBox>(dialog, "packageAllowMissing")
         && widget<QComboBox>(dialog, "packageFormat")
+        && widget<QComboBox>(dialog, "packageEngineProfile")
         && widget<QLineEdit>(dialog, "packageOutput")
         && widget<QLineEdit>(dialog, "packageReportPath")
         && widget<QPlainTextEdit>(dialog, "packageReport")
@@ -453,6 +454,40 @@ void ownerReentrancyAndDestruction()
     check(!owner && !QFile::exists(directory.filePath("deleted-by-owner.gob")),
         "synchronous owner deletion prevents worker dispatch and publication");
 }
+void targetProfileValidationWorkflow()
+{
+    QTemporaryDir directory;
+    const QString source = directory.filePath("source.jkl");
+    const QString reservedOutput = directory.filePath("jk1mp.gob");
+    const QString validOutput = directory.filePath("custom_arena.gob");
+    const QByteArray level("SECTION: MATERIALS\nWorld Materials 0\nEND\n");
+    write(source, level);
+    Dialog dialog({directory.path(), [] { return true; }, {}});
+    if ( !controls(dialog) )
+    {
+        return;
+    }
+    widget<QTabWidget>(dialog, "packageMode")->setCurrentIndex(1);
+    widget<QLineEdit>(dialog, "packageLevel")->setText(source);
+    widget<QLineEdit>(dialog, "packageLevelName")->setText("arena.jkl");
+    widget<QLineEdit>(dialog, "packageEpisodeTitle")->setText("Custom Arena");
+    widget<QSpinBox>(dialog, "packageEpisodeType")->setValue(2);
+    widget<QComboBox>(dialog, "packageFormat")->setCurrentIndex(0);
+    widget<QComboBox>(dialog, "packageEngineProfile")->setCurrentIndex(4); // JKWeb / JKZone
+    widget<QLineEdit>(dialog, "packageOutput")->setText(reservedOutput);
+    widget<QPushButton>(dialog, "packagePrepare")->click();
+    ready(dialog);
+    check(!widget<QPushButton>(dialog, "packageCreate")->isEnabled()
+            && widget<QPlainTextEdit>(dialog, "packageReport")->toPlainText().contains("ReservedRetailEpisodeName"),
+        "JKWeb target profile blocks reserved retail episode filename jk1mp.gob");
+
+    widget<QLineEdit>(dialog, "packageOutput")->setText(validOutput);
+    widget<QPushButton>(dialog, "packagePrepare")->click();
+    ready(dialog);
+    check(widget<QPushButton>(dialog, "packageCreate")->isEnabled()
+            && widget<QPlainTextEdit>(dialog, "packageReport")->toPlainText().contains("Target engine profile: jkweb"),
+        "JKWeb target profile allows non-reserved episode filename and records profile in report");
+}
 }
 int main(int argc, char** argv)
 {
@@ -465,6 +500,7 @@ int main(int argc, char** argv)
     packageReportAndStockBoundaries();
     packageOrderingAndExtraRoots();
     ownerReentrancyAndDestruction();
+    targetProfileValidationWorkflow();
     std::cout << "Package authoring failures: " << failures << '\n';
     return failures == 0 ? 0 : 1;
 }

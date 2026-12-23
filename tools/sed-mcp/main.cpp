@@ -379,7 +379,8 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
         }
     }
     if (tool == "sed_merge_static_things" || tool == "sed_audit_runtime_headroom"
-        || tool == "sed_gameplay_sight_jump" || tool == "sed_export_level_glb")
+        || tool == "sed_gameplay_sight_jump" || tool == "sed_export_level_glb"
+        || tool == "sed_engine_budget_audit")
     {
         if (const Json* ts = request.find("templateSource"))
         {
@@ -388,6 +389,30 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
         }
         if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
         if (tool == "sed_merge_static_things" && request.find("modelOutDir") && !path(request, "modelOutDir", true)) return false;
+    }
+    if (tool == "sed_jkweb_bundle")
+    {
+        if (auto it = request.object.find("archives"); it != request.object.end() && it->second.type == Json::Type::Array)
+        {
+            for (auto& entry : it->second.array)
+            {
+                if (entry.type == Json::Type::String)
+                {
+                    Json holder = Json::makeObject();
+                    holder.set("path", entry);
+                    if (!path(holder, "path")) return false;
+                    entry = holder.object.at("path");
+                }
+                else if (entry.isObject() && !path(entry, "path"))
+                {
+                    return false;
+                }
+            }
+        }
+        if (!stringPaths(request, "stockArchives")) return false;
+        if (request.find("fogJsonPath") && !path(request, "fogJsonPath")) return false;
+        if (!fileArray(request, "jkgmFiles") || !fileArray(request, "additionalFiles") || !fileArray(request, "modFiles")) return false;
+        if (!stringPaths(request, "modelsDatFiles") || !stringPaths(request, "sabersDatFiles") || !stringPaths(request, "jkStringsUniFiles")) return false;
     }
     if (tool == "sed_compile_lighting_states")
     {
@@ -2241,6 +2266,50 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         }
         return runWrite(name, arguments, "export-level-glb", { workspaceRelativeArg(path), workspaceRelativeArg(outPath) }, isError);
     }
+    if (name == "sed_engine_budget_audit")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (request && !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_engine_budget_audit 'request' must be an object"); }
+        if (const Json* outArg = findArg(arguments, "output"))
+        {
+            if (outArg->type != Json::Type::String || outArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_engine_budget_audit 'output' must be a non-empty path string"); }
+            if (!writeOk(outArg->str)) { isError = true; return policyError; }
+            Json emptyReq = Json::makeObject();
+            return runWrite(name, arguments, "engine-budget-audit",
+                { workspaceRelativeArg(path), "-", workspaceRelativeArg(outArg->str) },
+                isError, request ? request : &emptyReq);
+        }
+        if (request) return runAgent("engine-budget-audit", { workspaceRelativeArg(path), "-" }, isError, request);
+        return runAgent("engine-budget-audit", { workspaceRelativeArg(path) }, isError);
+    }
+    if (name == "sed_jkweb_bundle")
+    {
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_jkweb_bundle requires a 'request' object"); }
+        std::vector<std::string> cliArgs;
+        if (const Json* inArg = findArg(arguments, "path"))
+        {
+            if (inArg->type != Json::Type::String || inArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_jkweb_bundle 'path' must be a non-empty path string"); }
+            if (!checkReadable(inArg->str, policyError)) { isError = true; return policyError; }
+            cliArgs.push_back(workspaceRelativeArg(inArg->str));
+        }
+        cliArgs.push_back("-");
+        if (const Json* outArg = findArg(arguments, "output"))
+        {
+            if (outArg->type != Json::Type::String || outArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_jkweb_bundle 'output' must be a non-empty path string"); }
+            if (!writeOk(outArg->str)) { isError = true; return policyError; }
+            cliArgs.push_back(workspaceRelativeArg(outArg->str));
+            return runWrite(name, arguments, "jkweb-bundle", cliArgs, isError, request);
+        }
+        return runAgent("jkweb-bundle", cliArgs, isError, request);
+    }
     if (name == "sed_simplify_wall_patches")
     {
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
@@ -2431,7 +2500,7 @@ Json toolCatalog()
         std::move(modelApply)));
     tools.array.push_back(tool("sed_discover", "Discover command, patch, dependency or package schemas, or inspect using the legacy path-only form.",
         schema({}, { "path", "topic" })));
-    tools.array.push_back(tool("sed_query", "Query saved level collections, JK/MotS thingCensus groups, thingModelSector extents, the renderBudget audit of frame and map capacity (runtimeProfile defaults to retail, also accepts jkweb), portalRoutes structural closures and progressionRoutes abilities, gates and softlocks.",
+    tools.array.push_back(tool("sed_query", "Query saved level collections, JK/MotS thingCensus groups, thingModelSector extents, the renderBudget audit of frame and map capacity (runtimeProfile defaults to retail, also accepts openjkdf2-mots-fixes and jkweb), portalRoutes structural closures and progressionRoutes abilities, gates and softlocks.",
         schema({ "path", "request" }, { "path", "request" })));
     tools.array.push_back(tool("sed_select", "Geometry-bound spatial selection (agent select).",
         schema({ "path", "request" }, { "path", "request" })));
@@ -2596,6 +2665,14 @@ Json toolCatalog()
         schema({ "before", "after" }, { "before", "after", "request" })));
     tools.array.push_back(tool("sed_export_level_glb", "Export a level to a self-contained binary glTF 2.0 (.glb) scene with Y-up conversion, deduplicated PNG textures, hardware-matched COLOR_0 lighting, 3DO hierarchies, and overview cameras (agent export-level-glb).",
         schema({ "path", "output" }, { "path", "request", "output", "operationId" })));
+    auto engineBudget = schema({ "path" }, { "path", "request", "output", "operationId" });
+    engineBudget.object.at("properties").set("request", sed_agent::engineBudgetRequestSchema());
+    tools.array.push_back(tool("sed_engine_budget_audit", "Audit target engine budgets (retail / openjkdf2-mots-fixes / jkweb): STD3D_MAX_TEXTURES = 4096 resident mip slots, WebGL2/WASM VRAM + RAM, 8,192-tri GL flush splits, unique-MAT drawcalls, and optional top-down 2D heatmap PNG (agent engine-budget-audit).",
+        std::move(engineBudget)));
+    auto jkwebBundle = schema({ "request" }, { "path", "request", "output", "operationId" });
+    jkwebBundle.object.at("properties").set("request", sed_agent::jkWebBundleRequestSchema());
+    tools.array.push_back(tool("sed_jkweb_bundle", "Validate and build JKWeb/JKZone or OpenJKDF2-MotS-Fixes episode archives (.gob/.goo) and -path mod packs (reserved retail names, HOST_TYPES, cogstrings.uni, MOD_RESOURCE_DIRS, fog.json/jkgm handling, models.dat/sabers.dat merge, 1 MiB deflate P2P estimates) (agent jkweb-bundle).",
+        std::move(jkwebBundle)));
     tools.array.push_back(tool("sed_model_lint", "Audit selected native 3DO models (including optional deep Parsec checks) and loose MAT dependencies (agent model-lint).",
         schema({ "paths" }, { "paths", "checkMaterials", "parsec" })));
     tools.array.push_back(tool("sed_mat_fullbright", "List which indexed8 MATs draw palette entries a colormap shows at full brightness (agent mat-fullbright).",

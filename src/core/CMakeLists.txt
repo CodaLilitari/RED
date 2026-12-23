@@ -183,6 +183,9 @@ add_library(sed_core
   src/level/mission_script_recipes.cpp
   src/level/retail_and_portal_hygiene.cpp
   src/level/sky_panorama_tools.cpp
+  src/level/engine_profile.cpp
+  src/level/engine_budget_audit.cpp
+  src/level/jkweb_bundle.cpp
   src/level/gameplay_sight_and_water_rays.cpp
   src/level/player_view_audit.cpp
   src/level/player_view_scene.cpp
@@ -827,12 +830,33 @@ set_tests_properties(sed_player_view_audit PROPERTIES
   TIMEOUT 60
 )
 
+add_executable(sed_engine_profile_budget_tests tests/level/engine_profile_budget_tests.cpp)
+target_link_libraries(sed_engine_profile_budget_tests PRIVATE sed_core)
+add_test(NAME sed_engine_profile_budget COMMAND sed_engine_profile_budget_tests)
+set_tests_properties(sed_engine_profile_budget PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level;render"
+  TIMEOUT 60
+)
+
+add_executable(sed_jkweb_bundle_tests tests/level/jkweb_bundle_tests.cpp)
+target_link_libraries(sed_jkweb_bundle_tests PRIVATE sed_core)
+add_test(NAME sed_jkweb_bundle COMMAND sed_jkweb_bundle_tests)
+set_tests_properties(sed_jkweb_bundle PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level;assets"
+  TIMEOUT 60
+)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
   set_source_files_properties(
     src/assets/model_articulation_tools.cpp
     src/assets/par_authoring.cpp
     src/assets/gltf_level_export.cpp
     src/level/sky_panorama_tools.cpp
+    src/level/engine_profile.cpp
+    src/level/engine_budget_audit.cpp
+    src/level/jkweb_bundle.cpp
     src/level/gameplay_sight_and_water_rays.cpp
     src/level/player_view_audit.cpp
     src/level/player_view_scene.cpp
@@ -845,6 +869,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
       sed_sky_panorama_tools_tests
       sed_gameplay_sight_and_water_rays_tests
       sed_player_view_audit_tests
+      sed_engine_profile_budget_tests
+      sed_jkweb_bundle_tests
       sed_ai_pack_par_audio_diff_glb_tests)
     target_compile_options(${ai_pack_test_target} PRIVATE -Wall -Wextra -Werror)
   endforeach()

@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 132 patch operations and 131 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 132 patch operations and 133 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -16,6 +16,8 @@ red-agent schema dependencies
 red-agent schema cog-links
 red-agent schema map-requirements
 red-agent schema player-view-audit
+red-agent schema engine-budget-audit
+red-agent schema jkweb-bundle
 red-agent schema package-plan
 red-agent schema package-apply
 red-agent schema mat-create
@@ -352,7 +354,8 @@ in memory, leaving process stdin available for subsequent protocol messages. Its
 | Readback and diagnostics | `sed_query`, `sed_select`, `sed_diagnose`, `sed_workbench_query`, `sed_map_requirements`, `sed_arch_validate`, `sed_campaign_check` |
 | Level publication | `sed_plan`, `sed_apply`, `sed_new`, `sed_convert` |
 | JO/JA import and collision inspection | `sed_jo_ja_inspect`, `sed_jo_ja_plan`, `sed_jo_ja_apply` |
-| Archives and packages | `sed_archive`, `sed_archive_create`, `sed_dependencies`, `sed_package_plan`, `sed_package_apply` |
+| Archives and packages | `sed_archive`, `sed_archive_create`, `sed_dependencies`, `sed_package_plan`, `sed_package_apply`, `sed_jkweb_bundle` |
+| Budget profiling | `sed_engine_budget_audit` |
 | Observation | `sed_snapshot`, `sed_overview` |
 | COGs | `sed_cog_links`, `sed_bindings`, `sed_cog_check`, `sed_cog_compile`, `sed_cog_run`, `sed_assistant_check`, `sed_assistant_script` |
 | Prefab and DXF | `sed_prefab_capture`, `sed_export_dxf`, `sed_dxf_inspect`, `sed_dxf_import` |
@@ -1195,6 +1198,26 @@ unbroken over many faces.
   as it was looks like a success; `allowPartial: true` stitches what connects and reports the rest. A stitch carries
   the reference's direction and its stored texture scale. Around a closed ring the last seam cannot match unless the
   ring's length is a whole number of texture repeats: start the reference opposite the place where a seam shows least.
+
+### Target engine profiles, budget profiling, and JKWeb/JKZone bundling
+
+`red-agent` and `red-mcp` now expose **132 patch operations, 133 CLI commands, and 131 named MCP tools** (`100%`
+CLI↔MCP parity):
+
+- `engine-budget-audit` (`sed_engine_budget_audit`) audits `retail-jk`, `retail-mots`, `openjkdf2-mots-fixes`, and
+  `jkweb` budgets: exact `STD3D_MAX_TEXTURES = 4096` resident MAT mip slots (`sum(min(4, mipCount) * celCount)` across
+  world, 3DO, and sprite MATs), `>256px` multi-mip hazards, WebGL2 2× 16-bit→`GL_RGBA8` VRAM & double-buffered SHA-256
+  WASM RAM estimates, worst-case `8,192`-tri GL flush splits & unique-MAT drawcalls, and an optional deterministic
+  top-down 2D diagnostic heatmap PNG.
+- `jkweb-bundle` (`sed_jkweb_bundle`) validates and packages JKWeb/JKZone or OpenJKDF2-MotS-Fixes episode archives
+  (`.gob`/`.goo`) and `-path` mod packs against `maps.js`/`mods.js`/`library.js` rules (rejecting all 10 reserved retail
+  episode names, enforcing `<= 31`-char basenames, `HOST_TYPES`, `misc/cogstrings.uni`, `MOD_RESOURCE_DIRS`, excluded
+  extensions, `MAX_PATH = 127`, `MAX_DEPTH = 8`, `MAX_MOD_FILES = 50,000`, `1 GiB`/`2 GiB` caps, target-aware
+  `misc/fog.json` and `jkgm/` bundling/stripping, deterministic multi-mod `models.dat`/`sabers.dat` merge, and `1 MiB`
+  deflate P2P transfer estimates).
+- Optional `engineProfile` is also accepted by `craft-audit`, `audit-runtime-headroom`, `package-plan` / `package-apply`,
+  `sky-panorama-op` (`op: "validate"`), and `query renderBudget` (`runtimeProfile: "openjkdf2-mots-fixes"`). See
+  [Target engine profiles and JKWeb/JKZone bundling](target_engine_profiles.md).
 
 ### Player view audit
 

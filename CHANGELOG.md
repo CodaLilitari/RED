@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Unified target engine profiles, `STD3D_MAX_TEXTURES = 4096` profiler & 2D heatmap, and JKWeb/JKZone bundler.**
+  - Added authoritative engine profile contracts for `retail-jk`, `retail-mots`, `openjkdf2-mots-fixes`, and `jkweb`
+    wired into `craft-audit`, `audit-runtime-headroom`, `renderBudget`, `sky-panorama-op`, `package-plan` / `package-apply`,
+    and **Tools > Archive and Package Authoring** while keeping retail defaults backward-compatible.
+  - Added `engine-budget-audit` (`sed_engine_budget_audit`) to profile exact resident GPU texture cache slots
+    (`sum(min(4, mipCount) * celCount)` vs `4,096`), `>256px` multi-mip hazards, WebGL2 `2×` 16-bit→`GL_RGBA8` VRAM &
+    double-buffered SHA-256 WASM RAM estimates, worst-case `8,192`-tri flush splits & unique-MAT drawcalls, and
+    deterministic top-down 2D diagnostic heatmap PNG export.
+  - Added `jkweb-bundle` (`sed_jkweb_bundle`) for episode `.gob`/`.goo` and `-path` mod pack validation/bundling (all 10
+    reserved retail episode names, `<= 31`-char basenames, `HOST_TYPES`, `misc/cogstrings.uni`, `MOD_RESOURCE_DIRS`,
+    excluded extensions, `MAX_PATH=127`/`MAX_DEPTH=8`/`MAX_MOD_FILES=50,000`, `1 GiB`/`2 GiB` caps, target-aware
+    `misc/fog.json` and `jkgm/` bundling/stripping, `1 MiB` deflate P2P transfer estimates, and SHA-256 fingerprints)
+    alongside writable/mergeable `models.dat` and 3-field `sabers.dat`. 133 `red-agent` CLI commands and 131 `red-mcp`
+    tools. [Target engine profiles and JKWeb/JKZone bundling](docs/target_engine_profiles.md)
 - **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
   a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
   share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original
