@@ -1,5 +1,7 @@
 #include "sed/level/parity_gap_builders.hpp"
 
+#include "geometry_precision.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -692,7 +694,63 @@ Result<HullMeshResult> computeConvexHull3D(
         }
     }
 
-    // 5. Build initial convex polygon list from alive hull triangles and merge coplanar neighbors.
+    // 5. The tolerances above can leave a side whose corners almost share a plane folded inward by a hair.
+    //    Its other diagonal folds it outward. Each swap adds volume, so none is ever undone.
+    const auto thirdCorner = [](const QuickhullTri& tri, const std::int32_t u, const std::int32_t v)
+    {
+        return tri.a != u && tri.a != v ? tri.a : (tri.b != u && tri.b != v ? tri.b : tri.c);
+    };
+    const auto unfoldOneEdge = [&]() -> bool
+    {
+        for (std::size_t ti = 0; ti < tris.size(); ++ti)
+        {
+            if (!tris[ti].alive)
+            {
+                continue;
+            }
+            const std::array<std::array<std::int32_t, 2>, 3> edges{{
+                { tris[ti].a, tris[ti].b }, { tris[ti].b, tris[ti].c }, { tris[ti].c, tris[ti].a } }};
+            for (const auto& [u, v] : edges)
+            {
+                const auto twinIt = edgeOwner.find(packDirectedEdge(v, u));
+                if (twinIt == edgeOwner.end())
+                {
+                    continue;
+                }
+                const std::size_t twin = twinIt->second;
+                const std::int32_t mine = thirdCorner(tris[ti], u, v);
+                const std::int32_t other = thirdCorner(tris[twin], u, v);
+                const TVector& otherPos = pts[static_cast<std::size_t>(other)];
+                const TVector& onPlane = pts[static_cast<std::size_t>(u)];
+                const TVector& normal = tris[ti].outwardNormal;
+                if (normal.Dot(otherPos - onPlane) <= precision::planeError(normal, otherPos, onPlane))
+                {
+                    continue;
+                }
+                QuickhullTri first{};
+                QuickhullTri second{};
+                if (edgeOwner.contains(packDirectedEdge(mine, other)) || edgeOwner.contains(packDirectedEdge(other, mine))
+                    || !makeOutwardHullTri(pts, interiorPoint, mine, u, other, first) || first.b != u
+                    || !makeOutwardHullTri(pts, interiorPoint, other, v, mine, second) || second.b != v)
+                {
+                    continue;
+                }
+                unregisterTriEdges(ti);
+                unregisterTriEdges(twin);
+                tris[ti] = std::move(first);
+                tris[twin] = std::move(second);
+                registerTriEdges(ti);
+                registerTriEdges(twin);
+                return true;
+            }
+        }
+        return false;
+    };
+    for (std::size_t swaps = 0; swaps < tris.size() * 4u && unfoldOneEdge(); ++swaps)
+    {
+    }
+
+    // 6. Build initial convex polygon list from alive hull triangles and merge coplanar neighbors.
     struct PolyFacet
     {
         std::vector<std::int32_t> loop{}; // Outward CCW loop
@@ -936,7 +994,7 @@ Result<HullMeshResult> computeConvexHull3D(
         }
     }
 
-    // 6. Compact to referenced vertices only.
+    // 7. Compact to referenced vertices only.
     std::vector<std::int32_t> remap(pts.size(), -1);
     std::vector<TVector> compactVerts{};
     std::vector<std::vector<std::int32_t>> compactPolys{};

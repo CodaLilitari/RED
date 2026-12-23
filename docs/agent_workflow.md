@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 134 patch operations and 132 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 135 patch operations and 132 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -1199,7 +1199,7 @@ unbroken over many faces.
 
 ### Player view audit
 
-`red-agent` and `red-mcp` now expose **134 patch operations, 132 CLI commands, and 130 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **135 patch operations, 132 CLI commands, and 130 named MCP tools** (`100%`
 CLI↔MCP parity). `player-view-audit` (`sed_player_view_audit`) walks a JK or MotS level from its player starts and
 reports what a player meets there: models they can see through or get inside, walls that do not stop them, pickups on
 one spot and stored light that is lost with distance. Run it after `validate` and before packaging, with the level's
@@ -1242,6 +1242,69 @@ original executable was not tried ([its limits](knowledge/levels/outdoor_windows
 As soon as a window looks into the outdoor room, a place on the road belongs to the road's room although the outdoor room
 holds it as well. `addThing`, `setThingPosition` and `select` take the small room there, and the outdoor room beside and
 above it. Open the windows before you place anything.
+
+### Roads
+
+`buildRoad` turns a list of places into a finished road: one convex room after another along a smooth line, joined end to
+end, textured without breaks, with walls, a roof, curbs and windows as asked. It suits race tracks, tunnels, canyons,
+bridges and streets. [Building a track that swoops can ride](knowledge/levels/swoop_tracks.md) puts it to use.
+
+A knot is the middle of the road surface: `[x, y, z]`, or `{at, width?, height?, bankDegrees?, style?, straight?}`.
+The road bends evenly from knot to knot. With `straight` it runs straight to the next one, so mark the straights and put a
+knot or two into every corner: two straights cannot meet at an angle in one knot.
+
+| Field | Meaning |
+|---|---|
+| `knots` | 2–1024 places the road passes, in order. `closed` joins the last to the first and needs three |
+| `width`, `height` | Of the road, unless a knot has its own. Default 2.4 and 2.0. Between knots they change smoothly, like the bank and the height above the ground, and never overshoot |
+| `styles` | How the road looks. A knot's `style` holds until another knot names one |
+| `outdoorSector` | The room that `open` sides look into. It must hold the whole road |
+| `startAt`, `endAt` | A solid upright face `[sector, surface]` of an existing room that the road opens into. The first or last knot lies in the middle of its lower edge |
+| `maxTurnDegrees`, `maxSlopeChange`, `minLength`, `maxLength` | How finely the road is cut into rooms: 7.5 degrees of turn, 0.10 of slope, 0.55 to 4 units |
+| `things` | Things along the road, see below |
+| `listStations` | Adds every room's place, heading, size, bank and slope to the report |
+
+| Field of a style | Meaning |
+|---|---|
+| `profile` | `box` (upright walls), `canyon` (walls lean outward), `arch` (walls under a vault) or `tube` (walls bulge out beside the road). `flare` (1–4) says how much wider canyon and tube are than the road |
+| `floor`, `walls`, `ceiling`, `curb` | A texture name, or `{material, pixelsPerUnit?, size?}`. `size` is the texture's own size in pixels. `fitFloor` and closed roads need it |
+| `fitFloor` | Lays the floor texture once from edge to edge, however wide the road is. The top of the picture points along the road |
+| `curbHeight` | A solid strip along both edges. Windows begin above it |
+| `open`, `glass` | Any of `left`, `right` and `top`: windows onto the outdoor room instead of walls. `glass` puts a translucent pane into them |
+
+Lamps, gates, signs, parked bikes and markers are placed by where they stand along the road:
+`{template, name?, distance?, knot?, side?, above?, turn?, count?, every?}`. `distance` counts from the beginning of the road
+or from `knot`, and may be negative there. `side` is to the right of the middle, `above` is above the surface of the road,
+banked or not. A Thing looks along the road unless `turn` says otherwise. `count` and `every` make a row. Each stands in the
+room that holds it: beside, above and under the road that is the outdoor room, with a pier at `"above": -3`, say. The
+template must be defined in the level.
+
+The report lists the new `sectors` in order, `length`, `tightestRadius`, the number of `windows`, the `startFace` and
+`endFace` that close an open road, `overlaps` (rooms that share space although they do not follow each other, as where a
+road crosses itself without a bridge), for every knot its `sector`, `distance` and `heading`, and the numbers of the
+`things` that each entry placed. A heading is the yaw of a Thing that looks along the road.
+
+```json
+{
+  "schemaVersion": 1,
+  "inputSha256": "<level hash>",
+  "operations": [
+    { "op": "addOutdoorSector", "min": [-60, -60, -10], "max": [60, 60, 40], "sideMaterial": "sky.mat",
+      "topMaterial": "sky.mat", "groundMaterial": "sand.mat", "ambient": 0.6 },
+    { "op": "buildRoad", "closed": true, "width": 2.6, "outdoorSector": 1,
+      "knots": [[20, 0, 0], [16, 14, 1], { "at": [0, 20, 2], "bankDegrees": 8 }, [-18, 12, 1],
+        { "at": [-20, -6, 0], "style": 1 }, { "at": [0, -14, 0], "style": 0 }],
+      "styles": [
+        { "floor": { "material": "road.mat", "size": [128, 128] }, "fitFloor": true, "curb": "curb.mat",
+          "curbHeight": 0.12, "open": ["left", "right", "top"] },
+        { "profile": "arch", "floor": "road.mat", "walls": "rock.mat", "ceiling": "rock.mat" }] }
+  ]
+}
+```
+
+A request with a wrong field or type is refused as `roadInvalid`, a road that cannot be built as `roadRefused` with the
+reason and the place, such as a bend that is tighter than half the road's width. New rooms have no lights. Light and bake
+them like any others.
 
 ### Check whether a level can be ridden
 

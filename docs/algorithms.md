@@ -1085,6 +1085,43 @@ The rules that follow from this:
 `levelAddOutdoorSector` and `levelOpenOutdoorWindows` build the arrangement. Both work on a copy of the level and publish
 it only when every face qualifies.
 
+## Road builder
+
+Primary implementation: `src/core/src/level/road_builder.cpp`
+
+`levelBuildRoad` turns knots into a chain of convex rooms. It works on a copy of the level and publishes it when every
+room is sound and joined.
+
+1. **Line.** From above, one cubic joins each knot to the next. It passes a knot along the circle through that knot and its
+   two neighbours, and Hobby's rule (as in METAFONT) sets the length of its tangents, so knots on a circle give a circle and uneven knots do
+   not make the road swing out. A stretch marked `straight` is straight: the knot at its end takes its direction, and two
+   straights that would meet at an angle are refused. At a free end the bend of the last span runs on evenly. At `startAt`
+   and `endAt` the road stands square to the face. For height above the ground, width, height and bank the tangent is zero
+   where the slope changes sign and at most three times the smaller neighbouring slope elsewhere, which keeps the cubic
+   between its knots. 200 samples per span give distance, heading and slope.
+2. **Rooms.** Each bit of road uses up a share of a room: its length over `maxLength`, its turn over `maxTurnDegrees` or
+   its change of slope over `maxSlopeChange`, whichever is largest, but no more than its length over `minLength`. A room
+   ends where the style changes. Between two such places the rooms get equal shares of at most one.
+3. **Cross-sections.** They stand upright, halfway between the directions of the two rooms they join, like a mitred joint,
+   and are widened to match. The edges of a room therefore run parallel, and its sides stay flat in a level bend. The ends
+   of an open road stand square to it. The bank shears the cross-sections, so walls stay vertical through climbs and banks.
+   Two neighbouring rooms use one and the same cross-section. Where the style changes, it is that of the new style, and the
+   room before it reaches over to it. At `startAt` and `endAt` it is the outline of the existing face. Each cross-section
+   must lie wholly ahead of the one before it. Otherwise the bend is too tight and the road is refused.
+4. **Faces.** A room is the convex hull of its two cross-sections. Where the bank, the width or the slope changes, a side
+   can twist and comes out as two triangles. The hull drops corners that lie on a straight edge; they are put back into
+   every face with that edge, because the next room has them. Faces are told apart by their corners: all on one cross-section is an end, all on the
+   edges of the road surface is the floor. Of the rest, those that look down more steeply than 45 degrees are the top and
+   the others belong to the left or the right side.
+5. **Curbs.** Side faces are cut at one height above the road surface. The cross-sections carry the cut points of both
+   neighbours' curbs, so the faces of every room share all their edges.
+6. **Textures.** Floors run across the road and along it, with the top of the picture pointing along the road; walls run
+   along the road and up. Coordinates come from the distance across, above and along the road, not from a face, so
+   nothing shifts between rooms. A closed road stretches each texture along the road until it ends on a whole repeat.
+7. **Openings.** The ends are joined with `levelConnectSurfaces` and open sides become outdoor windows.
+8. **Overlaps.** Two rooms that do not follow each other share space when a face of one still has an area after it is cut
+   down to the inside of the other, 0.01 within its walls. The report lists up to 64 such pairs.
+
 ## Ride check
 
 Primary implementation: `src/core/src/level/ride_audit.cpp`

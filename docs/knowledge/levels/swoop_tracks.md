@@ -63,6 +63,18 @@ do not include it. Define a marker template in the level.
   along the inner edge, or lane markings drift in bends.
 - **Give 0.35 of height as a minimum** and more than one unit where the road crests, so that nobody's view is cut off.
 
+## Building it in RED
+
+1. **Outdoors.** `addOutdoorSector` makes the room with the sky, unless the track is all indoors. A level from
+   `red-agent new` names a placeholder texture and colormap. `renameMaterial` and `renameColormap` put real ones there. The
+   game does not load a level whose colormap is missing.
+2. **Road.** `buildRoad` makes the rooms ([all fields](../../agent_workflow.md#roads)). It follows the advice above by
+   itself, and its `things` set down lamps, gates, bikes and markers by their distance along the road.
+3. **Look.** Scenery stands in the outdoor room, signs and lamps in the road's own rooms. A model with Thing flag `0x8` is
+   drawn only while its own room is in view, so nothing that belongs to a tunnel may stand in the outdoor room around it.
+4. **Bikes.** The `swoop-player` set in the [COG template library](../../cog_templates.md) has the scripts and templates.
+5. **Check.** `ride-audit` with the road's `sectors` as its route, then `validate`, then a lap in the game.
+
 ## What a level file cannot tell
 
 Lap counting, speeds, the width riders really need at speed, collisions with the faces of models on the road, and other

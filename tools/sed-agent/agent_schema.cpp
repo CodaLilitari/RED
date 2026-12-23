@@ -2,9 +2,11 @@
 #include "agent_map_requirements.hpp"
 #include "agent_player_view.hpp"
 #include "agent_ride_audit.hpp"
+#include "agent_road_operations.hpp"
 #include "agent_schema.hpp"
 #include "sed/level/ray_lighting.hpp"
 #include "sed/level/ride_audit.hpp"
+#include "sed/level/road_builder.hpp"
 #include "agent_campaign.hpp"
 
 #include "agent_workspace.hpp"
@@ -417,6 +419,10 @@ Json operation(const std::string& name, Json result)
     if ( name == "openOutdoorWindows" )
     {
         runtime += " Turns solid, unadjoined faces that lie inside the outdoor sector into windows onto it; with sectors, every such face that looks sideways (sides, on by default) or down from the ceiling (top). Floors are never opened. All windows share one far face, which keeps the engine's visibility walk short and that face's look and collision unchanged. Players cannot pass; shots can unless passShots is false. JK and MotS only. Not yet tried in the original game executables.";
+    }
+    if ( name == "buildRoad" )
+    {
+        runtime += " Builds a road as a chain of convex sectors along a smooth line through the knots, joined end to end. A knot is the middle of the road surface, [x, y, z] or {at, ...}; a knot's style holds until another knot names one. Width, height, bank and the height above the ground never overshoot their knots. Bends and changes of slope get shorter sectors; a road that bends too tightly for its width is refused with the place. startAt and endAt name solid upright faces of existing sectors that the road opens into, with the first or last knot at their foot; closed joins the end to the start. open turns sides into windows onto outdoorSector, which must hold the whole road. The report gives the new sectors in order, the length, the tightest radius, pairs of sectors that share space (overlaps), the faces that close its ends, and for every knot its sector, distance and heading; listStations adds the same for every sector. A heading is the yaw of a Thing that looks along the road.";
     }
     if ( name == "defineTemplate" )
     {
@@ -1072,6 +1078,56 @@ Json operationShape(const std::string_view name)
         allOf(result, choice("oneOf", { faces, rooms }));
         return result;
     }
+    if ( name == "buildRoad" )
+    {
+        const sed::level::RoadOptions standard{};
+        const sed::level::RoadStyle plain{};
+        const auto withDefault = [](Json rule, const double value)
+        {
+            rule.set("default", Json::makeNumber(value));
+            return rule;
+        };
+        const auto size = [] { return numeric(0.05, 1000); };
+        const auto place = [] { return vector(-100000, 100000); };
+        const auto texture = [] { return choice("oneOf", { text(1, 63), object({ { "material", text(1, 63) },
+            { "pixelsPerUnit", described(numeric(0, 100000), "Texture pixels on one unit of road. 0 uses the level's density.") },
+            { "size", described(tuple(numeric(1, 100000), 2),
+                "[width, height] of the texture in pixels, for fitFloor and to close a loop without a seam. Default [64, 64].") } },
+            { "material" }) }); };
+        Json sides = array(enumeration({ "left", "right", "top" }), 1, 3);
+        sides.set("uniqueItems", Json::makeBool(true));
+        Json style = object({ { "profile", described(enumeration({ "box", "canyon", "arch", "tube" }),
+                "Cross-section: upright walls, walls leaning outward, walls under a vault, or walls bulging out beside the road.") },
+            { "flare", withDefault(numeric(1, 4), plain.flare) }, { "floor", texture() }, { "walls", texture() },
+            { "ceiling", texture() }, { "curb", texture() }, { "curbHeight", withDefault(numeric(0, 1000), plain.curbHeight) },
+            { "fitFloor", described(type("boolean"), "Lay the floor texture once from edge to edge.") },
+            { "open", described(std::move(sides), "Sides that are windows onto outdoorSector, above the curb.") },
+            { "glass", described(text(1, 63), "Texture of a pane in the open sides. Without it they are clear.") } });
+        Json knot = object({ { "at", place() }, { "width", size() }, { "height", size() },
+            { "bankDegrees", described(numeric(-45, 45), "Positive lifts the right edge, which suits a left bend.") },
+            { "style", index() },
+            { "straight", described(type("boolean"), "The road runs straight to the next knot. Without it, every stretch is part of a bend.") } },
+            { "at" });
+        const auto along = [] { return numeric(-100000, 100000); };
+        Json thing = object({ { "template", described(token(), "Must be defined in the level.") }, { "name", token() },
+            { "distance", described(along(), "Along the middle of the road, from its beginning or from knot.") }, { "knot", index() },
+            { "side", described(along(), "To the right of the middle; negative is left.") },
+            { "above", described(along(), "Above the road surface; negative is under it.") },
+            { "turn", described(along(), "Degrees counterclockwise from the direction of the road.") },
+            { "count", numeric(1, kMaxRoadThings, true) }, { "every", described(along(), "Distance from one of a row to the next.") } },
+            { "template" });
+        return object({ { "knots", array(choice("oneOf", { place(), std::move(knot) }), 2, kMaxRoadKnots) },
+            { "closed", type("boolean") }, { "width", withDefault(size(), standard.width) },
+            { "height", withDefault(size(), standard.height) },
+            { "styles", array(std::move(style), 1, kMaxRoadStyles) },
+            { "maxTurnDegrees", withDefault(numeric(1, 60), standard.maxTurnDegrees) },
+            { "maxSlopeChange", withDefault(numeric(0.01, 2), standard.maxSlopeChange) },
+            { "minLength", withDefault(numeric(0.05, 1000), standard.minLength) },
+            { "maxLength", withDefault(numeric(0.05, 1000), standard.maxLength) },
+            { "outdoorSector", index() }, { "startAt", tuple(index(), 2) }, { "endAt", tuple(index(), 2) }, { "listStations", type("boolean") },
+            { "things", array(std::move(thing), 1, kMaxRoadThings) } },
+            { "knots" });
+    }
     if ( name == "buildFlowingWater" )
         return object({ { "sectors", array(index(), 1, 256) }, { "thrustSpeed", numeric(0, 100) },
             { "surfaceScrollSpeed", numeric(0, 100) },
@@ -1274,6 +1330,7 @@ const std::vector<StoredOperation>& operations()
             "carveWallFixture{sector,surface,width,height,offsetAlong?,centerZ?,materialIndex?,uvSize?,lightMode?,fixtureExtraLight?,addPointLight?,lightOffsetFromWall?,lightIntensity?,lightRange?,lightColor?}",
             "addOutdoorSector{min+max|margin,sectors?,sideMaterial?,topMaterial?,groundMaterial?,sky?,ambient?}",
             "openOutdoorWindows{outdoorSector,surfaces|sectors,sides?,top?,glassMaterial?,passShots?,backSurface?}",
+            "buildRoad{knots,closed?,width?,height?,styles?,maxTurnDegrees?,maxSlopeChange?,minLength?,maxLength?,outdoorSector?,startAt?,endAt?,things?,listStations?}",
         };
         std::vector<StoredOperation> result;
         result.reserve(std::size(descriptors));
