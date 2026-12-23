@@ -185,6 +185,31 @@ void testSchedule()
     check(stopped.size() == 1 && near(stopped[0].time, 0.5), "cog runtime: WaitForStop resumes when the thing arrives");
 }
 
+void testMessagesBetweenScripts()
+{
+    // sithCogFunction_SendMessage and _SendMessageEx: the sender is a COG (type 9) without a link id, and the source is
+    // the one of the message that the sending script is working on.
+    const std::string symbols = "int type0 local\nint from0 local\nint id0 local\nint kind0 local\nint source0 local\n"
+                                "int type1 local\nint from1 local\nint id1 local\nint kind1 local\nint source1 local\n";
+    const auto note = [](const std::string& n) {
+        return "  type" + n + " = GetSenderType();\n  from" + n + " = GetSenderRef();\n  id" + n + " = GetSenderId();\n  kind" + n
+            + " = GetSourceType();\n  source" + n + " = GetSourceRef();\n  return;\n";
+    };
+    CogRuntime runtime(doorWorld(), CogPreflightTarget::jk);
+    add(runtime, script("message user0\ncog other\nflex got local\n",
+        "user0:\n  SendMessage(other, user1);\n  got = SendMessageEx(other, user2, 0, 0, 0, 0);\n  return;\n"),
+        { { "other", CogRuntimeValue::ofInt(1) } });
+    add(runtime, script("message user1\nmessage user2\n" + symbols, "user1:\n" + note("0") + "user2:\n" + note("1")));
+    runtime.sendMessage(0, "user0", 6, 4, 3, 1);
+    for (const std::string n : { "0", "1" })
+    {
+        const auto value = [&](const std::string& name) { return runtime.symbolValue(1, name + n)->i; };
+        check(value("type") == 9 && value("from") == 0 && value("id") == 0,
+            "cog runtime: a message from another script has that script as its sender, as type 9");
+        check(value("kind") == 3 && value("source") == 1, "cog runtime: a script passes on the source of the message it works on");
+    }
+}
+
 void testUnsimulated()
 {
     CogRuntime runtime(doorWorld(), CogPreflightTarget::jk);
@@ -292,6 +317,7 @@ void runCogRuntimeTests()
     testDoor();
     testPairedDoor();
     testSchedule();
+    testMessagesBetweenScripts();
     testUnsimulated();
     testBindings();
     testSmallVerbs();

@@ -333,6 +333,89 @@ std::vector<std::string> extractRetainedUnknownSections(const std::string_view t
     return blocks;
 }
 
+/**
+ * What an imported JKL/NDY says about its own resource lists. The writer consults it when a dependency scan could not read
+ * everything, or when a name may belong to a resource that does not exist.
+ */
+struct ImportedResourceLists
+{
+    // Rows in file order, by upper-case section name.
+    std::unordered_map<std::string, std::vector<std::string>> rows{};
+    // Upper-case "section/name" of every row.
+    std::unordered_set<std::string> listed{};
+    // Upper-case words of the sections that can ask for a resource.
+    std::unordered_set<std::string> asked{};
+
+    bool lists(const std::string_view section, const std::string_view name) const
+    {
+        return listed.contains(std::string(section) + "/" + upperAscii(trimView(name)));
+    }
+
+    bool asksFor(const std::string_view name) const
+    {
+        return asked.contains(upperAscii(trimView(name)));
+    }
+};
+
+ImportedResourceLists readImportedResourceLists(const std::string_view source, const ProjectType dialect)
+{
+    constexpr std::array<std::string_view, 7> kListSections{
+        "AICLASS", "MODELS", "SPRITES", "KEYFRAMES", "ANIMCLASS", "SOUNDCLASS", "COGSCRIPTS" };
+    constexpr std::array<std::string_view, 3> kAskingSections{ "TEMPLATES", "THINGS", "COGS" };
+    ImportedResourceLists lists{};
+    std::string section{};
+    bool listSection = false;
+    bool askingSection = false;
+    bool counted = false;
+    std::string_view remaining = source;
+    while ( !remaining.empty() )
+    {
+        const std::size_t newline = remaining.find('\n');
+        const std::string_view line = remaining.substr(0, newline);
+        remaining.remove_prefix(newline == std::string_view::npos ? remaining.size() : newline + 1);
+        const std::string_view trimmed = trimView(line.substr(0, line.find('#')));
+        if ( trimmed.empty() )
+        {
+            continue;
+        }
+        if ( istartsWithAscii(trimmed, "SECTION:") )
+        {
+            section = upperAscii(jklSectionName(trimmed, dialect));
+            listSection = std::find(kListSections.begin(), kListSections.end(), section) != kListSections.end();
+            askingSection = std::find(kAskingSections.begin(), kAskingSections.end(), section) != kAskingSections.end();
+            counted = false;
+        }
+        else if ( iequalsAscii(trimmed, "END") )
+        {
+            listSection = false;
+            askingSection = false;
+        }
+        else if ( listSection && !counted )
+        {
+            counted = true;
+        }
+        else if ( listSection )
+        {
+            // The engine reads the second word of a row and ignores its number.
+            const std::vector<std::string_view> words = splitWords(trimmed);
+            if ( words.size() > 1 )
+            {
+                lists.rows[section].emplace_back(words[1]);
+                lists.listed.insert(section + "/" + upperAscii(words[1]));
+            }
+        }
+        else if ( askingSection )
+        {
+            for ( const std::string_view word : splitWords(trimmed) )
+            {
+                const std::size_t equals = word.rfind('=');
+                lists.asked.insert(upperAscii(equals == std::string_view::npos ? word : word.substr(equals + 1)));
+            }
+        }
+    }
+    return lists;
+}
+
 // D-10 legacy parameter discipline for one THINGS/TEMPLATES row's raw
 // parameter tokens[start..]: a kept legacy spelling reports its
 // preservation note through `sink` (owner prefix added), while a
@@ -5939,6 +6022,34 @@ static void saveToJklImpl(
         }
     }
 
+    std::optional<ImportedResourceLists> importedListsCache{};
+    const auto importedLists = [&]() -> const ImportedResourceLists&
+    {
+        if ( !importedListsCache )
+        {
+            importedListsCache = readImportedResourceLists(level.retainedJklSourceText, level.kind);
+        }
+        return *importedListsCache;
+    };
+    if ( options.resources == nullptr || buffersMayBeUnderestimated )
+    {
+        // Some of what the level uses could not be read, so nothing shows that a row of the imported file has lost its last
+        // user. Dropping it would take a puppet's animations or a script's models away from the level.
+        const std::pair<std::string_view, UsedStrings*> keptLists[]{
+            { "AICLASS", &usedAIs }, { "MODELS", &used3DOs }, { "SPRITES", &usedSprs }, { "KEYFRAMES", &usedKeys },
+            { "ANIMCLASS", &usedPups }, { "SOUNDCLASS", &usedSnds }, { "COGSCRIPTS", &usedCogs } };
+        for ( const auto& [section, list] : keptLists )
+        {
+            if ( const auto rows = importedLists().rows.find(std::string(section)); rows != importedLists().rows.end() )
+            {
+                for ( const std::string& name : rows->second )
+                {
+                    list->add(name);
+                }
+            }
+        }
+    }
+
     usedWavs.sort();
     usedMats.sort();
     usedCmps.sort();
@@ -5979,6 +6090,65 @@ static void saveToJklImpl(
     filterStaticList(usedKeys, staticKeys(level.kind));
     filterStaticList(usedCogs, staticCogScripts(level.kind));
     filterStaticList(usedMats, staticMaterials(level.kind));
+
+    // The engine loads every listed sprite and keyframe at once and refuses the level when one of them fails. A name that is
+    // not listed loads when a template, puppet or script asks for it, if its pool has a free slot. A name that may not exist
+    // therefore stays out of the list and keeps a slot.
+    struct HeldBackNames
+    {
+        std::size_t listedBefore{};
+        std::size_t neverListed{};
+    };
+    const auto holdBackMissing = [&](UsedStrings& list, const std::string_view section, const std::string_view extension)
+    {
+        const auto available = [&](const std::string& name)
+        {
+            if ( options.resources == nullptr )
+            {
+                // Only the imported file can tell: it asks for this name and still leaves it out of its list.
+                return importedLists().lists(section, name) || !importedLists().asksFor(name);
+            }
+            const std::string file = sed::text::iendsWithAscii(name, extension) ? name : name + std::string(extension);
+            return options.resources->findInGobs(file).has_value() || options.resources->findOnDisk(file).has_value()
+                || options.resources->primaryResourceOverrideRevision(file).has_value();
+        };
+        const auto missing = std::stable_partition(list.items.begin(), list.items.end(), available);
+        HeldBackNames heldBack{};
+        std::string names{};
+        std::size_t shown = 0;
+        for ( auto name = missing; name != list.items.end(); ++name )
+        {
+            ++(importedLists().lists(section, *name) ? heldBack.listedBefore : heldBack.neverListed);
+            if ( shown < 8 )
+            {
+                names += (shown == 0 ? "'" : ", '") + *name + "'";
+                ++shown;
+            }
+        }
+        const std::size_t count = heldBack.listedBefore + heldBack.neverListed;
+        list.items.erase(missing, list.items.end());
+        if ( count != 0 )
+        {
+            sed::diagnosticEmit(options.onDiagnostic, sed::DiagnosticSeverity::warning,
+                "JKL save: " + std::string(section) + " leaves out " + names
+                    + (count > shown ? " and " + std::to_string(count - shown) + " more" : std::string())
+                    + (options.resources == nullptr ? ", which the imported file does not list either"
+                                                    : ", which the resources do not have")
+                    + "; the game refuses a level that lists one it cannot load, so each keeps a free slot instead");
+        }
+        return heldBack;
+    };
+    const HeldBackNames heldBackSprites = holdBackMissing(usedSprs, "SPRITES", ".spr");
+    const HeldBackNames heldBackKeyframes = holdBackMissing(usedKeys, "KEYFRAMES", ".key");
+    // Spare slots of the imported file already cover names it did not list, so that saving again adds none.
+    const auto slotsWithHeldBack = [&](const UsedStrings& list, const HeldBackNames& heldBack, const std::uint32_t extra)
+    {
+        return capacityWithExtra(list.items.size() + heldBack.listedBefore,
+            static_cast<std::uint32_t>(std::min<std::size_t>(
+                std::max<std::size_t>(extra, heldBack.neverListed), std::numeric_limits<std::uint32_t>::max())));
+    };
+    const std::size_t spriteSlots = slotsWithHeldBack(usedSprs, heldBackSprites, level.exportBufferExtras.sprites);
+    const std::size_t keyframeSlots = slotsWithHeldBack(usedKeys, heldBackKeyframes, level.exportBufferExtras.keyframes);
 
     // Validate the independently persistent state before constructing output.
     // Its exact action rows must not pass through deduplication/static filters.
@@ -6087,7 +6257,9 @@ static void saveToJklImpl(
         bufferReport->aiClasses = usage(usedAIs.items.size(), level.exportBufferExtras.aiClasses);
         bufferReport->models = usage(used3DOs.items.size(), level.exportBufferExtras.models);
         bufferReport->sprites = usage(usedSprs.items.size(), level.exportBufferExtras.sprites);
+        bufferReport->sprites.total = static_cast<std::uint64_t>(spriteSlots);
         bufferReport->keyframes = usage(usedKeys.items.size(), level.exportBufferExtras.keyframes);
+        bufferReport->keyframes.total = static_cast<std::uint64_t>(keyframeSlots);
         bufferReport->puppets = usage(usedPups.items.size(), level.exportBufferExtras.puppets);
         bufferReport->soundClasses = usage(usedSnds.items.size(), level.exportBufferExtras.soundClasses);
         bufferReport->cogScripts = usage(usedCogs.items.size(), level.exportBufferExtras.cogScripts);
@@ -6893,6 +7065,33 @@ static void saveToJklImpl(
         return (static_cast<std::uint64_t>(hi) << 32) | static_cast<std::uint64_t>(lo);
     };
 
+    // The world surface a face's adjoin names, or -1 when it names none.
+    const auto adjoinTarget = [&surfaceToWorldIndex](const Surface& surface, const std::int32_t self) -> std::int32_t
+    {
+        if ( self < 0 || !surface.adjoin || surface.adjoin->sector < 0 || surface.adjoin->surface < 0
+            || static_cast<std::size_t>(surface.adjoin->sector) >= surfaceToWorldIndex.size() )
+        {
+            return -1;
+        }
+        const auto& faces = surfaceToWorldIndex[static_cast<std::size_t>(surface.adjoin->sector)];
+        if ( static_cast<std::size_t>(surface.adjoin->surface) >= faces.size() )
+        {
+            return -1;
+        }
+        const std::int32_t target = faces[static_cast<std::size_t>(surface.adjoin->surface)];
+        return target == self ? -1 : target;
+    };
+
+    // Openings whose far face is paired with another opening. Each writes one record of its own that names the
+    // far face's record as its mirror; the engine follows that only to find the far room.
+    struct BorrowedOpening
+    {
+        std::int32_t surface{ -1 };
+        std::int32_t back{ -1 };
+        double dist{};
+    };
+    std::vector<BorrowedOpening> borrowedOpenings;
+
     for (std::size_t secIndex = 0; secIndex < level.sectors.size(); ++secIndex)
     {
         const Sector& sourceSector = level.sectors[secIndex];
@@ -6902,35 +7101,30 @@ static void saveToJklImpl(
         const TVector sectorCenter = sed::level::sectorCalcCenter(geometrySector);
         for (std::size_t surfIndex = 0; surfIndex < sourceSector.surfaces.size(); ++surfIndex)
         {
-            const Surface& sourceSurface = sourceSector.surfaces[surfIndex];
-            if (!sourceSurface.adjoin)
-            {
-                continue;
-            }
-
-            const SurfaceRef dst = *sourceSurface.adjoin;
-            if (dst.sector < 0 || dst.surface < 0)
-            {
-                continue;
-            }
-            if (static_cast<std::size_t>(dst.sector) >= surfaceToWorldIndex.size())
-            {
-                continue;
-            }
-            if (static_cast<std::size_t>(dst.surface) >= surfaceToWorldIndex[static_cast<std::size_t>(dst.sector)].size())
-            {
-                continue;
-            }
-
             const std::int32_t a = surfaceToWorldIndex[secIndex][surfIndex];
-            const std::int32_t b = surfaceToWorldIndex[static_cast<std::size_t>(dst.sector)][static_cast<std::size_t>(dst.surface)];
-            if (a < 0 || b < 0 || a == b)
+            const std::int32_t b = adjoinTarget(sourceSector.surfaces[surfIndex], a);
+            if (b < 0)
             {
                 continue;
             }
 
             const std::uint64_t key = makePairKey(a, b);
             auto it = adjoinPairs.find(key);
+            const std::int32_t farTarget = adjoinTarget(*worldSurfaces[static_cast<std::size_t>(b)].src, b);
+            const bool farIsTaken = farTarget >= 0
+                ? farTarget != a
+                : it == adjoinPairs.end() && surfaceToAdjoin[static_cast<std::size_t>(b)] != -1;
+            if ( farIsTaken )
+            {
+                if ( level.kind != ProjectType::JKDF2 && level.kind != ProjectType::MOTS )
+                {
+                    throw std::runtime_error("JKL/NDY save: surface has multiple adjoins");
+                }
+                borrowedOpenings.push_back({ a, b,
+                    sed::level::surfaceDistToPlaneAbs(geometrySector, geometrySector.surfaces[surfIndex],
+                        sectorCenter.x, sectorCenter.y, sectorCenter.z) });
+                continue;
+            }
             if (it == adjoinPairs.end())
             {
                 const std::int32_t idxLo = static_cast<std::int32_t>(worldAdjoins.size());
@@ -6974,6 +7168,20 @@ static void saveToJklImpl(
                     sectorCenter.y,
                     sectorCenter.z);
         }
+    }
+
+    for ( const BorrowedOpening& opening : borrowedOpenings )
+    {
+        surfaceToAdjoin[static_cast<std::size_t>(opening.surface)] = static_cast<std::int32_t>(worldAdjoins.size());
+        worldAdjoins.push_back(WorldAdjoin{
+            static_cast<std::uint32_t>(worldSurfaces[static_cast<std::size_t>(opening.surface)].src->adjoinFlags),
+            -1, opening.dist });
+    }
+    // Only now does every far face have its record, since one borrowed opening may lie behind another.
+    for ( const BorrowedOpening& opening : borrowedOpenings )
+    {
+        worldAdjoins[static_cast<std::size_t>(surfaceToAdjoin[static_cast<std::size_t>(opening.surface)])].mirror =
+            surfaceToAdjoin[static_cast<std::size_t>(opening.back)];
     }
 
     for (std::size_t i = 0; i < worldSurfaces.size(); ++i)
@@ -7773,11 +7981,10 @@ static void saveToJklImpl(
     auto writeListSection = [&](const std::string_view name,
                                 const std::string_view countName,
                                 const UsedStrings& list,
-                                const std::uint32_t extra)
+                                const std::size_t slots)
     {
         out << name << '\n';
-        out << countName << ' '
-            << capacityWithExtra(list.items.size(), extra) << '\n';
+        out << countName << ' ' << slots << '\n';
         for (std::size_t i = 0; i < list.items.size(); ++i)
         {
             out << i << ": " << list.items[i] << '\n';
@@ -7786,19 +7993,17 @@ static void saveToJklImpl(
     };
 
     writeListSection("Section: AICLASS", "World AIClasses", usedAIs,
-        level.exportBufferExtras.aiClasses);
+        capacityWithExtra(usedAIs.items.size(), level.exportBufferExtras.aiClasses));
     writeListSection("Section: MODELS", "World models", used3DOs,
-        level.exportBufferExtras.models);
-    writeListSection("Section: SPRITES", "World sprites", usedSprs,
-        level.exportBufferExtras.sprites);
-    writeListSection("Section: KEYFRAMES", "World keyframes", usedKeys,
-        level.exportBufferExtras.keyframes);
+        capacityWithExtra(used3DOs.items.size(), level.exportBufferExtras.models));
+    writeListSection("Section: SPRITES", "World sprites", usedSprs, spriteSlots);
+    writeListSection("Section: KEYFRAMES", "World keyframes", usedKeys, keyframeSlots);
     writeListSection("Section: ANIMCLASS", "World puppets", usedPups,
-        level.exportBufferExtras.puppets);
+        capacityWithExtra(usedPups.items.size(), level.exportBufferExtras.puppets));
     writeListSection("Section: Soundclass", "World soundclasses", usedSnds,
-        level.exportBufferExtras.soundClasses);
+        capacityWithExtra(usedSnds.items.size(), level.exportBufferExtras.soundClasses));
     writeListSection("Section: cogscripts", "World scripts", usedCogs,
-        level.exportBufferExtras.cogScripts);
+        capacityWithExtra(usedCogs.items.size(), level.exportBufferExtras.cogScripts));
 
     out << "Section: cogs\n";
     out << "World cogs\t"

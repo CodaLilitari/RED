@@ -2,6 +2,7 @@
 
 #include "sed/level/cleave.hpp"
 #include "sed/level/geometry.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/level/uv.hpp"
 #include "geometry_precision.hpp"
 #include "cog_reference_utils.hpp"
@@ -714,6 +715,12 @@ bool affectedAdjoinsAreReciprocal(
             }
             if (!affected(static_cast<std::int32_t>(sectorIndex))
                 && !affected(surface.adjoin->sector))
+            {
+                continue;
+            }
+            // A window onto a far face elsewhere has no mirror image to agree with.
+            if ( openingStandsAlone(level,
+                    SurfaceRef{ static_cast<std::int32_t>(sectorIndex), static_cast<std::int32_t>(surfaceIndex) }) )
             {
                 continue;
             }

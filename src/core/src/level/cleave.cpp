@@ -1,6 +1,7 @@
 #include "sed/level/cleave.hpp"
 
 #include "sed/level/geometry.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/level/uv.hpp"
 #include "sed/level/cleave_stroke_reach.hpp"
 #include "geometry_precision.hpp"
@@ -2758,7 +2759,8 @@ bool preflightRelatedEdgeSurfaces(
         {
             return false;
         }
-        if ( !surface.adjoin )
+        if ( !surface.adjoin
+            || openingStandsAlone(level, SurfaceRef{sectorIndex, static_cast<std::int32_t>(sourceSurfaceIndex)}) )
         {
             continue;
         }
@@ -2903,7 +2905,7 @@ bool preflightSurfaceCleave(
         return false;
     }
 
-    if ( surface.adjoin )
+    if ( surface.adjoin && !openingStandsAlone(level, surfaceRef) )
     {
         if ( !isValidSurfaceRef(level, *surface.adjoin) )
         {
@@ -5081,7 +5083,7 @@ bool insertCutVertexIntoMatchingEdges(
             n,
             vx);
         insertVertexAfter(surface, cur, cutVertex, texVertex);
-        if ( surface.adjoin )
+        if ( surface.adjoin && !openingStandsAlone(level, sourceSurfaceRef) )
         {
             const SurfaceRef targetSurfaceRef = *surface.adjoin;
             const Sector* propagationSourceSector = sourceSector;
@@ -5440,6 +5442,18 @@ bool cleaveAdjoin(
     if (!isValidSurfaceRef(level, adjoinRef))
     {
         return false;
+    }
+
+    // An opening that stands alone has no mirror image to cut. Both halves of
+    // it look onto the same far face; the new half of a closed back is wall.
+    if ( openingStandsAlone(level, surfaceRef) )
+    {
+        if ( !surfaceIsClosedBack(surface) )
+        {
+            level.sectors[static_cast<std::size_t>(newSurfaceRef.sector)]
+                .surfaces[static_cast<std::size_t>(newSurfaceRef.surface)].adjoin = adjoinRef;
+        }
+        return true;
     }
 
     Surface& asurf = level.sectors[static_cast<std::size_t>(adjoinRef.sector)].surfaces[static_cast<std::size_t>(adjoinRef.surface)];
@@ -6201,18 +6215,36 @@ void clearSurfaceAdjoin(Surface& surface) noexcept
     surfaceClearAdjoinParams(surface);
 }
 
+/**
+ * Clears one portal whose far face is about to be deleted. A closed back that
+ * other openings share passes to the next of them; `leaving` names the deleted
+ * face, or a whole deleted room when its surface is negative.
+ */
+void clearPortalToDeletedFace(Level& level, const SurfaceRef surfaceRef, const SurfaceRef leaving) noexcept
+{
+    if ( openingStandsAlone(level, surfaceRef) && levelReleaseClosedBack(level, surfaceRef, leaving) )
+    {
+        return;
+    }
+    clearSurfaceAdjoin(level.sectors[static_cast<std::size_t>(surfaceRef.sector)]
+                           .surfaces[static_cast<std::size_t>(surfaceRef.surface)]);
+}
+
 void clearAdjoinsTargetingSector(Level& level, const std::int32_t sectorIndex) noexcept
 {
     // Step 1: clear every portal that directly targets the sector being deleted
     // before the sector vector is erased. This separates "invalid now" from
     // "needs index shift later" and avoids ambiguous post-erase references.
-    for (Sector& sector : level.sectors)
+    for ( std::size_t sector = 0; sector < level.sectors.size(); ++sector )
     {
-        for (Surface& surface : sector.surfaces)
+        for ( std::size_t surface = 0; surface < level.sectors[sector].surfaces.size(); ++surface )
         {
-            if (surface.adjoin && surface.adjoin->sector == sectorIndex)
+            const auto& adjoin = level.sectors[sector].surfaces[surface].adjoin;
+            if ( adjoin && adjoin->sector == sectorIndex )
             {
-                clearSurfaceAdjoin(surface);
+                clearPortalToDeletedFace(level,
+                    SurfaceRef{ static_cast<std::int32_t>(sector), static_cast<std::int32_t>(surface) },
+                    SurfaceRef{ sectorIndex, -1 });
             }
         }
     }
@@ -6271,15 +6303,15 @@ void shiftThingSectorRefsAfterDelete(Level& level, const std::int32_t sectorInde
 void clearAdjoinsTargetingSurface(Level& level, const SurfaceRef surfaceRef) noexcept
 {
     // Step 1: clear every portal that directly targets the surface being deleted.
-    for (Sector& sector : level.sectors)
+    for ( std::size_t sector = 0; sector < level.sectors.size(); ++sector )
     {
-        for (Surface& surface : sector.surfaces)
+        for ( std::size_t surface = 0; surface < level.sectors[sector].surfaces.size(); ++surface )
         {
-            if (surface.adjoin
-                && surface.adjoin->sector == surfaceRef.sector
-                && surface.adjoin->surface == surfaceRef.surface)
+            const auto& adjoin = level.sectors[sector].surfaces[surface].adjoin;
+            if ( adjoin && *adjoin == surfaceRef )
             {
-                clearSurfaceAdjoin(surface);
+                clearPortalToDeletedFace(level,
+                    SurfaceRef{ static_cast<std::int32_t>(sector), static_cast<std::int32_t>(surface) }, surfaceRef);
             }
         }
     }
@@ -6438,7 +6470,8 @@ SectorCleaveGeometryValidation validateSectorCleaveGeometry(
     for (std::size_t surfaceIndex = 0; surfaceIndex < sector.surfaces.size(); ++surfaceIndex)
     {
         const Surface& surface = sector.surfaces[surfaceIndex];
-        if (!surface.adjoin)
+        if ( !surface.adjoin
+            || openingStandsAlone(level, SurfaceRef{sectorIndex, static_cast<std::int32_t>(surfaceIndex)}) )
         {
             continue;
         }
@@ -6496,9 +6529,11 @@ std::vector<std::int32_t> collectCleaveAffectedSectors(
 
     appendUniqueSector(sectors, sectorIndex);
     const Sector& sector = level.sectors[static_cast<std::size_t>(sectorIndex)];
-    for (const Surface& surface : sector.surfaces)
+    for ( std::size_t surfaceIndex = 0; surfaceIndex < sector.surfaces.size(); ++surfaceIndex )
     {
-        if (surface.adjoin && isValidSectorIndex(level, surface.adjoin->sector))
+        const Surface& surface = sector.surfaces[surfaceIndex];
+        if ( surface.adjoin && isValidSectorIndex(level, surface.adjoin->sector)
+            && !openingStandsAlone(level, SurfaceRef{sectorIndex, static_cast<std::int32_t>(surfaceIndex)}) )
         {
             appendUniqueSector(sectors, surface.adjoin->sector);
         }
@@ -6573,7 +6608,8 @@ std::vector<std::pair<SurfaceRef, SurfaceRef>> collectLinkedEdgeSurfacePairs(
     {
         const Surface& surface = sector.surfaces[surfaceIndex];
         if ( !surfaceContainsIndexedEdge(surface, edgeA, edgeB)
-            || !surface.adjoin || !isValidSurfaceRef(level, *surface.adjoin) )
+            || !surface.adjoin || !isValidSurfaceRef(level, *surface.adjoin)
+            || openingStandsAlone(level, SurfaceRef{source.sector, static_cast<std::int32_t>(surfaceIndex)}) )
         {
             continue;
         }
@@ -6647,7 +6683,8 @@ CleaveSurfaceValidationScope collectCleaveSurfaceValidationScope(
     appendCrossingEdges(source);
     const Surface& sourceSurface = level.sectors[static_cast<std::size_t>(source.sector)]
         .surfaces[static_cast<std::size_t>(source.surface)];
-    if ( sourceSurface.adjoin && isValidSurfaceRef(level, *sourceSurface.adjoin) )
+    if ( sourceSurface.adjoin && isValidSurfaceRef(level, *sourceSurface.adjoin)
+        && !openingStandsAlone(level, source) )
     {
         (void)markSurfaceValidationScope(level, scope, *sourceSurface.adjoin);
         appendCrossingEdges(*sourceSurface.adjoin);
@@ -6728,7 +6765,7 @@ CleaveSurfaceValidationScope collectCleaveSurfaceValidationScope(
             const SurfaceRef candidateRef{
                 edgeWork.sector, static_cast<std::int32_t>(candidateIndex) };
             (void)markSurfaceValidationScope(level, scope, candidateRef);
-            if ( !candidate.adjoin )
+            if ( !candidate.adjoin || openingStandsAlone(level, candidateRef) )
             {
                 continue;
             }
@@ -8443,7 +8480,8 @@ bool normalizeExactCollapsedExtrudeSourceFragments(Level& level,
     for ( std::size_t faceIndex = 0; faceIndex < sector.surfaces.size(); ++faceIndex )
     {
         const auto& face = sector.surfaces[faceIndex];
-        if ( !face.adjoin )
+        if ( !face.adjoin
+            || openingStandsAlone(level, SurfaceRef{sourceSectorIndex, static_cast<std::int32_t>(faceIndex)}) )
         {
             continue;
         }

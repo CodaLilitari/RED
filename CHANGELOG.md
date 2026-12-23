@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **137 patch operations, 134 `red-agent` CLI commands and 132 `red-mcp` tools.**
 - **Unified target engine profiles, `STD3D_MAX_TEXTURES = 4096` profiler & 2D heatmap, and JKWeb/JKZone bundler.**
   - Added authoritative engine profile contracts for `retail-jk`, `retail-mots`, `openjkdf2-mots-fixes`, and `jkweb`
     wired into `craft-audit`, `audit-runtime-headroom`, `renderBudget`, `sky-panorama-op`, `package-plan` / `package-apply`,
@@ -14,13 +15,45 @@
     reserved retail episode names, `<= 31`-char basenames, `HOST_TYPES`, `misc/cogstrings.uni`, `MOD_RESOURCE_DIRS`,
     excluded extensions, `MAX_PATH=127`/`MAX_DEPTH=8`/`MAX_MOD_FILES=50,000`, `1 GiB`/`2 GiB` caps, target-aware
     `misc/fog.json` and `jkgm/` bundling/stripping, `1 MiB` deflate P2P transfer estimates, and SHA-256 fingerprints)
-    alongside writable/mergeable `models.dat` and 3-field `sabers.dat`. 133 `red-agent` CLI commands and 131 `red-mcp`
+    alongside writable/mergeable `models.dat` and 3-field `sabers.dat`. 134 `red-agent` CLI commands and 132 `red-mcp`
     tools. [Target engine profiles and JKWeb/JKZone bundling](docs/target_engine_profiles.md)
 - **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
   a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
   share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original
-  game lights differently. 131 `red-agent` CLI commands and 129 `red-mcp` tools; no editor menu yet.
+  game lights differently. No editor menu yet.
   [Player view audit](docs/player_view_audit.md)
+- **Outdoor windows.** Many small rooms can look into one large outdoor room through windows that share one far face,
+  as viaducts, street circuits and canyon roads need. `addOutdoorSector` makes the room and `openOutdoorWindows` opens
+  the windows. RED used to refuse to save such levels ("surface has multiple adjoins"). It now keeps the arrangement
+  through saving, cutting, merging, extruding, moving and deleting, lights it in every baker, and checks it. JK and MotS
+  only. [Outdoor windows](docs/agent_workflow.md#outdoor-windows) ·
+  [How the engine treats them](docs/knowledge/levels/outdoor_windows.md)
+- **Roads.** `buildRoad` turns a list of places into a road of convex rooms along a smooth line: box, canyon, arch or tube,
+  banked bends, curbs, textures that run on without a break, windows onto an outdoor room, and closed loops without a
+  seam. It opens into existing rooms and reports headings for gates and signs. [Roads](docs/agent_workflow.md#roads)
+- **Race scripts.** The `swoop-race` set in the COG template library adds laps, split times, a starting grid, boost
+  plates, results and a sprint course to any road, for one player or several. It works with the library's swoops as they
+  are. `swoopAssistant` and `raceAssistant` place and wire the scripts, and `buildRoad` sets down bikes, gates and lamps by
+  their distance along the road. [Swoops and races](docs/agent_workflow.md#swoops-and-races) ·
+  [COG templates](docs/cog_templates.md)
+- **Can this level be raced?** `ride-audit` (`sed_ride_audit`) checks a level against the rules of RED's swoop scripts:
+  openings that the swoop takes for walls, faces that let players fall out of the level, unmarked ground, player starts
+  and parked bikes. Given a lap, it also rides it and reports ledges, low ceilings, narrow places, gaps and missing
+  ways. [Ride check](docs/agent_workflow.md#check-whether-a-level-can-be-ridden) ·
+  [Building a track](docs/knowledge/levels/swoop_tracks.md)
+- **Fix: saved levels keep their animations, sprites and sound classes.** Saving a finished JKL without the game's
+  archives at hand dropped every listed animation and most sprites, models and sound classes, because only puppets, sound
+  classes and scripts name them. Those rows and their slots now stay unless a complete scan shows that nothing uses them.
+  A sprite or animation that does not exist is no longer listed, because the game refuses a level that lists one; a
+  warning names it. [Resource lists](docs/agent_workflow.md#resource-aware-export-preservation)
+- **Fix: swoops for players who have died once.** In multiplayer, a joiner who had been killed could not mount a swoop
+  again for the rest of the match, and a host who had been killed stood upright in his on everybody else's screen. The
+  scripts asked for the health of the other players, which the game leaves at 0 after a first death. Nine of the
+  Demolition arena hazards, the boost gates among them, ignored such players for the same reason. All of them judge
+  other players by their flags now. Delete the old scripts and copy the sets again to get them into a project.
+  [Is another player alive?](docs/cog_templates.md#is-another-player-alive)
+- **Fix: messages between scripts in the COG runtime.** They arrive with sender type 9 and the source, as in the game.
+  Scripts that check the sender, such as RED's swoops, used to turn them away there.
 - **Fix: building RED on a Mac.** The MotS lighting code read numbers with a function that Apple's C++ library does not
   have yet, so RED 0.11.0 did not compile there. It uses RED's own reader now.
 

@@ -5,6 +5,7 @@
 #include "sed/assets/model_lighting.hpp"
 #include "sed/level/arch_authoring.hpp"
 #include "sed/level/geometry.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/level/thing.hpp"
 #include "sed/text.hpp"
 
@@ -423,6 +424,7 @@ std::vector<sed::level::ArchOccluderTriangle> worldOccluders(
     const sed::Level& level, ArchOperationBudget& budget)
 {
     std::vector<sed::level::ArchOccluderTriangle> triangles;
+    const sed::level::StandaloneOpenings standalone(level);
     std::size_t surfaces = 0;
     for ( std::size_t sectorIndex = 0; sectorIndex < level.sectors.size(); ++sectorIndex )
     {
@@ -446,9 +448,19 @@ std::vector<sed::level::ArchOccluderTriangle> worldOccluders(
                 {
                     refuse("archOccluderInvalid", "ARCH world has an invalid adjoin reference");
                 }
+                const sed::SurfaceRef here{ static_cast<std::int32_t>(sectorIndex), static_cast<std::int32_t>(surfaceIndex) };
+                if ( standalone.contains(here) )
+                {
+                    // Light passes a window onto a shared far face. That face itself is a wall, as it is to the
+                    // level's own bakers.
+                    if ( sed::level::surfaceIsClosedBack(surface) || (surface.adjoinFlags & sed::SAF_BlockLight) != 0 )
+                    {
+                        appendWorldFace(sector, surface, triangles, budget);
+                    }
+                    continue;
+                }
                 const auto& other = level.sectors[peer.sector].surfaces[peer.surface];
-                if ( other.adjoin != sed::SurfaceRef{ static_cast<std::int32_t>(sectorIndex),
-                        static_cast<std::int32_t>(surfaceIndex) } )
+                if ( other.adjoin != here )
                 {
                     refuse("archOccluderInvalid", "ARCH world has a nonreciprocal adjoin");
                 }

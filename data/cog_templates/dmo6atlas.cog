@@ -277,7 +277,7 @@ checkcontact:
     if (subject<0) return;
     if (GetThingType(subject)!=10) return;
     if ((GetThingFlags(subject)&0x80202)!=0) return;
-    if (GetThingHealth(subject)<=0) return;
+    if ((subject==GetLocalPlayerThing()) && (GetThingHealth(subject)<=0)) return;
     dist=VectorDist(GetThingPos(subject),GetThingPos(globe));
     if (dist>radius+GetThingCollideSize(subject)+0.12) return;
     valid=1;

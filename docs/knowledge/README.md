@@ -21,7 +21,8 @@ what RED does. These say how the games behave, what the community has done and w
 
 From Coda Lilitari's [JK/MotS COG Workshop](https://github.com/CodaLilitari/jk-mots-cog-workshop) 0.1.7.
 RED's [COG compiler](../cog_compiler.md), [COG runtime](../cog_runtime.md) and
-[gameplay assistants](../gameplay_assistants.md) are the checking end.
+[gameplay assistants](../gameplay_assistants.md) are the checking end. For scripts that judge other players, read
+[Is another player alive?](../cog_templates.md#is-another-player-alive) in RED's script library.
 
 | Document | Covers |
 |---|---|
@@ -121,6 +122,10 @@ online and in the [1.9.0 workshop download](https://github.com/CodaLilitari/JK-M
 - [Frame rate in large one-sector levels](levels/performance.md): where the frame goes in OpenJKDF2, COGs that
   scan every Thing, safe vertex welds, face merges and straight-corner removal, what was tried and not adopted, and
   how to measure. These are the Sith Council lessons.
+- [Many windows onto one outdoor room](levels/outdoor_windows.md): how small road or street rooms look out into one
+  large outdoor room, why every window shares one closed far face, which flags that needs and what light does there.
+- [Building a track that swoops can ride](levels/swoop_tracks.md): what RED's swoop scripts take for ground, walls and
+  openings, the faults that stop a rider, and how to shape a road.
 - [Qualifying a playable JO/JA conversion](../jo_ja_import.md#qualifying-a-playable-conversion) covers Bespin
   rooftop barriers, Council's multiplayer material capacity and RJA's indexed leaf edges in accelerated rendering.
 - The [JK/MotS level workflow skill](../../tools/jk-mots-level-workflow/SKILL.md) and its
@@ -135,7 +140,7 @@ online and in the [1.9.0 workshop download](https://github.com/CodaLilitari/JK-M
 |---|---|---|---|
 | `cog/` | [CodaLilitari/jk-mots-cog-workshop](https://github.com/CodaLilitari/jk-mots-cog-workshop/tree/b4b43f6ab1976f673598c90751ec6160da70c506) | `b4b43f6` | MIT ([licence](cog/LICENSE.md), [notice](cog/NOTICE.md)) |
 | `models/` | [CodaLilitari/JK-MotS-Model-Workflow](https://github.com/CodaLilitari/JK-MotS-Model-Workflow/tree/ca011b84c4fa5e1f3755e1543be2c1c1d25063c9) | `ca011b8` | MIT ([licence](models/LICENSE.md)) |
-| `levels/` | Written for RED from the Sith Council measurements, November 2026 | — | GPLv3, like the rest of RED |
+| `levels/` | Written for RED from the Sith Council and Swoop! SE work, November and December 2026 | — | GPLv3, like the rest of RED |
 
 Authorship is recorded in the COG Workshop's [notice](cog/NOTICE.md) and the Model Workshop's
 [credits](models/CREDITS.md). Each document also credits the community work it draws on.

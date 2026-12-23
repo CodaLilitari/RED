@@ -1,6 +1,7 @@
 #include "sed/level/surface_validation.hpp"
 
 #include "sed/level/geometry.hpp"
+#include "sed/level/shared_openings.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -587,8 +588,10 @@ SplitOversizedFacesResult levelSplitOversizedFaces(Level& level, const std::size
         const TVector ptJ = vertexPos(sectorA.vertices[static_cast<std::size_t>(surfA.vertices[jA])]);
 
         // Check whether this face has a valid reciprocal portal adjoin on another sector.
+        // An opening that stands alone has no mirror image to split along with it.
+        const bool standsAlone = openingStandsAlone(level, ref);
         std::optional<SurfaceRef> reciprocalMirror{};
-        if ( surfA.adjoin.has_value()
+        if ( surfA.adjoin.has_value() && !standsAlone
             && surfA.adjoin->sector != ref.sector
             && isValidSurfaceRefLocal(level, *surfA.adjoin) )
         {
@@ -611,6 +614,16 @@ SplitOversizedFacesResult levelSplitOversizedFaces(Level& level, const std::size
 
         const SurfaceRef aHalf1 = ref;
         const SurfaceRef aHalf2{ ref.sector, newSurfA };
+
+        if ( standsAlone )
+        {
+            // Both halves of a window look onto the same far face. Of a closed back, one half stays the back.
+            sectorA.surfaces[static_cast<std::size_t>(aHalf1.surface)].adjoin = aTemplate.adjoin;
+            if ( !surfaceIsClosedBack(aTemplate) )
+            {
+                sectorA.surfaces[static_cast<std::size_t>(aHalf2.surface)].adjoin = aTemplate.adjoin;
+            }
+        }
 
         if ( reciprocalMirror.has_value() )
         {
