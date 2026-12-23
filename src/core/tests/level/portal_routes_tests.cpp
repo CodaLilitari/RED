@@ -115,6 +115,50 @@ void testBrokenAndParallel()
     throw std::runtime_error("a malformed exclusion must refuse");
 }
 
+void testWindows()
+{
+    // Two road rooms look into one outdoor room. Their windows share one closed face there, some way off.
+    Level level{};
+    level.sectors.resize(3);
+    pair(level, 0, 1);
+    const auto placed = [&level](const int sector, const int flags, const double x)
+    {
+        const auto ref = addFace(level, sector, flags);
+        auto& room = level.sectors[sector];
+        room.surfaces.back().vertices = { room.newVertex(x, 0, 0), room.newVertex(x, 1, 0), room.newVertex(x, 1, 1) };
+        return ref;
+    };
+    const auto back = placed(2, 0, 10);
+    for ( const int road : { 0, 1 } )
+    {
+        const auto window = placed(road, SAF_Visible | SAF_Move | SAF_NoPlayerMove, road);
+        level.sectors[road].surfaces[window.surface].adjoin = back;
+        if ( road == 0 )
+        {
+            level.sectors[2].surfaces[back.surface].adjoin = window;
+        }
+    }
+    PortalRouteRequest request{};
+    request.targetSector = 2;
+    auto result = analyzePortalRoutes(level, request);
+    check(result.invalidCount == 0 && result.pairCount == 1, "windows are neither malformed nor pairs");
+    check(result.baseline.reachable == std::vector<int>({ 0, 1 }) && !result.after.targetPath,
+        "a window that stops players is no route");
+    level.sectors[1].surfaces.back().adjoinFlags = SAF_Visible | SAF_Move;
+    result = analyzePortalRoutes(level, request);
+    check(result.after.targetPath.value().size() == 2 && result.after.targetPath->back().from.sector == 1,
+        "a window that lets players through leads outdoors");
+    request.startSector = 2;
+    request.targetSector = 0;
+    result = analyzePortalRoutes(level, request);
+    check(!result.after.targetPath, "there is no way back through a shared face");
+    request.startSector = 0;
+    request.targetSector = 2;
+    request.policy = PortalRoutePolicy::paired;
+    result = analyzePortalRoutes(level, request);
+    check(!result.after.targetPath, "paired mode follows only two-way pairs");
+}
+
 void testInvalidPolicy()
 {
     Level level{};
@@ -197,6 +241,7 @@ int main()
     {
         testRoutes();
         testBrokenAndParallel();
+        testWindows();
         testInvalidPolicy();
         testDiagnosticBounds();
         testLimits();

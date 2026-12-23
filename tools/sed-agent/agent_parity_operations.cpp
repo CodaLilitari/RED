@@ -21,8 +21,10 @@
 #include "sed/level/edit.hpp"
 #include "sed/level/geometry.hpp"
 #include "sed/level/merge.hpp"
+#include "sed/level/outdoor_windows.hpp"
 #include "sed/level/recipe_requests.hpp"
 #include "sed/level/recipes.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/level/spatial_selection.hpp"
 #include "sed/level/surface_flag_repair.hpp"
 #include "sed/level/thing.hpp"
@@ -42,6 +44,8 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace sed_agent
@@ -358,7 +362,18 @@ Json unadjoinSurfaces(sed::Level& level, const Json& operation)
             refuse("parityNotAdjoined", "Surface " + std::to_string(ref.sector) + ":" + std::to_string(ref.surface)
                 + " is not a portal");
         }
-        for ( const sed::SurfaceRef side : { ref, *surface.adjoin } )
+        // Closing the far face that several windows share closes every one of them.
+        std::vector<sed::SurfaceRef> sides{ ref, *surface.adjoin };
+        if ( sed::level::surfaceIsClosedBack(surface) && sed::level::openingStandsAlone(level, ref) )
+        {
+            sides = sed::level::levelOpeningsOnto(level, ref);
+            sides.push_back(ref);
+        }
+        else if ( sed::level::openingStandsAlone(level, ref) )
+        {
+            sides = { ref };
+        }
+        for ( const sed::SurfaceRef side : sides )
         {
             if ( side.sector < 0 || static_cast<std::size_t>(side.sector) >= level.sectors.size() || side.surface < 0
                 || static_cast<std::size_t>(side.surface) >= level.sectors[static_cast<std::size_t>(side.sector)].surfaces.size() )
@@ -1850,6 +1865,185 @@ Json buildOptimizedTerrain(sed::Level& level, const Json& operation)
     return report;
 }
 
+Json pointValue(const sed::TVector& value)
+{
+    Json out = Json::makeArray();
+    out.array = { Json::makeNumber(value.x), Json::makeNumber(value.y), Json::makeNumber(value.z) };
+    return out;
+}
+
+Json indexArray(const std::vector<std::int32_t>& indices)
+{
+    Json out = Json::makeArray();
+    for ( const std::int32_t index : indices )
+    {
+        out.array.push_back(Json::makeNumber(index));
+    }
+    return out;
+}
+
+Json surfaceValue(const sed::SurfaceRef ref)
+{
+    Json out = Json::makeArray();
+    out.array = { Json::makeNumber(ref.sector), Json::makeNumber(ref.surface) };
+    return out;
+}
+
+/** The corners of a box that lies `margin` outside the given sectors, or outside every sector that is not one already. */
+std::pair<sed::TVector, sed::TVector> boxAround(const sed::Level& level, const Json& operation)
+{
+    std::vector<std::int32_t> sectors;
+    if ( operation.find("sectors") )
+    {
+        sectors = indexList(operation, "sectors", level.sectors.size());
+    }
+    else
+    {
+        for ( std::size_t i = 0; i < level.sectors.size(); ++i )
+        {
+            if ( !sed::level::sectorIsLookedInto(level, static_cast<std::int32_t>(i)) )
+            {
+                sectors.push_back(static_cast<std::int32_t>(i));
+            }
+        }
+    }
+    sed::TVector margin{};
+    const Json& given = *operation.find("margin");
+    if ( given.type == Json::Type::Array && given.array.size() == 3 )
+    {
+        margin = { bounded(given.array[0], 0.0, 100000.0, "margin"), bounded(given.array[1], 0.0, 100000.0, "margin"),
+            bounded(given.array[2], 0.0, 100000.0, "margin") };
+    }
+    else
+    {
+        const double all = bounded(given, 0.0, 100000.0, "margin");
+        margin = { all, all, all };
+    }
+    constexpr double kFar = std::numeric_limits<double>::infinity();
+    sed::TVector low{ kFar, kFar, kFar };
+    sed::TVector high{ -kFar, -kFar, -kFar };
+    for ( const std::int32_t sector : sectors )
+    {
+        for ( const auto& vertex : level.sectors[static_cast<std::size_t>(sector)].vertices )
+        {
+            low = { std::min(low.x, vertex.x), std::min(low.y, vertex.y), std::min(low.z, vertex.z) };
+            high = { std::max(high.x, vertex.x), std::max(high.y, vertex.y), std::max(high.z, vertex.z) };
+        }
+    }
+    if ( !(low.x <= high.x) )
+    {
+        invalid("'margin' needs sectors to measure from");
+    }
+    return { low - margin, high + margin };
+}
+
+Json addOutdoorSector(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "min", "max", "margin", "sectors", "sideMaterial", "topMaterial", "groundMaterial", "sky",
+        "ambient" });
+    const bool byCorners = operation.find("min") || operation.find("max");
+    if ( byCorners == (operation.find("margin") != nullptr) || (byCorners && operation.find("sectors")) )
+    {
+        invalid("Give either 'min' and 'max', or 'margin' with optional 'sectors'");
+    }
+    sed::level::OutdoorSectorOptions options{};
+    if ( byCorners )
+    {
+        options.minCorner = vec3(operation, "min");
+        options.maxCorner = vec3(operation, "max");
+    }
+    else
+    {
+        std::tie(options.minCorner, options.maxCorner) = boxAround(level, operation);
+    }
+    const auto material = [&operation](const std::string_view name)
+    {
+        const auto* value = operation.find(name);
+        return value ? resourceName(*value, name) : std::string{};
+    };
+    options.sideMaterial = material("sideMaterial");
+    options.topMaterial = material("topMaterial");
+    options.groundMaterial = material("groundMaterial");
+    options.sky = optionalBool(operation, "sky", true);
+    if ( const auto* ambient = operation.find("ambient") )
+    {
+        options.ambient = lightValue(*ambient, "ambient", 1.0);
+    }
+    const auto result = sed::level::levelAddOutdoorSector(level, options);
+    if ( !result.ok )
+    {
+        refuse("outdoorSectorRefused", result.error);
+    }
+    Json report = Json::makeObject();
+    report.set("sector", Json::makeNumber(result.sector));
+    report.set("min", pointValue(options.minCorner));
+    report.set("max", pointValue(options.maxCorner));
+    report.set("inside", indexArray(result.inside));
+    report.set("crossing", indexArray(result.crossing));
+    return report;
+}
+
+Json openOutdoorWindows(sed::Level& level, const Json& operation)
+{
+    fields(operation, { "op", "outdoorSector", "surfaces", "sectors", "sides", "top", "glassMaterial", "passShots",
+        "backSurface" });
+    const std::int32_t outdoors = indexValue(
+        field(operation, "outdoorSector", Json::Type::Number), "outdoorSector", level.sectors.size());
+    const bool byFace = operation.find("surfaces") != nullptr;
+    if ( byFace == (operation.find("sectors") != nullptr) || (byFace && (operation.find("sides") || operation.find("top"))) )
+    {
+        invalid("Give either 'surfaces', or 'sectors' with optional 'sides' and 'top'");
+    }
+    std::vector<sed::SurfaceRef> faces;
+    if ( byFace )
+    {
+        faces = surfaceList(level, operation);
+    }
+    else
+    {
+        const sed::level::OutdoorWindowFacing facing{
+            optionalBool(operation, "sides", true), optionalBool(operation, "top", false) };
+        if ( !facing.sides && !facing.top )
+        {
+            invalid("'sides' and 'top' cannot both be false");
+        }
+        faces = sed::level::levelOutdoorWindowCandidates(
+            level, outdoors, indexList(operation, "sectors", level.sectors.size()), facing);
+        if ( faces.empty() )
+        {
+            refuse("outdoorWindowsRefused", "No solid face of these sectors lies inside the outdoor sector and faces that way");
+        }
+    }
+    sed::level::OutdoorWindowOptions options{};
+    if ( const auto* glass = operation.find("glassMaterial") )
+    {
+        options.glassMaterial = resourceName(*glass, "glassMaterial");
+    }
+    options.passShots = optionalBool(operation, "passShots", true);
+    if ( const auto* back = operation.find("backSurface") )
+    {
+        options.backSurface = indexValue(*back, "backSurface", level.sectors[static_cast<std::size_t>(outdoors)].surfaces.size());
+    }
+    const auto result = sed::level::levelOpenOutdoorWindows(level, outdoors, faces, options);
+    if ( !result.ok )
+    {
+        refuse("outdoorWindowsRefused", result.error + (result.refused ? " Surface " + std::to_string(result.refused->sector)
+            + ":" + std::to_string(result.refused->surface) + "." : std::string{}));
+    }
+    constexpr std::size_t kListed = 64;
+    Json windows = Json::makeArray();
+    for ( std::size_t i = 0; i < std::min(faces.size(), kListed); ++i )
+    {
+        windows.array.push_back(surfaceValue(faces[i]));
+    }
+    Json report = Json::makeObject();
+    report.set("back", surfaceValue(result.back));
+    report.set("opened", Json::makeNumber(static_cast<double>(result.opened)));
+    report.set("windows", std::move(windows));
+    report.set("windowsTruncated", Json::makeBool(faces.size() > kListed));
+    return report;
+}
+
 Json buildFlowingWater(sed::Level& level, const Json& operation)
 {
     fields(operation, { "op", "sectors", "thrustSpeed", "surfaceScrollSpeed", "tint", "waterMaterial", "floodgateDoorThing" });
@@ -2218,7 +2412,8 @@ bool tryApplyParityOperation(sed::Level& level, const Json& operation, Json& rep
         "setExtendedRgbLightingForJk", "registerLinkedPrefab", "placeLinkedPrefab", "detachLinkedPrefab",
         "compileCsgBrushes", "importConvexMeshSector", "upsertSelectionSet", "removeSelectionSet",
         "setEditorFlags", "buildOptimizedTerrain", "buildFlowingWater", "cleaveSectorByThreeVertices",
-        "extrudeSurfaceDirectional", "scatterThings", "buildArchitecturalRelief", "carveWallFixture" };
+        "extrudeSurfaceDirectional", "scatterThings", "buildArchitecturalRelief", "carveWallFixture",
+        "addOutdoorSector", "openOutdoorWindows" };
     if ( std::find(std::begin(names), std::end(names), name) == std::end(names) )
     {
         return false;
@@ -2271,6 +2466,8 @@ bool tryApplyParityOperation(sed::Level& level, const Json& operation, Json& rep
     else if ( name == "extrudeSurfaceDirectional" ) report = extrudeSurfaceDirectional(level, operation);
     else if ( name == "scatterThings" ) report = scatterThings(level, operation);
     else if ( name == "buildArchitecturalRelief" ) report = buildArchitecturalRelief(level, operation);
+    else if ( name == "addOutdoorSector" ) report = addOutdoorSector(level, operation);
+    else if ( name == "openOutdoorWindows" ) report = openOutdoorWindows(level, operation);
     else report = carveWallFixture(level, operation);
     report.set("op", Json::makeString(name));
     return true;

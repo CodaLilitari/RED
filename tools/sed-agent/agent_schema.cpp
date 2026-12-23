@@ -1,8 +1,10 @@
 #include "agent_model_native.hpp"
 #include "agent_map_requirements.hpp"
 #include "agent_player_view.hpp"
+#include "agent_ride_audit.hpp"
 #include "agent_schema.hpp"
 #include "sed/level/ray_lighting.hpp"
+#include "sed/level/ride_audit.hpp"
 #include "agent_campaign.hpp"
 
 #include "agent_workspace.hpp"
@@ -407,6 +409,14 @@ Json operation(const std::string& name, Json result)
     if ( name == "addBox" )
     {
         runtime += " Corner spelling requires each max-min extent in 0.0002..200000; all final coordinates must remain within +/-1000000. Geometry must be closed, convex and non-overlapping.";
+    }
+    if ( name == "addOutdoorSector" )
+    {
+        runtime += " Appends one large box sector that other sectors look into: it holds the sky, the ground and the scenery models, and may overlap the sectors inside it. margin is measured from the given sectors, or from every sector except earlier outdoor ones. The report lists the sectors wholly inside it and those that cross its boundary. sky draws the sides as horizon sky and the top as ceiling sky.";
+    }
+    if ( name == "openOutdoorWindows" )
+    {
+        runtime += " Turns solid, unadjoined faces that lie inside the outdoor sector into windows onto it; with sectors, every such face that looks sideways (sides, on by default) or down from the ceiling (top). Floors are never opened. All windows share one far face, which keeps the engine's visibility walk short and that face's look and collision unchanged. Players cannot pass; shots can unless passShots is false. JK and MotS only. Not yet tried in the original game executables.";
     }
     if ( name == "defineTemplate" )
     {
@@ -1035,6 +1045,33 @@ Json operationShape(const std::string_view name)
             { "rows", numeric(1, 128, true) }, { "heights", array(numeric(-1000, 1000), 1, 16384) },
             { "heightTolerance", numeric(0, 10) } },
             { "origin", "cellSize", "headroom", "columns", "rows", "heights" });
+    if ( name == "addOutdoorSector" )
+    {
+        Json result = object({ { "min", coordinate() }, { "max", coordinate() },
+            { "margin", choice("oneOf", { numeric(0, 100000), tuple(numeric(0, 100000), 3) }) },
+            { "sectors", array(index(), 1, 4096) }, { "sideMaterial", text(1, 63) }, { "topMaterial", text(1, 63) },
+            { "groundMaterial", text(1, 63) }, { "sky", type("boolean") },
+            { "ambient", choice("oneOf", { numeric(0, 1), tuple(numeric(0, 1), 3) }) } });
+        Json corners = required({ "min", "max" });
+        allOf(corners, absent({ "margin", "sectors" }));
+        Json around = required({ "margin" });
+        allOf(around, absent({ "min", "max" }));
+        allOf(result, choice("oneOf", { corners, around }));
+        return result;
+    }
+    if ( name == "openOutdoorWindows" )
+    {
+        Json result = object({ { "outdoorSector", index() }, { "surfaces", array(tuple(index(), 2), 1, 4096) },
+            { "sectors", array(index(), 1, 4096) }, { "sides", type("boolean") }, { "top", type("boolean") },
+            { "glassMaterial", text(1, 63) }, { "passShots", type("boolean") }, { "backSurface", index() } },
+            { "outdoorSector" });
+        Json faces = required({ "surfaces" });
+        allOf(faces, absent({ "sectors", "sides", "top" }));
+        Json rooms = required({ "sectors" });
+        allOf(rooms, absent({ "surfaces" }));
+        allOf(result, choice("oneOf", { faces, rooms }));
+        return result;
+    }
     if ( name == "buildFlowingWater" )
         return object({ { "sectors", array(index(), 1, 256) }, { "thrustSpeed", numeric(0, 100) },
             { "surfaceScrollSpeed", numeric(0, 100) },
@@ -1235,6 +1272,8 @@ const std::vector<StoredOperation>& operations()
             "scatterThings{surfaces,templates,seed?,count?,minSpacing?,maxSlopeDegrees?,wallClearance?,heightOffset?,randomYaw?,layer?}",
             "buildArchitecturalRelief{sector,surface,mitreAngleDeg?,stoneMaterial?,darkMaterial?,fieldMaterial?,trimMaterial?,texelsPerUnit?,lightGain?,pilasters?,pilasterLeft?,pilasterRight?,plinth?,cornice?,arch?,portal?,panels?,namePrefix?,placeThing?}",
             "carveWallFixture{sector,surface,width,height,offsetAlong?,centerZ?,materialIndex?,uvSize?,lightMode?,fixtureExtraLight?,addPointLight?,lightOffsetFromWall?,lightIntensity?,lightRange?,lightColor?}",
+            "addOutdoorSector{min+max|margin,sectors?,sideMaterial?,topMaterial?,groundMaterial?,sky?,ambient?}",
+            "openOutdoorWindows{outdoorSector,surfaces|sectors,sides?,top?,glassMaterial?,passShots?,backSurface?}",
         };
         std::vector<StoredOperation> result;
         result.reserve(std::size(descriptors));
@@ -1327,6 +1366,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "level-metrics", "red-agent level-metrics <level>", "Compute read-only structural level health metrics (lighting contrast, shadow coverage, verticality, sector graph loops, asset variety, and spawn/pickup density)." },
         { "craft-audit", "red-agent craft-audit <level> [request.json|-]", "Run the quantitative Anti-1997 Craft Critic combining Massassi 3,680-level benchmarks with Lumen Cistern traps (lighting contrast, interpolation loss, ambient floor, 3DO seams, double-tint, texel density, T-junctions, 24-corner proximity, sky mips, ramp/stair physics, MP TYPE 2 & spare slots)." },
         { "player-view-audit", "red-agent player-view-audit <level> [request.json|-]", "Walk a JK or MotS level from its player starts and report what a player meets there: models they can see through or get inside, walls that do not stop them, pickups sharing a spot, stored model light lost with distance and, for MotS, light the original game shows differently." },
+        { "ride-audit", "red-agent ride-audit <level> [request.json|-]", "Check whether a JK or MotS level can be ridden with RED's swoop: openings the swoop takes for walls, faces that let players fall out, ground without its flags, starts and parked bikes. With route {points|things|sectors, closed?} it also rides the lap in short steps and reports ledges, low ceilings, narrow places and missing ways. resourceRoots, gobs or templateSource supply the game's own thing templates. Findings carry a code, a weight, a count and places; notChecked says what was left out. Read only; not a runtime test." },
         { "lower-split-cogs", "red-agent lower-split-cogs <level> <request.json|-> [new-output.jkl]", "Lower split logical COG bindings into retail-valid JK/MotS placed COGs and generated .cog scripts; optionally publish a fresh lowered JKL." },
         { "play-from-here", "red-agent play-from-here <level> <x> <y> <z> <yawDeg> <new-output.jkl>", "Export a test-ready JKL copy with walkplayer positioned at (x, y, z, yawDeg) and EF_DoNotExport guides stripped, without mutating the source level." },
         { "cog-trace-parse", "red-agent cog-trace-parse <trace.txt> [expected-revision]", "Parse bounded OpenJKDF2/OpenMotS runtime cogtrace/cogstatus captures into structured breakpoint and status JSON." },
@@ -2368,6 +2408,55 @@ Json playerViewAuditRequestSchema()
     return result;
 }
 
+Json rideAuditRequestSchema()
+{
+    const auto list = [](const char* const description)
+    {
+        return described(array(index(), 1, kMaxRideRoutePoints), description);
+    };
+    const auto route = [](const char* const name, Json places)
+    {
+        return object({ { name, std::move(places) }, { "closed", described(type("boolean"),
+            "Return from the last place to the first. Default true.") } }, { name });
+    };
+    const auto size = [](const double standard, const char* const description)
+    {
+        Json rule = described(numeric(kMinRideVehicleSize, kMaxRideVehicleSize), description);
+        rule.set("default", Json::makeNumber(standard));
+        return rule;
+    };
+    const sed::level::RideVehicle bike{};
+    const auto templates = choice("oneOf", { text(1),
+        object({ { "path", text(1) }, { "sha256", hash() } }, { "path", "sha256" }) });
+    Json examples = described(numeric(1, kMaxRideExamples, true), "The most places listed for each finding.");
+    examples.set("default", Json::makeNumber(static_cast<double>(sed::level::RideAuditOptions{}.maxExamples)));
+    Json result = object({ { "schemaVersion", numeric(1, 1, true) }, { "inputSha256", hash() },
+        { "route", described(choice("oneOf", {
+            route("points", described(array(vector(-1.0e6, 1.0e6), 1, kMaxRideRoutePoints),
+                "[x, y, z] a little above the road, in lap order.")),
+            route("things", list("Things the lap passes, such as checkpoints.")),
+            route("sectors", list("Rooms the lap passes. The ride aims for their centres.")) }),
+            "The lap to ride. Without it the level is checked as a whole.") },
+        { "vehicles", list("Things that are parked bikes. Without them, placed swp_ride.cog scripts name them.") },
+        { "vehicle", described(object({
+            { "halfWidth", size(bike.halfWidth, "Half the bike's width.") },
+            { "nose", size(bike.nose, "Length ahead of the bike's centre.") },
+            { "tail", size(bike.tail, "Length behind the bike's centre.") },
+            { "headroom", size(bike.headroom, "Free height above the ground for the seated rider.") },
+            { "stepUp", size(bike.stepUp, "The highest ledge the bike climbs.") } }),
+            "Sizes in game units. The defaults are those of RED's bikes.") },
+        { "maxExamples", std::move(examples) },
+        { "resourceRoots", described(array(text(1)), "Folders with the game's files, for jkl/static.jkl.") },
+        { "gobs", described(array(text(1)), "GOB or GOO archives with the game's files. The last one wins.") },
+        { "templateSource", described(templates, "A template file for Things that the level does not describe.") } });
+    result.set("$schema", Json::makeString(std::string(kDialect)));
+    result.set("title", Json::makeString("RED ride check request"));
+    result.set("x-runtimeConstraints", Json::makeString(
+        "Things and rooms must exist in the level. Without resourceRoots, gobs or templateSource, templates that the level "
+        "does not describe are listed as not checked. The check reads the stored level and never runs the game."));
+    return result;
+}
+
 Json focusedSchema(const std::string& topic)
 {
     if ( topic == "campaign-check" )
@@ -2381,6 +2470,10 @@ Json focusedSchema(const std::string& topic)
     if ( topic == "player-view-audit" )
     {
         return playerViewAuditRequestSchema();
+    }
+    if ( topic == "ride-audit" )
+    {
+        return rideAuditRequestSchema();
     }
     if ( topic == "model-native" )
     {

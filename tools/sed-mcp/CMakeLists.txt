@@ -24,6 +24,7 @@ if(NOT TARGET sed_agent_domain)
     ../sed-agent/agent_cog_links.cpp
     ../sed-agent/agent_edit_operations.cpp
     ../sed-agent/agent_parity_operations.cpp
+    ../sed-agent/agent_ride_audit.cpp
     ../sed-agent/agent_arch_operations.cpp
     ../sed-agent/agent_semantic_preview.cpp
   )

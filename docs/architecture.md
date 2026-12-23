@@ -506,6 +506,9 @@ Major modules:
 - `build.cpp`: surface extrude, sector primitive construction, saved-shape construction, and `shapes.tpl` loading
 - `geometry.cpp`: adjoin/unadjoin, texture arrangement/recalc, sector search, etc.
 - `cleave.cpp`: cleave surface/edge/sector, join/connect surfaces and sectors
+- `shared_openings.cpp`: which openings share one far face, and which edits may leave the far side alone
+- `outdoor_windows.cpp`: large outdoor rooms and the windows onto them
+- `ride_audit.cpp`: read-only check of a level and a lap against the swoop scripts' rules
 - `merge.cpp`: merge surfaces, sectors, vertices
 - `lighting.cpp`: legacy-compatible CPU calculation of persisted baked texture-vertex colors and optional derived
   sector ambient; it is not the runtime dynamic-light renderer
@@ -1829,6 +1832,8 @@ Ownership and behavior:
   Pascal `CheckOverlaps`; enabled evaluation skips directly adjoined pairs and emits one Info row per sector
 - `checksDirtyIsRelevant(...)` owns the rebuild mask; `DocumentDirty::Cogs` participates alongside geometry, Things,
   lights, and structure, so COG value edits refresh checker output
+- windows that share one closed far face satisfy the reverse-adjoin and overlap rules; a window that lets players
+  through, or lies outside the room it looks into, is a Warning, and outdoor rooms are left out of the overlap pass
 - focused direct tests encode the rule boundaries, including the valid-sector base-template fixture, normal threshold,
   adjoin match/mismatch, overlap default/opt-in paths, COG values, resource failures, and CMP limits. These checks are
   part of the registered Release regression suite

@@ -6,6 +6,7 @@
 #include "agent_basic_operations.hpp"
 #include "agent_parity_operations.hpp"
 #include "agent_player_view.hpp"
+#include "agent_ride_audit.hpp"
 #include "agent_entity_operations.hpp"
 #include "agent_query_details.hpp"
 #include "agent_model_lighting.hpp"
@@ -2019,7 +2020,7 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
             "cutsceneAssistant", "pursuitAssistant", "cleaveSector", "mirrorFloor", "placeSectorLights",
             "duplicateSector", "placeLinkedPrefab", "compileCsgBrushes", "importConvexMeshSector",
             "buildOptimizedTerrain", "buildFlowingWater", "cleaveSectorByThreeVertices",
-            "extrudeSurfaceDirectional", "scatterThings", "buildArchitecturalRelief", "carveWallFixture" };
+            "extrudeSurfaceDirectional", "scatterThings", "buildArchitecturalRelief", "carveWallFixture", "addOutdoorSector" };
         if (!appendIdentityChecked && std::find(std::begin(allocatingOperations),
                 std::end(allocatingOperations), name->str) != std::end(allocatingOperations))
         {
@@ -9224,6 +9225,71 @@ sed::assets::Templates loadOptionalTemplatesFromRequest(const Json& request)
         }
     }
     return templates;
+}
+
+Json cmdRideAudit(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 2 )
+        fail(kExitUsage, "ride-audit requires <level> [request.json|-]");
+    Json request = Json::makeObject();
+    if ( args.size() == 2 )
+    {
+        request = readRequest(args[1]);
+        if ( !request.isObject() ) fail(kExitUsage, "ride-audit request must be a JSON object");
+        checkSchemaVersion(request);
+    }
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+
+    // What the game knows besides the level: its static.jkl, and a template file when one is named.
+    sed::assets::Templates known;
+    bool isKnown = false;
+    const auto learn = [&known, &isKnown](const sed::assets::Templates& templates)
+    {
+        for ( std::size_t i = 0; i < templates.size(); ++i )
+        {
+            (void)known.addOrUpdate(*templates.get(i));
+        }
+        // JK's own static.jkl lists none, which is an answer too.
+        isKnown = true;
+    };
+    sed::assets::ResourceLocator locator;
+    const auto paths = [&request](const char* const name)
+    {
+        std::vector<fs::path> out;
+        const Json* list = request.find(name);
+        if ( list && list->type != Json::Type::Array )
+            fail(kExitUsage, "'" + std::string(name) + "' must be an array of paths");
+        for ( std::size_t i = 0; list && i < list->array.size(); ++i )
+        {
+            if ( list->array[i].type != Json::Type::String )
+                fail(kExitUsage, "'" + std::string(name) + "' entries must be strings");
+            out.emplace_back(list->array[i].str);
+        }
+        return out;
+    };
+    for ( const auto& root : paths("resourceRoots") ) locator.addRoot(root);
+    for ( const auto& archivePath : paths("gobs") )
+    {
+        const auto bytes = readArchiveBytes(archivePath);
+        admitCapturedArchive(bytes, archivePath);
+        locator.mountGob(sed::assets::GobArchive::fromBytes(toBytes(bytes), archivePath));
+    }
+    constexpr std::size_t kMaxStaticBytes = 16u * 1024u * 1024u;
+    if ( const auto text = locator.tryReadBinary("jkl/static.jkl", kMaxStaticBytes) )
+        learn(templatesInJkl({ reinterpret_cast<const char*>(text->data()), text->size() }));
+    if ( request.find("templateSource") )
+        learn(loadOptionalTemplatesFromRequest(request));
+
+    Json out = Json::makeObject();
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("ride-audit"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    for ( auto& [name, value] : rideAuditReport(doc.level, request, isKnown ? &known : nullptr).object )
+    {
+        out.set(name, std::move(value));
+    }
+    return out;
 }
 
 Json cmdPlayerViewAudit(const std::vector<std::string>& args)
@@ -16567,6 +16633,7 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "level-metrics") return cmdLevelMetrics(args);
     if (command == "craft-audit") return cmdCraftAudit(args);
     if (command == "player-view-audit") return cmdPlayerViewAudit(args);
+    if (command == "ride-audit") return cmdRideAudit(args);
     if (command == "uv-align-edge") return cmdUvAlignEdge(args);
     if (command == "carve-polygon") return cmdCarvePolygon(args);
     if (command == "hollow-block") return cmdHollowBlock(args);

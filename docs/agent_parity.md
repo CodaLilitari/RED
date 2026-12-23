@@ -59,6 +59,8 @@ with the agent's equivalent where there is one.
 | Mount Archive / Add Resource Root | per request: `resourceArchives`, `resourceRoots`, `gobs` | covered |
 | Level Statistics / Health / Craft Critic | `statistics`, `level-metrics`, `craft-audit` (`sed_craft_audit`) | covered (agent has full Anti-1997 Craft Critic; see `docs/lumen_grade_workflow.md`) |
 | Player View Audit (see-through models, walls that do not stop the player, pickups on one spot) | `player-view-audit` (`sed_player_view_audit`) | agent only; no editor menu yet ([contract](player_view_audit.md)) |
+| Outdoor Room & Shared Windows | `addOutdoorSector`, `openOutdoorWindows`; `unadjoinSurfaces` closes a window | covered (agent and MCP only; the editor keeps and checks windows but has no command to open them) |
+| Swoop Ride Check | `ride-audit` (`sed_ride_audit`) | covered (agent and MCP only; no editor dialog) |
 | Adaptive Lighting-Loss Cuts & `FULLYLIT` Bounce | `light-loss-cuts` (`sed_light_loss_cuts`) | covered |
 | Spatial COG Wiring Overlay / Reverse Lookup | `cog-wiring-graph` (`sed_cog_wiring_graph`) | covered |
 | Template Provenance & Inheritance Inspector | `template-provenance` (`sed_template_provenance`) | covered |
