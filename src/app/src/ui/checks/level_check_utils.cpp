@@ -24,6 +24,7 @@
 #include "sed/assets/resource_locator.hpp"
 #include "sed/assets/tpl.hpp"
 #include "sed/level/geometry.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/level/surface_validation.hpp"
 #include "sed/level/thing.hpp"
 #include "sed/text.hpp"
@@ -492,12 +493,47 @@ void appendAdjoinChecks(
     }
 
     // Step 2: valid adjoins should point back, geometrically match, and be visible when they render translucent geometry.
+    // A window onto a far face elsewhere does neither, so it is asked other questions; that far face is a plain wall.
     const Sector& otherSector = level.sectors[static_cast<std::size_t>(ref.sector)];
     const Surface& other = otherSector.surfaces[static_cast<std::size_t>(ref.surface)];
+    const SurfaceRef self{sectorIndex32, surfaceIndex32};
+    const bool standsAlone = sed::level::openingStandsAlone(level, self);
+    if (standsAlone && sed::level::surfaceIsClosedBack(surface))
+    {
+        return;
+    }
+    if (standsAlone && selection.isEnabled(CheckRule::adjoinBackLink)
+        && sed::level::openingIsOneWayForPlayers(level, self))
+    {
+        out.push_back(makeIssue(
+            CheckSeverity::warning,
+            QString("Sector %1 / Surface %2: players can leave through this window onto sector %3 but cannot come back "
+                    "(set the No player move adjoin flag)")
+                .arg(sectorIndex32)
+                .arg(surfaceIndex32)
+                .arg(ref.sector),
+            OutlinerKind::surface,
+            surfaceIndex32,
+            sectorIndex32));
+    }
+    if (standsAlone && selection.isEnabled(CheckRule::adjoinOverlap)
+        && !sed::level::openingIsInsideFarRoom(level, self))
+    {
+        out.push_back(makeIssue(
+            CheckSeverity::warning,
+            QString("Sector %1 / Surface %2: this window lies outside sector %3, which it looks into")
+                .arg(sectorIndex32)
+                .arg(surfaceIndex32)
+                .arg(ref.sector),
+            OutlinerKind::surface,
+            surfaceIndex32,
+            sectorIndex32));
+    }
+
     const bool backLinkOk = other.adjoin
         && other.adjoin->sector == static_cast<std::int32_t>(sectorIndex)
         && other.adjoin->surface == static_cast<std::int32_t>(surfaceIndex);
-    if (selection.isEnabled(CheckRule::adjoinBackLink) && !backLinkOk)
+    if (!standsAlone && selection.isEnabled(CheckRule::adjoinBackLink) && !backLinkOk)
     {
         out.push_back(makeIssue(
             CheckSeverity::error,
@@ -512,7 +548,7 @@ void appendAdjoinChecks(
     }
 
     const Sector& sector = level.sectors[sectorIndex];
-    if (selection.isEnabled(CheckRule::adjoinOverlap)
+    if (!standsAlone && selection.isEnabled(CheckRule::adjoinOverlap)
         && !(selection.geometryPrecision == GeometryCheckPrecision::Precise
             ? sed::level::surfaceDoOverlap(sector, surface, otherSector, other)
             : sed::level::surfaceBoundariesMatchForDiagnostics(sector, surface, otherSector, other)))
@@ -656,20 +692,25 @@ bool sectorsAreDirectlyAdjoined(const Sector& sector, const std::size_t otherSec
 void appendSectorOverlapChecks(std::vector<CheckIssue>& out, const Level& level)
 {
     std::vector<TBox> bounds{};
+    std::vector<bool> lookedInto{};
     bounds.reserve(level.sectors.size());
-    for (const Sector& sector : level.sectors)
+    lookedInto.reserve(level.sectors.size());
+    for (std::size_t sectorIndex = 0; sectorIndex < level.sectors.size(); ++sectorIndex)
     {
-        bounds.push_back(sed::level::sectorCalcBBox(sector));
+        bounds.push_back(sed::level::sectorCalcBBox(level.sectors[sectorIndex]));
+        lookedInto.push_back(sed::level::sectorIsLookedInto(level, static_cast<std::int32_t>(sectorIndex)));
     }
 
     // Match the legacy checker: compare in file order, skip directly adjoined
     // sectors, and attach one informational row to each sector in the pair.
+    // An outdoor room is meant to overlap the rooms that look into it.
     for (std::size_t sectorIndex = 0; sectorIndex < level.sectors.size(); ++sectorIndex)
     {
         const Sector& sector = level.sectors[sectorIndex];
         for (std::size_t otherIndex = sectorIndex; otherIndex-- > 0;)
         {
-            if (sectorsAreDirectlyAdjoined(sector, otherIndex)
+            if (lookedInto[sectorIndex] || lookedInto[otherIndex]
+                || sectorsAreDirectlyAdjoined(sector, otherIndex)
                 || !sed::level::doBoxesIntersect(bounds[sectorIndex], bounds[otherIndex])
                 || !sectorsOverlap(sector, level.sectors[otherIndex]))
             {

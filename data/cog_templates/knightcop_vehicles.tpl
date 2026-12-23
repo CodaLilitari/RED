@@ -28,3 +28,5 @@ kc_kbow _humanactor thingflags=0x400 model3d=kn_bow.3do size=0.125 movesize=0.12
 +kc_kell _humanactor thingflags=0x400 model3d=kd.3do puppet=kg_kell.pup soundclass=kn_melee.snd size=0.125 movesize=0.125 cog=none mass=3000 maxvel=0.16 maxthrust=0.45 maxrotthrust=60 maxrotvel=90 health=500 maxhealth=500 typeflags=0x120000 weapon=+kellbite weapon2=none aiclass=km_roam.ai
 +kc_ride none orient=(0/0/0) type=cog move=none collide=0 thingflags=0x0 model3d=km_kell.3do puppet=km_kell.pup soundclass=km_kell.snd size=0.55 movesize=0
 +kc_hit none orient=(0/0/0) type=cog move=none collide=3 model3d=kp_hit.3do thingflags=0x10 size=0.458055 movesize=0
+# The race set (swr_*), by Red: a place and a heading for its scripts to read.
++swrmark none type=ghost move=none collide=0 size=0.001 movesize=0 thingflags=0x0

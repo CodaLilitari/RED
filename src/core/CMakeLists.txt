@@ -61,6 +61,11 @@ add_library(sed_core
   src/level/sector_carve_tools.cpp
   src/level/sealed_seams.cpp
   src/level/seam_conform.cpp
+  src/level/shared_openings.cpp
+  src/level/ride_audit.cpp
+  src/level/outdoor_windows.cpp
+  src/level/road_builder.cpp
+  src/level/race_assistants.cpp
   src/level/recipes.cpp
   src/level/sector_import_export.cpp
   src/level/model_sector_clip.cpp
@@ -342,6 +347,7 @@ add_executable(sed_core_tests
   tests/assets/cog_preflight_tests.cpp
   tests/assets/cog_compiler_tests.cpp
   tests/assets/cog_runtime_tests.cpp
+  tests/assets/swoop_race_script_tests.cpp
   tests/assets/model_hierarchy_tests.cpp
   tests/assets/cog_template_library_tests.cpp
   tests/assets/snd_tests.cpp
@@ -370,6 +376,7 @@ endif()
 add_test(NAME sed_core_tests COMMAND sed_core_tests)
 add_test(NAME sed_cog_compiler_tests COMMAND sed_core_tests --cog-compiler)
 add_test(NAME sed_cog_runtime_tests COMMAND sed_core_tests --cog-runtime)
+add_test(NAME sed_swoop_race_script_tests COMMAND sed_core_tests --swoop-race-script)
 add_test(NAME sed_gameplay_assistants_tests COMMAND sed_core_tests --gameplay-assistants)
 add_executable(sed_panel_switch_tests tests/level/panel_switch_tests.cpp)
 target_include_directories(sed_panel_switch_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -674,6 +681,37 @@ add_executable(sed_lumen_primitives_tests tests/level/lumen_primitives_tests.cpp
 target_link_libraries(sed_lumen_primitives_tests PRIVATE sed_core)
 add_test(NAME sed_lumen_primitives COMMAND sed_lumen_primitives_tests)
 set_tests_properties(sed_lumen_primitives PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_shared_openings_tests tests/level/shared_openings_tests.cpp)
+target_link_libraries(sed_shared_openings_tests PRIVATE sed_core)
+add_test(NAME sed_shared_openings COMMAND sed_shared_openings_tests)
+set_tests_properties(sed_shared_openings PROPERTIES LABELS "unit;level;jkl" TIMEOUT 60)
+
+add_executable(sed_outdoor_windows_tests tests/level/outdoor_windows_tests.cpp)
+target_link_libraries(sed_outdoor_windows_tests PRIVATE sed_core)
+add_test(NAME sed_outdoor_windows COMMAND sed_outdoor_windows_tests)
+set_tests_properties(sed_outdoor_windows PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_outdoor_light_tests tests/level/outdoor_light_tests.cpp)
+target_link_libraries(sed_outdoor_light_tests PRIVATE sed_core)
+add_test(NAME sed_outdoor_light COMMAND sed_outdoor_light_tests)
+set_tests_properties(sed_outdoor_light PROPERTIES LABELS "unit;level;lighting" TIMEOUT 60)
+
+add_executable(sed_ride_audit_tests tests/level/ride_audit_tests.cpp)
+target_link_libraries(sed_ride_audit_tests PRIVATE sed_core)
+add_test(NAME sed_ride_audit COMMAND sed_ride_audit_tests)
+set_tests_properties(sed_ride_audit PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_road_builder_tests tests/level/road_builder_tests.cpp)
+target_link_libraries(sed_road_builder_tests PRIVATE sed_core)
+add_test(NAME sed_road_builder COMMAND sed_road_builder_tests)
+set_tests_properties(sed_road_builder PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_race_assistants_tests tests/level/race_assistants_tests.cpp)
+target_link_libraries(sed_race_assistants_tests PRIVATE sed_core)
+target_compile_definitions(sed_race_assistants_tests PRIVATE RED_COG_TEMPLATES="${SED_REPO_ROOT}/data/cog_templates")
+add_test(NAME sed_race_assistants COMMAND sed_race_assistants_tests)
+set_tests_properties(sed_race_assistants PROPERTIES LABELS "unit;level;cog" TIMEOUT 60)
 
 add_executable(sed_craft_audit_tests tests/level/craft_audit_tests.cpp)
 target_link_libraries(sed_craft_audit_tests PRIVATE sed_core)

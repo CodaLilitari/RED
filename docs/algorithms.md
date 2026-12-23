@@ -1053,6 +1053,102 @@ allocation failure. Internal checked operations preserve the legacy Keep overlap
 exceptions to reach the candidate owner. The multi-target candidate API intentionally keeps connections already
 committed before a later failure; its return value states whether any connection was committed.
 
+## Outdoor windows with one shared far face
+
+Primary implementation: `src/core/src/level/shared_openings.cpp` and `src/core/src/level/outdoor_windows.cpp`
+
+A level may let many openings use one far face
+([why](knowledge/levels/outdoor_windows.md)). The model stores that as it is: every window's `adjoin` names the shared
+face, and the shared face names one of them, its *partner*. `levelOpeningLink` tells the cases apart: `Paired`,
+`Shared` (borrows a face that is paired with another opening), `Unanswered` and `Broken`.
+
+Most edits treat an adjoin as two mirror images. `openingStandsAlone` decides where that does not hold. It is true for
+
+- a `Shared` opening whose far face does not lie back to back with it, and
+- a `Paired` opening with exactly one closed side (neither `SAF_Visible` nor `SAF_Move`), when the two faces are not
+  back to back or another opening uses the closed one.
+
+Back to back means opposite normals, a plane gap within 0.01 and a face centre inside the other outline. A face that
+borrows the very face behind it therefore stays a damaged doorway, and edits keep refusing it. An edit that moves faces
+takes the answers from `StandaloneOpenings`, a snapshot of the level from before the edit.
+
+The rules that follow from this:
+
+- Cuts, extrusion, vertex moves and transforms change a standalone opening alone.
+- `levelReleaseClosedBack` keeps the shared face adjoined: when its partner disappears, the next window in level order
+  becomes the partner. Without another window the face is no longer adjoined and keeps its look.
+- `levelUnadjoinSurface` on the shared face closes all of its windows.
+- `levelFindSectorForXYZ` returns a room that others look into only when no other room contains the point.
+- The JKL writer gives every borrowing window an adjoin record of its own, whose mirror is the shared face's record.
+  Any other face with several adjoins is refused.
+
+`levelAddOutdoorSector` and `levelOpenOutdoorWindows` build the arrangement. Both work on a copy of the level and publish
+it only when every face qualifies.
+
+## Road builder
+
+Primary implementation: `src/core/src/level/road_builder.cpp`
+
+`levelBuildRoad` turns knots into a chain of convex rooms. It works on a copy of the level and publishes it when every
+room is sound and joined.
+
+1. **Line.** From above, one cubic joins each knot to the next. It passes a knot along the circle through that knot and its
+   two neighbours, and Hobby's rule (as in METAFONT) sets the length of its tangents, so knots on a circle give a circle and uneven knots do
+   not make the road swing out. A stretch marked `straight` is straight: the knot at its end takes its direction, and two
+   straights that would meet at an angle are refused. At a free end the bend of the last span runs on evenly. At `startAt`
+   and `endAt` the road stands square to the face. For height above the ground, width, height and bank the tangent is zero
+   where the slope changes sign and at most three times the smaller neighbouring slope elsewhere, which keeps the cubic
+   between its knots. 200 samples per span give distance, heading and slope.
+2. **Rooms.** Each bit of road uses up a share of a room: its length over `maxLength`, its turn over `maxTurnDegrees` or
+   its change of slope over `maxSlopeChange`, whichever is largest, but no more than its length over `minLength`. A room
+   ends where the style changes. Between two such places the rooms get equal shares of at most one.
+3. **Cross-sections.** They stand upright, halfway between the directions of the two rooms they join, like a mitred joint,
+   and are widened to match. The edges of a room therefore run parallel, and its sides stay flat in a level bend. The ends
+   of an open road stand square to it. The bank shears the cross-sections, so walls stay vertical through climbs and banks.
+   Two neighbouring rooms use one and the same cross-section. Where the style changes, it is that of the new style, and the
+   room before it reaches over to it. At `startAt` and `endAt` it is the outline of the existing face. Each cross-section
+   must lie wholly ahead of the one before it. Otherwise the bend is too tight and the road is refused.
+4. **Faces.** A room is the convex hull of its two cross-sections. Where the bank, the width or the slope changes, a side
+   can twist and comes out as two triangles. The hull drops corners that lie on a straight edge; they are put back into
+   every face with that edge, because the next room has them. Faces are told apart by their corners: all on one cross-section is an end, all on the
+   edges of the road surface is the floor. Of the rest, those that look down more steeply than 45 degrees are the top and
+   the others belong to the left or the right side.
+5. **Curbs.** Side faces are cut at one height above the road surface. The cross-sections carry the cut points of both
+   neighbours' curbs, so the faces of every room share all their edges.
+6. **Textures.** Floors run across the road and along it, with the top of the picture pointing along the road; walls run
+   along the road and up. Coordinates come from the distance across, above and along the road, not from a face, so
+   nothing shifts between rooms. A closed road stretches each texture along the road until it ends on a whole repeat.
+7. **Openings.** The ends are joined with `levelConnectSurfaces` and open sides become outdoor windows.
+8. **Overlaps.** Two rooms that do not follow each other share space when a face of one still has an area after it is cut
+   down to the inside of the other, 0.01 within its walls. The report lists up to 64 such pairs.
+
+## Ride check
+
+Primary implementation: `src/core/src/level/ride_audit.cpp`
+
+`levelAuditRide` checks a level against the rules of RED's swoop scripts
+([the rules](knowledge/levels/swoop_tracks.md)). It reads the level and moves nothing.
+
+1. Every room that players can walk to from their starts is checked: faces without collision, openings with the
+   collision flag, floors without the floor flag, windows and one-way openings. Bikes hover over water, so of the rooms
+   under water only faces without collision and windows that let players out are reported.
+2. Parked bikes come from placed `swp_ride.cog` scripts. Each must stand in its room, near the ground, with nose, tail
+   and sides free.
+3. The route is ridden leg by leg in steps of 0.2. A straight dry run comes first. If it does not arrive, the shortest
+   way through openings that are meant to be passed is ridden from opening to opening, and only if there is none, a way
+   that includes closed openings. The last case names the opening that is in the way.
+
+At each step the ride settles on the ground below, which may lie in a lower room, and continues from riding height, which
+may lie in a higher one. It leaves a room through the first face whose own outline holds the crossing point. The pieces
+of one wall can lie in planes that differ by the rounding of saved coordinates, so the first plane is not good enough.
+
+A wall with a free way above its top edge is a ledge. If the ground fell away within the last ten units in much the same
+direction, and the ledge is not above that take-off, it is the far side of a jump. The state carries over from leg to
+leg, because a route may have points in the air.
+
+Findings count different faces, Things or rooms. Heights, widths and jumps are measured from the level's geometry; the
+report lists what was not checked.
+
 ## Merge (surfaces / sectors / vertices)
 
 Primary implementation: `src/core/src/level/merge.cpp`

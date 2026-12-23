@@ -351,6 +351,62 @@ void addBlocker(sed::Level& level, const bool openAdjoin, const bool blockLight)
     }
 }
 
+/**
+ * Two windows that share one closed far face, as a road does with an outdoor
+ * room. The far face lies at `backZ` and the second window at `windowZ`; the
+ * light is at height 1 and the lit model below it at height 0.
+ */
+void addWindows(sed::Level& level, const double windowZ, const double backZ, const std::int32_t windowFlags,
+    const double backUp = 1.0)
+{
+    const auto first = static_cast<std::int32_t>(level.sectors.size());
+    const auto addFace = [&level](const double z, const double up, const sed::SurfaceRef target, const std::int32_t flags)
+    {
+        sed::Sector room{};
+        room.id = level.curId++;
+        for ( const auto& [x, y] : std::vector<std::pair<double, double>>{ { -3.0, -3.0 }, { 3.0, -3.0 }, { 3.0, 3.0 }, { -3.0, 3.0 } } )
+        {
+            room.addVertex(x, y, z);
+        }
+        sed::Surface face{};
+        face.vertices = { 0, 1, 2, 3 };
+        if ( up < 0.0 )
+        {
+            std::reverse(face.vertices.begin(), face.vertices.end());
+        }
+        face.texVertices.resize(4);
+        face.normal = { 0.0, 0.0, up };
+        face.adjoin = target;
+        face.adjoinFlags = flags;
+        room.surfaces.push_back(face);
+        level.sectors.push_back(std::move(room));
+    };
+    const sed::SurfaceRef back{ first, 0 };
+    addFace(backZ, backUp, { first + 1, 0 }, 0);
+    addFace(30.0, 1.0, back, sed::SAF_Visible);
+    addFace(windowZ, 1.0, back, windowFlags);
+}
+
+void windows(const fs::path& root, const sed::Level& level)
+{
+    const std::string bake = R"({"op":"bakeThingArchitecture","thing":0,"profile":"source-points-world-occluded-v1"})";
+    const auto baked = [&](const double windowZ, const double backZ, const std::int32_t flags)
+    {
+        auto world = level;
+        addWindows(world, windowZ, backZ, flags);
+        return apply(requestFiles(root, world, bake));
+    };
+    checkPointSample(baked(0.5, 20.0, sed::SAF_Visible), "outdoor window");
+    check(firstSample(baked(0.5, 20.0, sed::SAF_Visible | sed::SAF_BlockLight)) == sed::MotsArchLightVertex{},
+        "an outdoor window with Block light occludes ARCH point samples");
+    check(firstSample(baked(20.0, 0.5, sed::SAF_Visible)) == sed::MotsArchLightVertex{},
+        "the closed face that outdoor windows share is a wall to ARCH light");
+    // A face that borrows the very face behind it is a damaged doorway, not a window.
+    auto damaged = level;
+    addWindows(damaged, 0.5, 0.5, sed::SAF_Visible, -1.0);
+    expectRefusal(requestFiles(root, damaged, bake), "archOccluderInvalid");
+}
+
 void occlusion(const fs::path& root, const sed::Level& level)
 {
     for ( const int scenario : { 0, 1, 2, 3 } )
@@ -699,7 +755,7 @@ int main()
     try
     {
         const auto level = fixture(root);
-        for ( const int scenario : { 0, 1, 2, 3, 4, 5, 6, 7 } )
+        for ( const int scenario : { 0, 1, 2, 3, 4, 5, 6, 7, 8 } )
         {
             try
             {
@@ -730,6 +786,10 @@ int main()
                 else if ( scenario == 6 )
                 {
                     automaticBaselines(root, level);
+                }
+                else if ( scenario == 7 )
+                {
+                    windows(root, level);
                 }
                 else
                 {

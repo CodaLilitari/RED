@@ -64,7 +64,7 @@ entry points; the linked guides describe their exact scope.
 | **Validate, audit craft and package** | Geometry, retail 24-corner, opaque-adjoin, runtime-flag, `EWOK` Use-reach, sky-flag, 640-Thing runtime headroom, `sithAI` sight/ballistic-jump/Snell-water ray and walkway-clearance checks; quantitative Anti-1997 `craft-audit`; a [player view audit](docs/player_view_audit.md) for see-through models, walls that do not stop the player and pickups on one spot; dependency-aware archive/package creation. | [Validation](docs/headless_validation.md) · [Lumen craft](docs/lumen_grade_workflow.md) · [Packaging](docs/package_authoring.md) |
 | **Test the exact result** | Save JKL & Test and **Play From Camera Here** (`Ctrl+G`); named-scenario Test from the open project; captured package/resource identities and engine receipts; external route-performance, two-peer and paired-edition checks. | [Game testing](docs/game_testing.md) · [Capture helpers](tools/engine-capture/README.md) |
 | **Inspect static appearance** | CLI/MCP snapshots and overviews with asymmetric-`F` UV diagnostics; default RGB preview (including stored 3DO vertex light) and an opt-in JK indexed 8-bit world profile using original MAT indices, sector CMP light tables and resource-hash receipts. | [Snapshot workflow](docs/agent_workflow.md) · [Indexed profile](docs/lighting.md#jk-indexed-world-snapshots) |
-| **Automate and review changes** | `132` schema-described patch operations, `131` `red-agent` CLI commands and `129` `red-mcp` tools (`100%` CLI↔MCP parity); compaction-immune structural level diffs, semantic previews, reviewed plan/apply and create-only outputs; one live native material-edit review with Undo and draft preservation. | [Agent workflow](docs/agent_workflow.md) · [Agent parity](docs/agent_parity.md) · [Semantic review](docs/semantic_preview_design.md) |
+| **Automate and review changes** | `137` schema-described patch operations, `132` `red-agent` CLI commands and `130` `red-mcp` tools (`100%` CLI↔MCP parity); compaction-immune structural level diffs, semantic previews, reviewed plan/apply and create-only outputs; one live native material-edit review with Undo and draft preservation. | [Agent workflow](docs/agent_workflow.md) · [Agent parity](docs/agent_parity.md) · [Semantic review](docs/semantic_preview_design.md) |
 | **Recover work and reuse tools** | Native workspace, Undo/Redo and autosave recovery; journaled generated gameplay/campaign files; native IJED-compatible plug-ins and Windows architecture bridge; installable agent skills and a JK/MotS knowledge library. | [Native format](docs/sed_format.md) · [Skills](docs/agent_skills/README.md) · [Research](docs/knowledge/README.md) |
 
 General level patches use the reviewed **inspect → plan → apply** workflow; specialized creation commands have their
@@ -140,7 +140,7 @@ RED's repository before it joined SED's fork network.
 New in 0.11.0: [MotS to Jedi Knight lighting](docs/mots_jk_lighting.md) (`mots-jk-light`, `model-arch-bake`, now
 also as MCP tools) and tinted 16-bit material promotion that stores coloured MotS light in a texture, with a
 fullbright-share report and an engine-faithful colour key. These power World Between Worlds' MotS → JK recipes.
-RED now has 132 patch operations, 130 `red-agent` CLI commands and 128 `red-mcp` tools (`100%` CLI↔MCP parity).
+It has 132 patch operations, 130 `red-agent` CLI commands and 128 `red-mcp` tools (`100%` CLI↔MCP parity).
 
 Highlights in 0.10.0 include:
 

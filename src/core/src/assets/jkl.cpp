@@ -7065,6 +7065,33 @@ static void saveToJklImpl(
         return (static_cast<std::uint64_t>(hi) << 32) | static_cast<std::uint64_t>(lo);
     };
 
+    // The world surface a face's adjoin names, or -1 when it names none.
+    const auto adjoinTarget = [&surfaceToWorldIndex](const Surface& surface, const std::int32_t self) -> std::int32_t
+    {
+        if ( self < 0 || !surface.adjoin || surface.adjoin->sector < 0 || surface.adjoin->surface < 0
+            || static_cast<std::size_t>(surface.adjoin->sector) >= surfaceToWorldIndex.size() )
+        {
+            return -1;
+        }
+        const auto& faces = surfaceToWorldIndex[static_cast<std::size_t>(surface.adjoin->sector)];
+        if ( static_cast<std::size_t>(surface.adjoin->surface) >= faces.size() )
+        {
+            return -1;
+        }
+        const std::int32_t target = faces[static_cast<std::size_t>(surface.adjoin->surface)];
+        return target == self ? -1 : target;
+    };
+
+    // Openings whose far face is paired with another opening. Each writes one record of its own that names the
+    // far face's record as its mirror; the engine follows that only to find the far room.
+    struct BorrowedOpening
+    {
+        std::int32_t surface{ -1 };
+        std::int32_t back{ -1 };
+        double dist{};
+    };
+    std::vector<BorrowedOpening> borrowedOpenings;
+
     for (std::size_t secIndex = 0; secIndex < level.sectors.size(); ++secIndex)
     {
         const Sector& sourceSector = level.sectors[secIndex];
@@ -7074,35 +7101,30 @@ static void saveToJklImpl(
         const TVector sectorCenter = sed::level::sectorCalcCenter(geometrySector);
         for (std::size_t surfIndex = 0; surfIndex < sourceSector.surfaces.size(); ++surfIndex)
         {
-            const Surface& sourceSurface = sourceSector.surfaces[surfIndex];
-            if (!sourceSurface.adjoin)
-            {
-                continue;
-            }
-
-            const SurfaceRef dst = *sourceSurface.adjoin;
-            if (dst.sector < 0 || dst.surface < 0)
-            {
-                continue;
-            }
-            if (static_cast<std::size_t>(dst.sector) >= surfaceToWorldIndex.size())
-            {
-                continue;
-            }
-            if (static_cast<std::size_t>(dst.surface) >= surfaceToWorldIndex[static_cast<std::size_t>(dst.sector)].size())
-            {
-                continue;
-            }
-
             const std::int32_t a = surfaceToWorldIndex[secIndex][surfIndex];
-            const std::int32_t b = surfaceToWorldIndex[static_cast<std::size_t>(dst.sector)][static_cast<std::size_t>(dst.surface)];
-            if (a < 0 || b < 0 || a == b)
+            const std::int32_t b = adjoinTarget(sourceSector.surfaces[surfIndex], a);
+            if (b < 0)
             {
                 continue;
             }
 
             const std::uint64_t key = makePairKey(a, b);
             auto it = adjoinPairs.find(key);
+            const std::int32_t farTarget = adjoinTarget(*worldSurfaces[static_cast<std::size_t>(b)].src, b);
+            const bool farIsTaken = farTarget >= 0
+                ? farTarget != a
+                : it == adjoinPairs.end() && surfaceToAdjoin[static_cast<std::size_t>(b)] != -1;
+            if ( farIsTaken )
+            {
+                if ( level.kind != ProjectType::JKDF2 && level.kind != ProjectType::MOTS )
+                {
+                    throw std::runtime_error("JKL/NDY save: surface has multiple adjoins");
+                }
+                borrowedOpenings.push_back({ a, b,
+                    sed::level::surfaceDistToPlaneAbs(geometrySector, geometrySector.surfaces[surfIndex],
+                        sectorCenter.x, sectorCenter.y, sectorCenter.z) });
+                continue;
+            }
             if (it == adjoinPairs.end())
             {
                 const std::int32_t idxLo = static_cast<std::int32_t>(worldAdjoins.size());
@@ -7146,6 +7168,20 @@ static void saveToJklImpl(
                     sectorCenter.y,
                     sectorCenter.z);
         }
+    }
+
+    for ( const BorrowedOpening& opening : borrowedOpenings )
+    {
+        surfaceToAdjoin[static_cast<std::size_t>(opening.surface)] = static_cast<std::int32_t>(worldAdjoins.size());
+        worldAdjoins.push_back(WorldAdjoin{
+            static_cast<std::uint32_t>(worldSurfaces[static_cast<std::size_t>(opening.surface)].src->adjoinFlags),
+            -1, opening.dist });
+    }
+    // Only now does every far face have its record, since one borrowed opening may lie behind another.
+    for ( const BorrowedOpening& opening : borrowedOpenings )
+    {
+        worldAdjoins[static_cast<std::size_t>(surfaceToAdjoin[static_cast<std::size_t>(opening.surface)])].mirror =
+            surfaceToAdjoin[static_cast<std::size_t>(opening.back)];
     }
 
     for (std::size_t i = 0; i < worldSurfaces.size(); ++i)
