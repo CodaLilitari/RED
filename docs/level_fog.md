@@ -246,7 +246,8 @@ through, over the `transitionSec` of the fog they walk into. `summary.portalsWhe
 fog for as long as it is in view. `summary.windowsBetweenDifferentFogs` counts those.
 
 Each row gives the fog on both sides, `switchesFog` when one side has none, and how far the fog at 8 JKU
-(`fogChange`) and the colour (`colorChange`) differ. Rows the player crosses come first, then the largest change.
+(`fogChange`) and the colour (`colorChange`) differ. Rows the player crosses come first. Among them, and among the
+windows, portals where fog switches on or off come before the others, and then the largest change.
 
 ## Reading a result
 
