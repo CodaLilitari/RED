@@ -9,6 +9,10 @@
   [Player view audit](docs/player_view_audit.md)
 - **Fix: building RED on a Mac.** The MotS lighting code read numbers with a function that Apple's C++ library does not
   have yet, so RED 0.11.0 did not compile there. It uses RED's own reader now.
+- **Fix: the render budget on long rows of rooms.** The `renderBudget` query followed each portal with a call of its
+  own, so a view through a long corridor ran out of stack and stopped `red-agent` without a report. In a Linux build
+  that happened past 200 rooms on a 1 MiB stack, the default size on Windows, and past 1,600 on Linux's own 8 MiB. The
+  chain of rooms is kept in a list now, and a 20,000-room view is counted on either.
 
 ## 0.11.0
 
