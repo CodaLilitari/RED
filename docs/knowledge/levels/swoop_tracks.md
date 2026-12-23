@@ -16,6 +16,9 @@ faults named here turned up in at least one of them.
   other levels lack `0x40`. On such a level nobody can get on a bike, and nothing says why.
 - A bike must stand inside the room its Thing record names. A bike outside its room cannot be used.
 - Leave 0.49 free in front of a parked bike and 0.13 on each side. The nose is long.
+- Bike and rider must be level: the scripts take a rider only when his middle is no more than 0.04 above or below the
+  bike's. A standing player's middle is 0.12 above the ground, so park a bike 0.08 to 0.16 above it. Again nothing says
+  why when it does not work. On ground steeper than about 1 in 12 a bike can only be mounted from the side.
 
 ## The ground
 

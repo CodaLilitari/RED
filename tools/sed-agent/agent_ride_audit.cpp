@@ -130,9 +130,9 @@ void readVehicle(const Json& vehicle, sed::level::RideVehicle& out)
     {
         invalid("'vehicle' must be an object");
     }
-    onlyFields(vehicle, { "halfWidth", "nose", "tail", "headroom", "stepUp" }, "vehicle");
-    const std::array<std::pair<const char*, double*>, 5> sizes{ { { "halfWidth", &out.halfWidth }, { "nose", &out.nose },
-        { "tail", &out.tail }, { "headroom", &out.headroom }, { "stepUp", &out.stepUp } } };
+    onlyFields(vehicle, { "halfWidth", "nose", "tail", "headroom", "stepUp", "mountTolerance" }, "vehicle");
+    const std::array<std::pair<const char*, double*>, 6> sizes{ { { "halfWidth", &out.halfWidth }, { "nose", &out.nose },
+        { "tail", &out.tail }, { "headroom", &out.headroom }, { "stepUp", &out.stepUp }, { "mountTolerance", &out.mountTolerance } } };
     for ( const auto& [name, value] : sizes )
     {
         if ( const Json* given = vehicle.find(name) )

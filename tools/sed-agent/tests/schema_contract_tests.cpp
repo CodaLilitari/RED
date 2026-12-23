@@ -267,7 +267,7 @@ void rideAuditContracts()
     fixture(schema, "{}", true, "a ride check needs no settings");
     fixture(schema, R"({"schemaVersion":1,"inputSha256":")" + std::string(64, 'a')
             + R"(","route":{"points":[[0,0,0.2],[4,0,0.2]],"closed":false},"vehicles":[3,4],)"
-              R"("vehicle":{"halfWidth":0.2,"nose":0.5,"tail":0.1,"headroom":0.4,"stepUp":0.2},"maxExamples":10,)"
+              R"("vehicle":{"halfWidth":0.2,"nose":0.5,"tail":0.1,"headroom":0.4,"stepUp":0.2,"mountTolerance":0.2},"maxExamples":10,)"
               R"("resourceRoots":["loose"],"gobs":["map.gob"],"templateSource":"static.tpl"})",
         true, "every ride check setting is discoverable");
     for ( const char* route : { R"({"things":[1,2,3]})", R"({"sectors":[0,5],"closed":true})" } )

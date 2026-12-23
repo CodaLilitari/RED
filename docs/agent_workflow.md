@@ -1361,7 +1361,7 @@ the lap in steps of 0.2 at riding height. `schema ride-audit` gives the exact re
 |---|---|
 | `route` | Exactly one of `points` (`[x, y, z]` a little above the road), `things` (such as checkpoints) or `sectors`, in lap order, 1–4096 of them. `closed` (default `true`) returns to the first. Between far-apart places the ride takes the shortest way through openings |
 | `vehicles` | Thing numbers of the parked bikes. Without it they are read from placed `swp_ride.cog` scripts |
-| `vehicle` | Other sizes: `halfWidth`, `nose`, `tail`, `headroom`, `stepUp` |
+| `vehicle` | Other sizes: `halfWidth`, `nose`, `tail`, `headroom`, `stepUp`, and `mountTolerance`, how much higher or lower than its rider a parked bike may be |
 | `resourceRoots`, `gobs`, `templateSource` | Where the game's own Thing templates come from. `templateSource` is a path or `{path, sha256}`. Without them, riders and templates that the level itself does not describe are listed as unchecked |
 | `maxExamples` | Places listed for each finding, 1–64, default 5 |
 
@@ -1372,7 +1372,7 @@ different faces, Things or rooms, not of steps. `notChecked` says in plain words
 | Severity | Codes |
 |---|---|
 | `error`: riding fails, or the game can crash | `startOutside`, `riderCannotMount`, `vehicleMissing`, `vehicleOutside`, `faceWithoutCollision`, `windowLetsPlayersOut`, `routePointOutside`, `noWay`, `noGround`, `openingClosed`, `openingUnderwater`, `ledge`, `wallInTheWay`, `groundTooSteep`, `lowCeiling`, `tooNarrow`; on the route also `openingMarkedSolid`, and `floorNotMarked` uphill |
-| `warning`: probably not meant | `openingMarkedSolid`, `floorNotMarked`, `bigDrop`, `jump`, `thingInTheWay`, `vehicleOffGround`, `vehicleInWall`, `vehicleOutOfReach`, `templateMissing` |
+| `warning`: probably not meant | `openingMarkedSolid`, `floorNotMarked`, `bigDrop`, `jump`, `thingInTheWay`, `vehicleOffGround`, `vehicleNotLevel`, `vehicleInWall`, `vehicleOutOfReach`, `templateMissing` |
 | `advisory`: worth a look | `oneWayOpening`, `tooManyRooms` |
 
 A rideable route is not a finished race. Lap scripts, speeds, jumps, other riders and the collision faces of models on

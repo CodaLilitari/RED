@@ -29,6 +29,8 @@ struct RideVehicle
     double headroom{ 0.35 };
     /** The highest ledge the bike climbs. */
     double stepUp{ 0.20 };
+    /** A rider gets on only when his middle is no more than this above or below the bike's. */
+    double mountTolerance{ 0.04 };
 };
 
 struct RideAuditOptions
