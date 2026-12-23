@@ -7,6 +7,11 @@
   share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original
   game lights differently. 131 `red-agent` CLI commands and 129 `red-mcp` tools; no editor menu yet.
   [Player view audit](docs/player_view_audit.md)
+- **Fix: swoops for players who have died once.** In multiplayer, a joiner who had been killed could not mount a swoop
+  again for the rest of the match, and a host who had been killed stood upright in his on everybody else's screen. The
+  scripts asked for the health of the other players, which the game leaves at 0 after a first death. They judge other
+  players by their flags now. Delete the old scripts and copy the set again to get them into a project.
+  [Is another player alive?](docs/cog_templates.md#is-another-player-alive)
 - **Fix: messages between scripts in the COG runtime.** They arrive with sender type 9 and the source, as in the game.
   Scripts that check the sender, such as RED's swoops, used to turn them away there.
 - **Fix: building RED on a Mac.** The MotS lighting code read numbers with a function that Apple's C++ library does not
