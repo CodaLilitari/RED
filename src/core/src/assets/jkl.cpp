@@ -3268,11 +3268,10 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
                     std::size_t viofs = 0;
                     if (level.header.version == 1)
                     {
+                        // Four channels alone do not tell the games apart: a MotS level without
+                        // ARCHLIGHTING has them, too. Only the marker or the caller makes it JKDF2.
                         if (level.kind == ProjectType::JKDF2
-                            && (dialect.hasJkExtendedRgbMarker()
-                                || options.preserveJkExtendedRgb
-                                || (options.projectType != ProjectType::MOTS
-                                    && !dialect.hasArchLighting())))
+                            && (dialect.hasJkExtendedRgbMarker() || options.preserveJkExtendedRgb))
                         {
                             level.extendedRgbLightingForJk = true;
                         }

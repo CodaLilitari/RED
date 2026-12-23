@@ -39,6 +39,8 @@ When `level.kind == ProjectType::JKDF2 && level.extendedRgbLightingForJk`:
 - Exported JKLs carry a `# SED_JK_EXTENDED_RGB 1` comment marker in `HEADER` so reloading the JKL restores
   `ProjectType::JKDF2` with `extendedRgbLightingForJk = true` without breaking MotS auto-detection on genuine MotS
   JKLs. Callers reading hand-edited JKLs without the marker can also pass `JklLoadOptions::preserveJkExtendedRgb = true`.
+- Without the marker and that option, 4-channel rows are read as a MotS level: a MotS level without `ARCHLIGHTING`
+  looks the same. To open a colored Jedi Knight level from another tool, add the marker line to its `HEADER` first.
 
 ### 3DO static-mesh direct shadows (`cast3doDirectShadows`)
 

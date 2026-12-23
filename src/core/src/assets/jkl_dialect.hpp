@@ -100,11 +100,6 @@ public:
         }
     }
 
-    bool hasArchLighting() const noexcept
-    {
-        return hasArchLighting_;
-    }
-
     bool hasJkExtendedRgbMarker() const noexcept
     {
         return hasJkExtendedRgbMarker_;

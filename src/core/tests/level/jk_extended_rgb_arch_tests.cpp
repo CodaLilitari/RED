@@ -181,30 +181,48 @@ void testJkExtendedRgbJklExportImportAndMotsAutoDetect()
             && nearF(reloaded.motsArchLighting[0].meshes[0].vertices[1].blue, 0.95f),
         "reloaded JKDF2 extended RGB JKL must preserve Thing archLightingIndex and ARCHLIGHTING RGB");
 
-    // 2. External VERSION 1 JKDF2 RGB JKL (4-channel surface rows, NO RED comment, NO ARCHLIGHTING):
-    //    must preserve JKDF2 + extendedRgbLightingForJk = true without forcing MOTS!
+    // 2. VERSION 1 JKL with 4-channel surface rows, but neither RED's marker nor ARCHLIGHTING. A MotS level without Arch
+    //    lighting looks exactly like this, so the file is a MotS level unless the caller says otherwise.
     Level noArchLevel = makeJkRgbRoomLevel(true);
     noArchLevel.sectors[0].surfaces[0].texVertices[0].color = ColorF{ 0.90f, 0.05f, 0.20f, 0.50f };
     std::ostringstream noArchOut;
     assets::saveToJKL(noArchLevel, noArchOut);
-    std::string externalJkRgbJkl = noArchOut.str();
-    // Strip any RED extended-RGB comment marker to simulate an external tool's JKDF2 RGB JKL.
-    const auto markerPos = externalJkRgbJkl.find("# SED_JK_EXTENDED_RGB");
+    const std::string markedJkl = noArchOut.str();
+    std::string unmarkedJkl = markedJkl;
+    const auto markerPos = unmarkedJkl.find("# SED_JK_EXTENDED_RGB");
+    check(markerPos != std::string::npos, "JKDF2 extended RGB JKL export must carry the marker");
     if ( markerPos != std::string::npos )
     {
-        const auto lineEnd = externalJkRgbJkl.find('\n', markerPos);
-        externalJkRgbJkl.erase(markerPos, lineEnd == std::string::npos ? std::string::npos : (lineEnd - markerPos + 1u));
+        const auto lineEnd = unmarkedJkl.find('\n', markerPos);
+        unmarkedJkl.erase(markerPos, lineEnd == std::string::npos ? std::string::npos : (lineEnd - markerPos + 1u));
     }
-    check(externalJkRgbJkl.find("ARCHLIGHTING") == std::string::npos,
+    check(unmarkedJkl.find("ARCHLIGHTING") == std::string::npos,
         "JKDF2 extended RGB JKL without ARCH things should not emit an empty ARCHLIGHTING section");
+    const auto hasTheColors = [](const Level& loaded)
     {
-        std::istringstream extIn(externalJkRgbJkl);
-        const Level extLoaded = assets::loadFromJKL(extIn);
-        check(extLoaded.kind == ProjectType::JKDF2 && extLoaded.extendedRgbLightingForJk,
-            "external VERSION 1 JKDF2 4-channel RGB JKL without ARCHLIGHTING must preserve JKDF2 and enable extendedRgbLightingForJk");
-        const ColorF c0 = extLoaded.sectors[0].surfaces[0].texVertices[0].color;
-        check(nearF(c0.r, 0.90f) && nearF(c0.g, 0.05f) && nearF(c0.b, 0.20f),
-            "external VERSION 1 JKDF2 4-channel RGB JKL must decode RGB corner channels");
+        const ColorF c0 = loaded.sectors[0].surfaces[0].texVertices[0].color;
+        return nearF(c0.r, 0.90f) && nearF(c0.g, 0.05f) && nearF(c0.b, 0.20f) && nearF(c0.a, 0.50f);
+    };
+    {
+        std::istringstream unmarkedIn(unmarkedJkl);
+        const Level loaded = assets::loadFromJKL(unmarkedIn);
+        check(loaded.kind == ProjectType::MOTS && !loaded.extendedRgbLightingForJk,
+            "an unmarked 4-channel JKL without ARCHLIGHTING must stay a MotS level");
+        check(hasTheColors(loaded), "an unmarked 4-channel JKL must decode its RGB corner channels");
+    }
+    {
+        assets::JklLoadOptions options{};
+        options.preserveJkExtendedRgb = true;
+        std::istringstream unmarkedIn(unmarkedJkl);
+        const Level loaded = assets::loadFromJKL(unmarkedIn, options);
+        check(loaded.kind == ProjectType::JKDF2 && loaded.extendedRgbLightingForJk && hasTheColors(loaded),
+            "an unmarked 4-channel JKL must become JKDF2 extended RGB when the caller asks for it");
+    }
+    {
+        std::istringstream markedIn(markedJkl);
+        const Level loaded = assets::loadFromJKL(markedIn);
+        check(loaded.kind == ProjectType::JKDF2 && loaded.extendedRgbLightingForJk && hasTheColors(loaded),
+            "the marker alone, without ARCHLIGHTING, must preserve JKDF2 extended RGB");
     }
 
     // 3. Genuine MotS JKL (with Section: ARCHLIGHTING and NO JK marker) MUST STILL auto-detect MOTS!
