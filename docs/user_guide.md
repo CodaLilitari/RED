@@ -2295,6 +2295,11 @@ values may remain in an imported or native project, but NDY export stops with a 
 **Level Settings > Extra Buffers** to repair Materials. The report stays available for that repair, and a zero total
 capacity is not rejected solely because it is zero.
 
+Export lists a sprite or keyframe only when the project's resources have it. The game refuses a level that lists one it
+cannot load, while a name left out loads when a template or puppet asks for it. Each name left out keeps a free slot,
+and a warning names it. When a resource cannot be read, export also keeps the resource rows of the imported file, since
+nothing then shows that they are unused.
+
 COG scripts and COG instances are separate rows. Script filenames are deduplicated for the script list, while every
 explicit non-empty/non-`none` `cog=` occurrence on an emitted template or placed Thing consumes an instance. Repeated
 uses of the same script therefore increase Required COG instances even when Required COG scripts stays unchanged.

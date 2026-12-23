@@ -27,6 +27,11 @@
   and parked bikes. Given a lap, it also rides it and reports ledges, low ceilings, narrow places, gaps and missing
   ways. [Ride check](docs/agent_workflow.md#check-whether-a-level-can-be-ridden) ·
   [Building a track](docs/knowledge/levels/swoop_tracks.md)
+- **Fix: saved levels keep their animations, sprites and sound classes.** Saving a finished JKL without the game's
+  archives at hand dropped every listed animation and most sprites, models and sound classes, because only puppets, sound
+  classes and scripts name them. Those rows and their slots now stay unless a complete scan shows that nothing uses them.
+  A sprite or animation that does not exist is no longer listed, because the game refuses a level that lists one; a
+  warning names it. [Resource lists](docs/agent_workflow.md)
 - **Fix: building RED on a Mac.** The MotS lighting code read numbers with a function that Apple's C++ library does not
   have yet, so RED 0.11.0 did not compile there. It uses RED's own reader now.
 
