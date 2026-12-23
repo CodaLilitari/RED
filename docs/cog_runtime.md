@@ -72,6 +72,8 @@ included:
 - popping an empty stack reads -1 as an int and 0 as a flex, which is why `for (a; ; c)` never ends;
 - `call` goes four deep, and a fifth nested call is skipped;
 - a message arriving while a script sleeps runs its handler, then the sleep carries on;
+- a message from another script has that script as its sender, as type 9, and passes on the source of the message the
+  sender is working on;
 - handlers are found by message id, so a handler named `activate` runs for `activated`, and the first handler wins;
 - `Sleep` is at least 0.1 seconds.
 

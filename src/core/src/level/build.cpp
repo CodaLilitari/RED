@@ -2,6 +2,7 @@
 
 #include "sed/level/cleave.hpp"
 #include "sed/level/geometry.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/text.hpp"
 #include "exact_orientation.hpp"
 #include "geometry_precision.hpp"
@@ -2967,7 +2968,7 @@ bool sourcePortalsAreValid(const Level& level, const SurfaceRef source)
     for ( std::size_t index = 0; index < sector.surfaces.size(); ++index )
     {
         const auto& face = sector.surfaces[index];
-        if ( !face.adjoin )
+        if ( !face.adjoin || openingStandsAlone(level, SurfaceRef{source.sector, static_cast<std::int32_t>(index)}) )
         {
             continue;
         }

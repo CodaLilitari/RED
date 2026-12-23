@@ -307,7 +307,7 @@ void campaignRoutes(const fs::path& outside)
 void catalogAndDiscovery()
 {
     const std::set<std::string> expected{
-        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_player_view_audit", "sed_fog_check", "sed_fog_profile", "sed_model_lint",
+        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_player_view_audit", "sed_ride_audit", "sed_fog_check", "sed_fog_profile", "sed_model_lint",
         "sed_uv_align_edge", "sed_carve_polygon", "sed_hollow_block", "sed_split_oversized_faces",
         "sed_light_loss_cuts", "sed_cog_wiring_graph", "sed_template_provenance", "sed_mat_convert_16bit", "sed_export_floorplan",
         "sed_thing_resize", "sed_surface_stamp_decal", "sed_terrain_bake_atlas",
@@ -1541,6 +1541,30 @@ void communityParityRoutes()
             check(stringField(call("sed_player_view_audit", requestArgs("level.jkl", request), true), "code")
                     == "outsideWorkspace",
                 std::string("sed_player_view_audit keeps ") + key + " inside the workspace");
+        }
+
+        // sed_ride_audit CLI <-> MCP byte-for-byte parity, with and without a route
+        const auto mcpRide = call("sed_ride_audit", object(R"({"path":"level.jkl"})"));
+        const auto cliRide = sed_agent::runCommand("ride-audit", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpRide) == sed_agent::toJsonString(cliRide)
+                && mcpRide.find("findings") != nullptr && mcpRide.find("notChecked") != nullptr,
+            "sed_ride_audit matches CLI ride-audit output byte-for-byte");
+        const std::string rideRequest = R"({"route":{"points":[[0.5,0.5,0.5],[0.6,0.5,0.5]],"closed":false}})";
+        writeFile(g_workspace / "ride-request.json", rideRequest);
+        Json rideArguments = object(R"({"path":"level.jkl"})");
+        rideArguments.set("request", object(rideRequest));
+        const auto mcpLap = call("sed_ride_audit", rideArguments);
+        const auto cliLap = sed_agent::runCommand(
+            "ride-audit", { (g_workspace / "level.jkl").string(), (g_workspace / "ride-request.json").string() });
+        check(sed_agent::toJsonString(mcpLap) == sed_agent::toJsonString(cliLap)
+                && mcpLap.find("route") != nullptr && mcpLap.find("route")->find("checked")->boolean,
+            "sed_ride_audit rides the same route through both");
+        for ( const char* const outsideFile : { R"({"templateSource":{"path":"../outside.tpl","sha256":"00"}})", R"({"gobs":["../outside.gob"]})",
+                  R"({"resourceRoots":["../outside"]})" } )
+        {
+            rideArguments.set("request", object(outsideFile));
+            check(stringField(call("sed_ride_audit", rideArguments, true), "code") == "outsideWorkspace",
+                "sed_ride_audit keeps the game's files inside the admitted roots");
         }
 
         // The thingLights query goes through sed_query like any other collection.

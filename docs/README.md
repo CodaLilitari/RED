@@ -10,6 +10,8 @@ must also follow [AGENTS.md](../AGENTS.md).
 [walkway clearance](walkway_clearance.md) and the [Lumen-grade craft workflow](lumen_grade_workflow.md) cover lighting
 comparisons, retail draw order, movement-space checks and quantitative level-craft gates.
 [Player view audit](player_view_audit.md) checks a finished level from the places a player can reach.
+[Building a track that swoops can ride](knowledge/levels/swoop_tracks.md) leads through the road builder, the race
+scripts and the ride check.
 [Level fog](level_fog.md) writes and checks the `fog.json` that gives a level distance fog in OpenJKDF2-MotS-Fixes.
 [Thing light places](thing_light_budget.md) counts the Thing lights a frame asks for against the renderer's list of 32.
 

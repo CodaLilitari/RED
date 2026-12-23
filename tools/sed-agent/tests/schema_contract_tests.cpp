@@ -261,6 +261,85 @@ void playerViewAuditContracts()
     check(step.find("default") == nullptr, "the automatic step is described, not given as a number");
 }
 
+void rideAuditContracts()
+{
+    const auto schema = sed_agent::runCommand("schema", { "ride-audit" });
+    fixture(schema, "{}", true, "a ride check needs no settings");
+    fixture(schema, R"({"schemaVersion":1,"inputSha256":")" + std::string(64, 'a')
+            + R"(","route":{"points":[[0,0,0.2],[4,0,0.2]],"closed":false},"vehicles":[3,4],)"
+              R"("vehicle":{"halfWidth":0.2,"nose":0.5,"tail":0.1,"headroom":0.4,"stepUp":0.2,"mountTolerance":0.2},"maxExamples":10,)"
+              R"("resourceRoots":["loose"],"gobs":["map.gob"],"templateSource":"static.tpl"})",
+        true, "every ride check setting is discoverable");
+    for ( const char* route : { R"({"things":[1,2,3]})", R"({"sectors":[0,5],"closed":true})" } )
+    {
+        fixture(schema, std::string(R"({"route":)") + route + "}", true, "a lap may be named by Things or rooms");
+    }
+    fixture(schema, R"({"templateSource":{"path":"static.tpl","sha256":")" + std::string(64, 'b') + R"("}})", true,
+        "ride check templates may be bound to a hash");
+    for ( const char* refused : { R"({"lap":1})", R"({"route":{}})", R"({"route":{"points":[]}})",
+              R"({"route":{"points":[[0,0]]}})", R"({"route":{"things":[1],"sectors":[1]}})", R"({"route":{"things":[1.5]}})",
+              R"({"vehicles":[]})", R"({"vehicle":{"halfWidth":0}})", R"({"vehicle":{"length":1}})",
+              R"({"maxExamples":0})", R"({"maxExamples":65})", R"({"gobs":[""]})" } )
+    {
+        fixture(schema, refused, false, std::string("the ride check schema refuses ") + refused);
+    }
+    const auto& stepUp = property(property(property(property(schema, "properties"), "vehicle"), "properties"), "stepUp");
+    check(stepUp.find("default") && stepUp.find("default")->number == 0.2, "the bike's own sizes are given as defaults");
+}
+
+void roadContracts()
+{
+    const auto schema = sed_agent::runCommand("schema", { "buildRoad" });
+    fixture(schema, R"({"op":"buildRoad","knots":[[0,0,0],[0,12,0]]})", true, "a road needs only its knots");
+    fixture(schema, R"({"op":"buildRoad","knots":[{"at":[0,0,0],"width":3,"height":2,"bankDegrees":-5,"style":0,"straight":true},[0,12,0],[5,20,1]],)"
+                    R"("closed":true,"width":2.6,"height":1.8,"maxTurnDegrees":10,"maxSlopeChange":0.1,"minLength":0.5,"maxLength":3,)"
+                    R"("outdoorSector":4,"listStations":true,"styles":[{"profile":"tube","flare":1.4,)"
+                    R"("floor":{"material":"road.mat","pixelsPerUnit":160,"size":[256,128]},"walls":"rock.mat","ceiling":"rock.mat",)"
+                    R"("curb":"curb.mat","curbHeight":0.12,"fitFloor":true,"open":["left","right","top"],"glass":"pane.mat"}]})",
+        true, "every road setting is discoverable");
+    fixture(schema, R"({"op":"buildRoad","knots":[[0,0,0],[0,12,0]],"startAt":[0,3],"endAt":[7,1]})", true,
+        "a road may begin and end at faces");
+    for ( const char* refused : { R"("knots":[])", R"("knots":[[0,0],[0,5]])", R"("knots":[{"width":2},[0,5,0]])",
+              R"("knots":[[0,0,0],[0,9,0]],"width":0)", R"("knots":[[0,0,0],[0,9,0]],"speed":1)",
+              R"("knots":[[0,0,0],[0,9,0]],"styles":[])", R"("knots":[[0,0,0],[0,9,0]],"styles":[{"profile":"round"}])",
+              R"("knots":[[0,0,0],[0,9,0]],"styles":[{"floor":{"size":[64,64]}}])",
+              R"("knots":[[0,0,0],[0,9,0]],"styles":[{"open":["left","left"]}])",
+              R"("knots":[{"at":[0,0,0],"bankDegrees":60},[0,9,0]])", R"("knots":[{"at":[0,0,0],"straight":1},[0,9,0]])", R"("knots":[[0,0,0],[0,9,0]],"startAt":[0])" } )
+    {
+        fixture(schema, std::string(R"({"op":"buildRoad",)") + refused + "}", false, std::string("the road schema refuses ") + refused);
+    }
+    const auto& width = property(property(schema, "properties"), "width");
+    check(property(width, "default").number == 2.4, "the road's own sizes are given as defaults");
+    fixture(schema, R"({"op":"buildRoad","knots":[[0,0,0],[0,12,0]],"things":[{"template":"lamp"},{"template":"+swrmark","name":"gate",)"
+                    R"("knot":1,"distance":-2,"side":-0.5,"above":0.1,"turn":180,"count":3,"every":4}]})",
+        true, "Things along a road are discoverable");
+    for ( const char* refused : { R"([])", R"([{"name":"lamp"}])", R"([{"template":"lamp","count":0}])", R"([{"template":"lamp","at":3}])" } )
+    {
+        fixture(schema, std::string(R"({"op":"buildRoad","knots":[[0,0,0],[0,12,0]],"things":)") + refused + "}", false,
+            std::string("the road schema refuses the Things ") + refused);
+    }
+}
+
+void raceContracts()
+{
+    const auto swoops = sed_agent::runCommand("schema", { "swoopAssistant" });
+    fixture(swoops, R"({"op":"swoopAssistant","bikes":[3,4]})", true, "swoops need only their bikes");
+    fixture(swoops, R"({"op":"swoopAssistant","bikes":[]})", false, "swoops need a bike");
+    fixture(swoops, R"({"op":"swoopAssistant","bikes":[3],"keys":1})", false, "swoops take nothing else");
+    const auto race = sed_agent::runCommand("schema", { "raceAssistant" });
+    fixture(race, R"({"op":"raceAssistant","line":4})", true, "a race needs only its line");
+    fixture(race, R"({"op":"raceAssistant","line":4,"gates":[5,6],"sprintGates":[7],"plates":[8],"grid":[9],"waters":[10],"waterSize":5,)"
+                  R"("goPost":2,"coursePost":3,"barriers":[{"thing":11,"standsOn":["sprint","free"]}],"laps":3,"sprintLaps":6,)"
+                  R"("reach":1.2,"names":100,"lights":"lights.mat"})",
+        true, "every race setting is discoverable");
+    for ( const char* refused : { R"("gates":[5])", R"("line":-1)", R"("line":4,"gates":[])", R"("line":4,"laps":0)", R"("line":4,"laps":1.5)",
+              R"("line":4,"barriers":[11])", R"("line":4,"barriers":[{"thing":11,"standsOn":["home"]}])", R"("line":4,"speed":9)" } )
+    {
+        fixture(race, std::string(R"({"op":"raceAssistant",)") + refused + "}", false, std::string("the race schema refuses ") + refused);
+    }
+    check(property(property(property(race, "properties"), "laps"), "default").number == 3.0, "the usual number of laps is given");
+}
+
 void levelFogContracts()
 {
     const auto check_ = sed_agent::runCommand("schema", { "fog-check" });
@@ -339,13 +418,16 @@ void focusedContracts()
             name + " has an exact operation discriminator");
         check(schema.find("additionalProperties") != nullptr, name + " explicitly documents unknown-field admission");
     }
-    check(operationNames.size() == 132 && operationNames.contains("makeMotsGeometryCopy")
+    check(operationNames.size() == 137 && operationNames.contains("makeMotsGeometryCopy")
             && operationNames.contains("setExtraBuffers") && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("buildFlowingWater")
             && operationNames.contains("scatterThings") && operationNames.contains("setSpotlight")
             && operationNames.contains("remapAxis")
-            && operationNames.contains("buildArchitecturalRelief") && operationNames.contains("carveWallFixture"),
-        "all 132 patch operations including remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops and the community parity ops are discoverable");
+            && operationNames.contains("buildArchitecturalRelief") && operationNames.contains("carveWallFixture")
+            && operationNames.contains("addOutdoorSector") && operationNames.contains("openOutdoorWindows")
+            && operationNames.contains("buildRoad") && operationNames.contains("swoopAssistant")
+            && operationNames.contains("raceAssistant"),
+        "all 137 patch operations including remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops, outdoor windows, roads, races and the community parity ops are discoverable");
     fixture(sed_agent::runCommand("schema", { "buildArchitecturalRelief" }),
         R"({"op":"buildArchitecturalRelief","sector":0,"surface":0,"mitreAngleDeg":11.25,"pilasters":true,"plinth":true,"cornice":true})",
         true, "buildArchitecturalRelief schema admits valid relief request");
@@ -1577,7 +1659,7 @@ void documentedCountContracts()
 
 int main()
 {
-    try { documentedCountContracts(); patternMatchingContracts(); focusedContracts(); nativeModelContracts(); conversionShaderContracts(); playerViewAuditContracts(); levelFogContracts(); recoveredSourceContracts(); reviewedContracts(); invalidTopics(); cogLinksContracts(); dependencyContracts(); packageContracts(); matCreateContracts(); modelImportContracts(); archiveCreateContracts(); snapshotContracts(); overviewContracts(); }
+    try { documentedCountContracts(); patternMatchingContracts(); focusedContracts(); nativeModelContracts(); conversionShaderContracts(); playerViewAuditContracts(); levelFogContracts(); rideAuditContracts(); roadContracts(); raceContracts(); recoveredSourceContracts(); reviewedContracts(); invalidTopics(); cogLinksContracts(); dependencyContracts(); packageContracts(); matCreateContracts(); modelImportContracts(); archiveCreateContracts(); snapshotContracts(); overviewContracts(); }
     catch ( const std::exception& error ) { check(false, error.what()); }
     catch ( const sed_agent::AgentError& error ) { check(false, error.message); }
     std::cout << "failures=" << failures << '\n';

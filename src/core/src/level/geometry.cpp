@@ -1,6 +1,7 @@
 #include "sed/level/geometry.hpp"
 #include "sed/level/sector_boundary.hpp"
 #include "sed/level/cleave.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/math_utils.hpp"
 #include "geometry_precision.hpp"
 
@@ -1122,6 +1123,36 @@ bool levelUnadjoinSurface(Level& level, const SurfaceRef surface) noexcept
         surfaceClearAdjoinParams(surf);
         surf.adjoin.reset();
         surf.nAdj = -1;
+        return true;
+    }
+
+    const auto closeOpening = [&level](const SurfaceRef ref)
+    {
+        Surface& opening = level.sectors[static_cast<std::size_t>(ref.sector)].surfaces[static_cast<std::size_t>(ref.surface)];
+        surfaceClearAdjoinParams(opening);
+        surfaceCheckIfFloor(opening);
+        opening.adjoin.reset();
+        opening.nAdj = -1;
+    };
+
+    // A closed back may serve many openings. Closing it closes them all.
+    if ( openingStandsAlone(level, surface) && surfaceIsClosedBack(surf) )
+    {
+        while ( const auto opening = levelFindOpeningOnto(level, surface, surface) )
+        {
+            closeOpening(*opening);
+        }
+        return levelReleaseClosedBack(level, surface, surface);
+    }
+    // Closing one of its openings leaves the back to the next one.
+    if ( openingStandsAlone(level, surface) )
+    {
+        closeOpening(surface);
+        const Surface& back = level.sectors[static_cast<std::size_t>(otherRef.sector)].surfaces[static_cast<std::size_t>(otherRef.surface)];
+        if ( back.adjoin == std::optional<SurfaceRef>{ surface } )
+        {
+            (void)levelReleaseClosedBack(level, otherRef, surface);
+        }
         return true;
     }
 
@@ -4024,15 +4055,23 @@ double surfaceDistToPlaneAbs(const Sector& sector, const Surface& surface, const
 
 std::int32_t levelFindSectorForXYZ(const Level& level, const double x, const double y, const double z) noexcept
 {
+    // An outdoor room overlaps the rooms that look into it, so it is the answer only when no other room is.
+    std::int32_t outdoors = -1;
     for (std::size_t i = 0; i < level.sectors.size(); ++i)
     {
-        if (sectorContainsPoint(level.sectors[i], x, y, z))
+        if (!sectorContainsPoint(level.sectors[i], x, y, z))
         {
-            return static_cast<std::int32_t>(i);
+            continue;
         }
+        const auto index = static_cast<std::int32_t>(i);
+        if ( !sectorIsLookedInto(level, index) )
+        {
+            return index;
+        }
+        outdoors = outdoors < 0 ? index : outdoors;
     }
 
-    return -1;
+    return outdoors;
 }
 
 std::int32_t levelFindSectorForThing(const Level& level, const Thing& thing) noexcept

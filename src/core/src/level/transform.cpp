@@ -1,6 +1,7 @@
 #include "sed/level/transform.hpp"
 
 #include "sed/level/geometry.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/text.hpp"
 #include "sed/values.hpp"
 
@@ -527,18 +528,66 @@ void transformSurfaceVertices(Sector& sector, const Surface& surface, const Vert
     }
 }
 
+/** Finds the far faces a transform carries along, as the level was before anything moved. */
+class AdjoinedMates
+{
+public:
+    bool prepare(const Level& level) noexcept
+    {
+        try
+        {
+            standalone_ = StandaloneOpenings(level);
+            return true;
+        }
+        catch ( ... )
+        {
+            return false;
+        }
+    }
+
+    /** The mirror image of `ref`. An opening onto a far face elsewhere has none. */
+    std::optional<SurfaceRef> find(const Level& level, const SurfaceRef ref) const noexcept
+    {
+        const auto& adjoin = level.sectors[static_cast<std::size_t>(ref.sector)]
+                                 .surfaces[static_cast<std::size_t>(ref.surface)].adjoin;
+        if ( !adjoin || !isValidSurfaceIndex(level, *adjoin) || standalone_.contains(ref) )
+        {
+            return std::nullopt;
+        }
+        return adjoin;
+    }
+
+private:
+    StandaloneOpenings standalone_{};
+};
+
 /** Applies a transform to the valid vertices on a surface's adjoined mate. */
 template <typename VertexTransform>
-void transformAdjoinedSurfaceVertices(Level& level, const Surface& surface, const VertexTransform& transform) noexcept
+void transformAdjoinedSurfaceVertices(
+    Level& level, const AdjoinedMates& mates, const SurfaceRef ref, const VertexTransform& transform) noexcept
 {
-    if (!surface.adjoin || !isValidSurfaceIndex(level, *surface.adjoin))
+    const auto mate = mates.find(level, ref);
+    if ( !mate )
     {
         return;
     }
 
-    Sector& adjoinSector = level.sectors[static_cast<std::size_t>(surface.adjoin->sector)];
-    const Surface& adjoinSurface = adjoinSector.surfaces[static_cast<std::size_t>(surface.adjoin->surface)];
+    Sector& adjoinSector = level.sectors[static_cast<std::size_t>(mate->sector)];
+    const Surface& adjoinSurface = adjoinSector.surfaces[static_cast<std::size_t>(mate->surface)];
     transformSurfaceVertices(adjoinSector, adjoinSurface, transform);
+}
+
+/** Applies a transform to the adjoined mates of every surface of one sector. */
+template <typename VertexTransform>
+void transformAdjoinedMatesOfSector(
+    Level& level, const AdjoinedMates& mates, const std::int32_t sectorIndex, const VertexTransform& transform) noexcept
+{
+    const std::size_t count = level.sectors[static_cast<std::size_t>(sectorIndex)].surfaces.size();
+    for ( std::size_t surface = 0; surface < count; ++surface )
+    {
+        transformAdjoinedSurfaceVertices(
+            level, mates, SurfaceRef{ sectorIndex, static_cast<std::int32_t>(surface) }, transform);
+    }
 }
 
 /** Preserves visual texel density when geometry is uniformly scaled. */
@@ -904,7 +953,8 @@ bool levelTranslateSectorsChecked(
     }
 
     SectorRecalcScratch scratch{};
-    if ( !scratch.prepare(level) )
+    AdjoinedMates mates{};
+    if ( !scratch.prepare(level) || !mates.prepare(level) )
     {
         return false;
     }
@@ -924,10 +974,7 @@ bool levelTranslateSectorsChecked(
         }
         Sector& sector = level.sectors[static_cast<std::size_t>(sectorIndex)];
         transformSectorVertices(sector, translate);
-        for (const Surface& surface : sector.surfaces)
-        {
-            transformAdjoinedSurfaceVertices(level, surface, translate);
-        }
+        transformAdjoinedMatesOfSector(level, mates, sectorIndex, translate);
         scratch.recalc(level, sectorIndex);
     }
     return true;
@@ -953,7 +1000,8 @@ bool levelTranslateSurfacesChecked(
         return false;
     }
     SectorRecalcScratch scratch{};
-    if ( !scratch.prepare(level) )
+    AdjoinedMates mates{};
+    if ( !scratch.prepare(level) || !mates.prepare(level) )
     {
         return false;
     }
@@ -972,7 +1020,7 @@ bool levelTranslateSurfacesChecked(
         Sector& sector = level.sectors[static_cast<std::size_t>(ref.sector)];
         const Surface& surface = sector.surfaces[static_cast<std::size_t>(ref.surface)];
         transformSurfaceVertices(sector, surface, translate);
-        transformAdjoinedSurfaceVertices(level, surface, translate);
+        transformAdjoinedSurfaceVertices(level, mates, ref, translate);
         scratch.recalc(level, ref.sector);
     }
     return true;
@@ -1228,7 +1276,8 @@ bool levelRotateSectorsChecked(
     }
 
     SectorRecalcScratch scratch{};
-    if ( !scratch.prepare(level) )
+    AdjoinedMates mates{};
+    if ( !scratch.prepare(level) || !mates.prepare(level) )
     {
         return false;
     }
@@ -1251,10 +1300,7 @@ bool levelRotateSectorsChecked(
         Sector& sector = level.sectors[static_cast<std::size_t>(sectorIndex)];
         transformSectorVertices(sector, rotate);
 
-        for (const Surface& surface : sector.surfaces)
-        {
-            transformAdjoinedSurfaceVertices(level, surface, rotate);
-        }
+        transformAdjoinedMatesOfSector(level, mates, sectorIndex, rotate);
 
         scratch.recalc(level, sectorIndex);
     }
@@ -1277,7 +1323,8 @@ bool levelRotateSurfacesChecked(
     }
 
     SectorRecalcScratch scratch{};
-    if ( !scratch.prepare(level) )
+    AdjoinedMates mates{};
+    if ( !scratch.prepare(level) || !mates.prepare(level) )
     {
         return false;
     }
@@ -1301,7 +1348,7 @@ bool levelRotateSurfacesChecked(
         const Surface& surface = sector.surfaces[static_cast<std::size_t>(ref.surface)];
 
         transformSurfaceVertices(sector, surface, rotate);
-        transformAdjoinedSurfaceVertices(level, surface, rotate);
+        transformAdjoinedSurfaceVertices(level, mates, ref, rotate);
 
         scratch.recalc(level, ref.sector);
     }
@@ -1614,7 +1661,8 @@ bool levelScaleSectorsChecked(
     }
 
     SectorRecalcScratch scratch{};
-    if ( !scratch.prepare(level) )
+    AdjoinedMates mates{};
+    if ( !scratch.prepare(level) || !mates.prepare(level) )
     {
         return false;
     }
@@ -1644,31 +1692,13 @@ bool levelScaleSectorsChecked(
              surfaceIndex < sector.surfaces.size();
              ++surfaceIndex)
         {
-            Surface& surface = sector.surfaces[surfaceIndex];
-            scaleSurfaceTextureOnce(
-                level,
-                scaledSurfaces,
-                SurfaceRef{
-                    sectorIndex,
-                    static_cast<std::int32_t>(surfaceIndex) },
-                sd,
-                scaleTextures);
-
-            if (!surface.adjoin || !isValidSurfaceIndex(level, *surface.adjoin))
+            const SurfaceRef ref{ sectorIndex, static_cast<std::int32_t>(surfaceIndex) };
+            scaleSurfaceTextureOnce(level, scaledSurfaces, ref, sd, scaleTextures);
+            if ( const auto mate = mates.find(level, ref) )
             {
-                continue;
+                scaleSurfaceTextureOnce(level, scaledSurfaces, *mate, sd, scaleTextures);
+                transformAdjoinedSurfaceVertices(level, mates, ref, scale);
             }
-
-            Sector& adjoinSector = level.sectors[static_cast<std::size_t>(surface.adjoin->sector)];
-            Surface& adjoinSurface = adjoinSector.surfaces[static_cast<std::size_t>(surface.adjoin->surface)];
-
-            scaleSurfaceTextureOnce(
-                level,
-                scaledSurfaces,
-                *surface.adjoin,
-                sd,
-                scaleTextures);
-            transformSurfaceVertices(adjoinSector, adjoinSurface, scale);
         }
 
         scratch.recalc(level, sectorIndex);
@@ -1689,7 +1719,8 @@ bool levelScaleSurfacesChecked(
     }
 
     SectorRecalcScratch scratch{};
-    if ( !scratch.prepare(level) )
+    AdjoinedMates mates{};
+    if ( !scratch.prepare(level) || !mates.prepare(level) )
     {
         return false;
     }
@@ -1719,18 +1750,10 @@ bool levelScaleSurfacesChecked(
         scaleSurfaceTextureOnce(
             level, scaledSurfaces, ref, sd, scaleTextures);
 
-        if (surface.adjoin && isValidSurfaceIndex(level, *surface.adjoin))
+        if ( const auto mate = mates.find(level, ref) )
         {
-            Sector& adjoinSector = level.sectors[static_cast<std::size_t>(surface.adjoin->sector)];
-            Surface& adjoinSurface = adjoinSector.surfaces[static_cast<std::size_t>(surface.adjoin->surface)];
-
-            scaleSurfaceTextureOnce(
-                level,
-                scaledSurfaces,
-                *surface.adjoin,
-                sd,
-                scaleTextures);
-            transformSurfaceVertices(adjoinSector, adjoinSurface, scale);
+            scaleSurfaceTextureOnce(level, scaledSurfaces, *mate, sd, scaleTextures);
+            transformAdjoinedSurfaceVertices(level, mates, ref, scale);
         }
 
         scratch.recalc(level, ref.sector);

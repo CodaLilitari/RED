@@ -40,6 +40,27 @@ std::vector<CogTemplateSet> buildCatalog()
                 "bike's swp_ram COG)" },
             { "swp_ram.cog", "placed", "aux (this bike's swp_aux COG). The aux and ram COGs must name each other." } },
         { "swphands", "swpcam", "+swpgunroot", "swp_classic", "+swpbolt", "+swpshard2", "+swpshard1", "+swpboom" }, kCredits });
+    out.push_back(CogTemplateSet{ "swoop-race", "Swoop race (laps, grid, boost plates, results)", "race",
+        "single player and multiplayer",
+        "Turns a road into a race track for the player swoops, whose own scripts stay as they are. Riding over the line starts a "
+        "time trial with split times against the rider's best lap. A post starts a race: countdown, places on the grid, laps, "
+        "and in multiplayer the running order and the result. Boost plates, warnings for a missed gate or the wrong way, and a "
+        "swoop for whoever wrecked his. A second post switches to a sprint course and to free roam and moves up to four "
+        "barriers. Lines, gates, plates and grid boxes are +swrmark Things: their places and headings count.",
+        { { "swr_lap.cog", "placed",
+              "One per level. fleet is the level's swp_fleet COG; line the start and finish. gates, sprint, pads, slots and waters "
+              "say how many gate, alt, pad, slot and water markers follow. A gate counts reach units to each side. Near a water "
+              "marker no place is remembered to come back to. names is the number of the first gate name in cogStrings.uni "
+              "(COG_00100 is 100), the sprint's after the main course's; 0 prints numbers. lights is a texture with seven cels: "
+              "dark, five of the countdown, go." },
+            { "swr_race.cog", "placed",
+                "One per level. goPost and coursePost are Things a player uses. sprint is 1 when the level has a sprint "
+                "course. raised0, raised1 and raised2 say which barriers stand on the main course, on the sprint and in free roam: 1 "
+                "for bar0, 2 for bar1, 4 for bar2, 8 for bar3, added up. A barrier stands at its frame 0 and lies at frame 1. "
+                "swoops says how many bikes follow." } },
+        { "swpcam", "+swrmark" },
+        "Red wrote these for Andrei's Swoop! SE tracks (December 2026), after Vespera's race script and the podium of Swoop! 1.0. "
+        "They drive RED's swoop scripts by Lily, Coda and Andrei." });
     out.push_back(CogTemplateSet{ "swoop-enemy-pursuit", "Enemy swoop pursuit", "enemy", "single player",
         "A Tusken already mounted on a Classic swoop. It wakes when the player comes into sight within wakeDistance, "
         "enters wakeSector within range, or damages it; holds still while its startup animation plays; follows up to "

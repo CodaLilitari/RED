@@ -4,6 +4,7 @@
 #include "sed/assets/current_archive_snapshot.hpp"
 #include "sed/assets/tpl.hpp"
 #include "sed/binary_reader.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/text.hpp"
 
 #include <algorithm>
@@ -149,7 +150,16 @@ struct Resolver
             refuse("invalid adjoin destination");
         }
         const auto& other = faces[static_cast<std::size_t>(ref.surface)];
-        if ( other.adjoin != SurfaceRef{static_cast<std::int32_t>(sector), static_cast<std::int32_t>(faceIndex)} )
+        const SurfaceRef self{static_cast<std::int32_t>(sector), static_cast<std::int32_t>(faceIndex)};
+        if ( openingStandsAlone(level, self) )
+        {
+            if ( !surfaceIsClosedBack(face) && (face.adjoinFlags & SAF_BlockLight) == 0 )
+            {
+                components[component(destination)] = component(sector);
+            }
+            return;
+        }
+        if ( other.adjoin != self )
         {
             refuse("nonreciprocal adjoin in dependency geometry");
         }

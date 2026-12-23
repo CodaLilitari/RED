@@ -200,7 +200,7 @@ inspect:
     if (subject<0) return;
     if (GetThingType(subject)!=10) return;
     if ((GetThingFlags(subject)&0x80202)!=0) return;
-    if (GetThingHealth(subject)<=0) return;
+    if ((subject==GetLocalPlayerThing()) && (GetThingHealth(subject)<=0)) return;
     if (GetPhysicsFlags(subject)==-1) return;
     delta=VectorSub(GetThingPos(subject),GetThingPos(fan));
     if ((VectorDot(delta,axis)<frontMin)||(VectorDot(delta,axis)>frontMax)) return;

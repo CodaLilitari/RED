@@ -2,6 +2,7 @@
 
 #include "sed/level/geometry.hpp"
 #include "sed/level/lighting_layers.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/level/thing.hpp"
 #include "sed/text.hpp"
 
@@ -637,6 +638,46 @@ struct RayDirectWork
     }
 };
 
+/**
+ * How light treats windows that share one far face. The far face is a wall
+ * wherever it is, and its room is one that light finds only from the windows'
+ * side.
+ */
+class SharedWindows
+{
+public:
+    explicit SharedWindows(const Level& level)
+        : standalone_(level), lookedInto_(level.sectors.size(), false)
+    {
+        for ( std::size_t sector = 0; sector < level.sectors.size(); ++sector )
+        {
+            for ( const Surface& surface : level.sectors[sector].surfaces )
+            {
+                lookedInto_[sector] = lookedInto_[sector] || isWall(level, static_cast<std::int32_t>(sector), surface);
+            }
+        }
+    }
+
+    /** True for an adjoined face of `sector` that stops light all the same. */
+    bool isWall(const Level& level, const std::int32_t sector, const Surface& surface) const noexcept
+    {
+        return surfaceIsClosedBack(surface)
+            && standalone_.contains(SurfaceRef{ sector,
+                static_cast<std::int32_t>(&surface - level.sectors[static_cast<std::size_t>(sector)].surfaces.data()) });
+    }
+
+    /** True when a path from `sector` may exist only as a path back to it. */
+    bool isLookedInto(const std::int32_t sector) const noexcept
+    {
+        return sector >= 0 && static_cast<std::size_t>(sector) < lookedInto_.size()
+            && lookedInto_[static_cast<std::size_t>(sector)];
+    }
+
+private:
+    StandaloneOpenings standalone_{};
+    std::vector<bool> lookedInto_{};
+};
+
 struct SkyRay
 {
     bool reachesSky{};
@@ -650,6 +691,7 @@ struct SkyRay
 // sector, so a ray that passes close to a portal's corner is not lost.
 SkyRay traceToSky(
     const Level& level,
+    const SharedWindows& windows,
     std::int32_t sectorIndex,
     const TVector& from,
     const TVector& direction,
@@ -704,7 +746,7 @@ SkyRay traceToSky(
             ray.water.cross(sector, (leftAt - enteredAt) * kLength);
         }
         enteredAt = leftAt;
-        if (exit->adjoin)
+        if (exit->adjoin && !windows.isWall(level, sectorIndex, *exit))
         {
             if ((exit->adjoinFlags & SAF_BlockLight) != 0)
             {
@@ -761,6 +803,7 @@ bool calcLightingNewImpl(
         return false;
     }
 
+    const SharedWindows windows(level);
     // Suns, anchors and multiply lights follow Light Baker's conventions and
     // are not point lights.
     const SedLight* anchor = nullptr;
@@ -792,11 +835,17 @@ bool calcLightingNewImpl(
                 }
                 const auto& sector = level.sectors[i];
                 work->charge(1 + sector.surfaces.size());
-                if ( sectorContainsPoint(sector, light.position.x, light.position.y, light.position.z) )
+                if ( !sectorContainsPoint(sector, light.position.x, light.position.y, light.position.z) )
                 {
-                    light.mark = static_cast<std::int32_t>(i);
+                    continue;
+                }
+                const auto index = static_cast<std::int32_t>(i);
+                if ( !windows.isLookedInto(index) )
+                {
+                    light.mark = index;
                     break;
                 }
+                light.mark = light.mark < 0 ? index : light.mark;
             }
         }
         else
@@ -978,16 +1027,9 @@ bool calcLightingNewImpl(
         {
             work->query = RayDirectWork::maxQuery;
         }
-        portalPath.clear();
-        ++currentPortalVisitGeneration;
-        if (currentPortalVisitGeneration == 0u)
-        {
-            std::fill(portalVisitGeneration.begin(), portalVisitGeneration.end(), 0u);
-            currentPortalVisitGeneration = 1u;
-        }
-        const TVector toSource = source.Sub(vx.x, vx.y, vx.z);
         const TVector corner{ vx.x, vx.y, vx.z };
-        auto walk = [&](auto&& self, const std::int32_t viaSectorIndex, const std::size_t depth) -> bool
+        auto walk = [&](auto&& self, const TVector& from, const TVector& to, const std::int32_t goalSector,
+                        const std::int32_t viaSectorIndex, const std::size_t depth) -> bool
         {
             if (!continueLightingWork())
             {
@@ -1003,7 +1045,7 @@ bool calcLightingNewImpl(
                 work->depth(depth);
                 work->visit(1);
             }
-            if (viaSectorIndex == targetSector)
+            if (viaSectorIndex == goalSector)
             {
                 return true;
             }
@@ -1031,12 +1073,12 @@ bool calcLightingNewImpl(
                 {
                     continue;
                 }
-                if ((portal.adjoinFlags & SAF_BlockLight) != 0)
+                if ((portal.adjoinFlags & SAF_BlockLight) != 0 || windows.isWall(level, viaSectorIndex, portal))
                 {
                     continue;
                 }
 
-                if (toSource.Dot(portal.normal) <= -0.0001)
+                if (from.Sub(to).Dot(portal.normal) <= -0.0001)
                 {
                     continue;
                 }
@@ -1045,16 +1087,16 @@ bool calcLightingNewImpl(
                 {
                     work->visit(portal.vertices.size());
                 }
-                if (!surfaceIsCrossed(viaSec, portal, source.x, source.y, source.z, vx.x, vx.y, vx.z))
+                if (!surfaceIsCrossed(viaSec, portal, from.x, from.y, from.z, to.x, to.y, to.z))
                 {
                     continue;
                 }
 
                 if (record)
                 {
-                    portalPath.emplace_back(segmentPlaneParameter(viaSec, portal, source, corner), portal.adjoin->sector);
+                    portalPath.emplace_back(segmentPlaneParameter(viaSec, portal, from, to), portal.adjoin->sector);
                 }
-                if (self(self, portal.adjoin->sector, depth + 1))
+                if (self(self, from, to, goalSector, portal.adjoin->sector, depth + 1))
                 {
                     return true;
                 }
@@ -1066,7 +1108,37 @@ bool calcLightingNewImpl(
 
             return false;
         };
-        return walk(walk, sourceSector, 0);
+        const auto startWalk = [&](const TVector& from, const TVector& to, const std::int32_t fromSector,
+                                   const std::int32_t goalSector)
+        {
+            portalPath.clear();
+            ++currentPortalVisitGeneration;
+            if (currentPortalVisitGeneration == 0u)
+            {
+                std::fill(portalVisitGeneration.begin(), portalVisitGeneration.end(), 0u);
+                currentPortalVisitGeneration = 1u;
+            }
+            return walk(walk, from, to, goalSector, fromSector, 0);
+        };
+        if ( startWalk(source, corner, sourceSector, targetSector) )
+        {
+            return true;
+        }
+        // A room that is only looked into has no way out through its windows,
+        // so the path from a light in it is found from the corner instead.
+        if ( !windows.isLookedInto(sourceSector) || !startWalk(corner, source, targetSector, sourceSector) )
+        {
+            return false;
+        }
+        // The path runs from the corner. Turn it round to run from the source.
+        std::int32_t entered = targetSector;
+        for ( auto& [crossedAt, nextSector] : portalPath )
+        {
+            crossedAt = 1.0 - crossedAt;
+            std::swap(entered, nextSector);
+        }
+        std::reverse(portalPath.begin(), portalPath.end());
+        return true;
     };
     // The water the segment from the source to the corner crosses, along the
     // path the last recorded walk found.
@@ -1406,7 +1478,8 @@ bool calcLightingNewImpl(
                     }
                     const Vertex& vx = sector.vertices[static_cast<std::size_t>(vi)];
                     const SkyRay ray = traceToSky(
-                        level, selectedSectorIndex, TVector{ vx.x, vx.y, vx.z }, sun.direction, options.waterAbsorption, work);
+                        level, windows, selectedSectorIndex, TVector{ vx.x, vx.y, vx.z }, sun.direction, options.waterAbsorption,
+                        work);
                     if (!ray.reachesSky)
                     {
                         continue;
@@ -2308,25 +2381,22 @@ MotsArchLightingBakeResult levelCalcMotsArchLighting(
         }
         return true;
     };
-    const auto lightCanReach = [&](const std::int32_t sourceSector,
-                                   const std::int32_t targetSector,
-                                   const TVector& lightPosition,
-                                   const TVector& vertex,
-                                   const TVector& lightToVertex)
+    const SharedWindows windows(level);
+    const auto pathExists = [&](const std::int32_t fromSector,
+                                const std::int32_t goalSector,
+                                const TVector& from,
+                                const TVector& to)
     {
-        if (sourceSector == targetSector)
-        {
-            return true;
-        }
         ++currentPortalVisitGeneration;
         if (currentPortalVisitGeneration == 0u)
         {
             std::fill(portalVisitGeneration.begin(), portalVisitGeneration.end(), 0u);
             currentPortalVisitGeneration = 1u;
         }
+        const TVector toStart = from.Sub(to);
         portalPending.clear();
-        portalPending.push_back(sourceSector);
-        portalVisitGeneration[static_cast<std::size_t>(sourceSector)] =
+        portalPending.push_back(fromSector);
+        portalVisitGeneration[static_cast<std::size_t>(fromSector)] =
             currentPortalVisitGeneration;
         while (!portalPending.empty())
         {
@@ -2336,7 +2406,7 @@ MotsArchLightingBakeResult levelCalcMotsArchLighting(
             }
             const std::int32_t viaSectorIndex = portalPending.back();
             portalPending.pop_back();
-            if (viaSectorIndex == targetSector)
+            if (viaSectorIndex == goalSector)
             {
                 return true;
             }
@@ -2345,11 +2415,12 @@ MotsArchLightingBakeResult levelCalcMotsArchLighting(
             {
                 if (!portal.adjoin || portal.vertices.empty()
                     || (portal.adjoinFlags & SAF_BlockLight) != 0
-                    || lightToVertex.Dot(portal.normal) <= -0.0001
+                    || windows.isWall(level, viaSectorIndex, portal)
+                    || toStart.Dot(portal.normal) <= -0.0001
                     || !surfaceIsCrossed(
                         viaSector, portal,
-                        lightPosition.x, lightPosition.y, lightPosition.z,
-                        vertex.x, vertex.y, vertex.z))
+                        from.x, from.y, from.z,
+                        to.x, to.y, to.z))
                 {
                     continue;
                 }
@@ -2367,6 +2438,17 @@ MotsArchLightingBakeResult levelCalcMotsArchLighting(
             }
         }
         return false;
+    };
+    const auto lightCanReach = [&](const std::int32_t sourceSector,
+                                   const std::int32_t targetSector,
+                                   const TVector& lightPosition,
+                                   const TVector& vertex)
+    {
+        // As above, a light in a room that is only looked into is found from the vertex.
+        return sourceSector == targetSector
+            || pathExists(sourceSector, targetSector, lightPosition, vertex)
+            || (!cancelled && windows.isLookedInto(sourceSector)
+                && pathExists(targetSector, sourceSector, vertex, lightPosition));
     };
 
     // Validate candidate light output and calculate one independent result per
@@ -2438,8 +2520,7 @@ MotsArchLightingBakeResult levelCalcMotsArchLighting(
                                 bakeLight.sector,
                                 ownerSector,
                                 light.position,
-                                vertex,
-                                TVector{ dx, dy, dz }))
+                                vertex))
                         {
                             if (cancelled)
                             {
