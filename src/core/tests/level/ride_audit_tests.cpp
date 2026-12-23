@@ -545,6 +545,8 @@ void testLayers()
     RideAuditOptions options{};
     options.route = ring.route;
     options.vehicles = { 1 };
+    // Inside so thin a layer the bike lies too low for a rider. Here only the walls around it matter.
+    options.vehicle.mountTolerance = 0.1;
     const auto report = levelAuditRide(ring.level, options);
     check(report.findings.empty() && report.routeComplete, "a road in thin layers: " + codes(report));
     check(report.routeMinHeadroom > 2.0 && report.routeMinWidth > 2.0, "height and width are those of both rooms together");
@@ -603,13 +605,14 @@ void testRiders()
 
 void testVehicles()
 {
-    const auto withBike = [](const TVector& position, const std::int32_t sector, const bool named)
+    const auto withBike = [](const TVector& position, const std::int32_t sector, const bool named, const RideVehicle& size = {})
     {
         Ring ring = makeRing();
         addTemplate(ring.level, "swoop0", { { "type", "cog" }, { "collide", "3" } });
         addThing(ring.level, "swoop0", sector, position);
         RideAuditOptions options{};
         options.route = ring.route;
+        options.vehicle = size;
         if ( named )
         {
             options.vehicles = { 1 };
@@ -659,6 +662,18 @@ void testVehicles()
         const auto report = levelAuditRide(slope.level, options);
         check(report.findings.empty(), "a bike at the foot of a slope: " + codes(report));
     }
+    // A standing rider's middle is 0.12 above the ground, and the swoop takes him only when it is level with him.
+    for ( const double height : { 0.02, 0.3 } )
+    {
+        const auto tilted = withBike({ 3.0, 2.0, height }, 0, true);
+        check(find(tilted, "vehicleNotLevel") && tilted.findings.size() == 1
+                && find(tilted, "vehicleNotLevel")->message.find("0.08 to 0.16") != std::string::npos,
+            "a bike too low or too high to mount: " + codes(tilted));
+    }
+    check(withBike({ 3.0, 2.0, 0.15 }, 0, true).findings.empty(), "a bike a little higher than its rider is fine");
+    RideVehicle patient{};
+    patient.mountTolerance = 0.22;
+    check(withBike({ 3.0, 2.0, 0.3 }, 0, true, patient).findings.empty(), "other scripts may take a rider from further below");
     const auto air = withBike({ 3.0, 2.0, 1.5 }, 0, true);
     check(find(air, "vehicleOffGround"), "a bike in the air: " + codes(air));
     const auto lost = withBike({ 3.0, 2.0, 30.0 }, 0, true);

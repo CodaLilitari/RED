@@ -42,6 +42,8 @@ constexpr double kLongestJump = 10.0;
 constexpr double kSkin = 1.0e-6;
 // The bike's middle hovers this far above the highest step it climbs.
 constexpr double kHover = 0.02;
+// How far a standing player's middle is above the ground, measured with JK's own player in OpenJKDF2.
+constexpr double kStandingHeight = 0.12;
 constexpr double kSamePlane = 1.0e-2;
 constexpr double kOutlineGap = 1.0e-3;
 constexpr std::size_t kMaxRoomsPerMove = 4096;
@@ -675,6 +677,13 @@ private:
             const TVector ahead{ -std::sin(yaw), std::cos(yaw), 0.0 };
             const TVector right{ ahead.y, -ahead.x, 0.0 };
             const RideVehicle& size = options_.vehicle;
+            if ( std::abs(position.z - ground.z - kStandingHeight) > size.mountTolerance + kSkin )
+            {
+                add("vehicleNotLevel", RideSeverity::Warning,
+                    "Nobody can mount this swoop: its middle has to be " + shortNumber(kStandingHeight - size.mountTolerance) + " to "
+                        + shortNumber(kStandingHeight + size.mountTolerance) + " above the ground, level with a standing rider's.",
+                    placeOf(index, bike));
+            }
             const Station middle = lifted(bike.sector, position, std::max(position.z, ground.z + size.stepUp));
             for ( const TVector& reach : { ahead * size.nose, ahead * -size.tail, right * size.halfWidth, right * -size.halfWidth } )
             {

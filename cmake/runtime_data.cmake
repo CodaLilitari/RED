@@ -22,6 +22,8 @@ set(SED_RUNTIME_DATA_FILES
   cog_templates/swp_fleet.cog
   cog_templates/swp_ram.cog
   cog_templates/swp_ride.cog
+  cog_templates/swr_lap.cog
+  cog_templates/swr_race.cog
   cog_templates/dm_fleet.cog
   cog_templates/dm_ride.cog
   cog_templates/dm_move.cog

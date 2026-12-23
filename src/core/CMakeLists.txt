@@ -65,6 +65,7 @@ add_library(sed_core
   src/level/ride_audit.cpp
   src/level/outdoor_windows.cpp
   src/level/road_builder.cpp
+  src/level/race_assistants.cpp
   src/level/recipes.cpp
   src/level/sector_import_export.cpp
   src/level/model_sector_clip.cpp
@@ -345,6 +346,7 @@ add_executable(sed_core_tests
   tests/assets/cog_preflight_tests.cpp
   tests/assets/cog_compiler_tests.cpp
   tests/assets/cog_runtime_tests.cpp
+  tests/assets/swoop_race_script_tests.cpp
   tests/assets/model_hierarchy_tests.cpp
   tests/assets/cog_template_library_tests.cpp
   tests/assets/snd_tests.cpp
@@ -373,6 +375,7 @@ endif()
 add_test(NAME sed_core_tests COMMAND sed_core_tests)
 add_test(NAME sed_cog_compiler_tests COMMAND sed_core_tests --cog-compiler)
 add_test(NAME sed_cog_runtime_tests COMMAND sed_core_tests --cog-runtime)
+add_test(NAME sed_swoop_race_script_tests COMMAND sed_core_tests --swoop-race-script)
 add_test(NAME sed_gameplay_assistants_tests COMMAND sed_core_tests --gameplay-assistants)
 add_executable(sed_panel_switch_tests tests/level/panel_switch_tests.cpp)
 target_include_directories(sed_panel_switch_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -701,6 +704,12 @@ add_executable(sed_road_builder_tests tests/level/road_builder_tests.cpp)
 target_link_libraries(sed_road_builder_tests PRIVATE sed_core)
 add_test(NAME sed_road_builder COMMAND sed_road_builder_tests)
 set_tests_properties(sed_road_builder PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_race_assistants_tests tests/level/race_assistants_tests.cpp)
+target_link_libraries(sed_race_assistants_tests PRIVATE sed_core)
+target_compile_definitions(sed_race_assistants_tests PRIVATE RED_COG_TEMPLATES="${SED_REPO_ROOT}/data/cog_templates")
+add_test(NAME sed_race_assistants COMMAND sed_race_assistants_tests)
+set_tests_properties(sed_race_assistants PROPERTIES LABELS "unit;level;cog" TIMEOUT 60)
 
 add_executable(sed_craft_audit_tests tests/level/craft_audit_tests.cpp)
 target_link_libraries(sed_craft_audit_tests PRIVATE sed_core)

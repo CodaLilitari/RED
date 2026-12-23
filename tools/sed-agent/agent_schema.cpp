@@ -4,6 +4,7 @@
 #include "agent_ride_audit.hpp"
 #include "agent_road_operations.hpp"
 #include "agent_schema.hpp"
+#include "sed/level/race_assistants.hpp"
 #include "sed/level/ray_lighting.hpp"
 #include "sed/level/ride_audit.hpp"
 #include "sed/level/road_builder.hpp"
@@ -1128,6 +1129,36 @@ Json operationShape(const std::string_view name)
             { "things", array(std::move(thing), 1, kMaxRoadThings) } },
             { "knots" });
     }
+    if ( name == "swoopAssistant" )
+        return object({ { "bikes", described(array(index(), 1, sed::level::kMaxLevelSwoops), "Parked swp_classic Things.") } }, { "bikes" });
+    if ( name == "raceAssistant" )
+    {
+        using namespace sed::level;
+        const RaceAssistantRequest standard{};
+        const auto withDefault = [](Json rule, const double value)
+        {
+            rule.set("default", Json::makeNumber(value));
+            return rule;
+        };
+        Json courses = array(enumeration({ "main", "sprint", "free" }), 1, 3);
+        courses.set("uniqueItems", Json::makeBool(true));
+        return object({ { "line", described(index(), "Start and finish. This and every place below is a marker Thing.") },
+            { "gates", described(array(index(), 1, kMaxRaceGates), "In lap order, without the line.") },
+            { "sprintGates", described(array(index(), 1, kMaxRaceSprintGates), "Gates of a second, shorter course.") },
+            { "plates", described(array(index(), 1, kMaxRacePlates), "Boost plates.") },
+            { "grid", described(array(index(), 1, kMaxRaceGrid), "Starting places, best first.") },
+            { "waters", described(array(index(), 1, kMaxRaceWaters), "Places near which nobody is set down again after a wreck.") },
+            { "waterSize", withDefault(numeric(0.1, 100), standard.waterSize) },
+            { "goPost", described(index(), "The Thing that riders use to start a race.") },
+            { "coursePost", described(index(), "The Thing that switches between the main course, the sprint and free roam.") },
+            { "barriers", array(object({ { "thing", described(index(), "Stands at its first path frame and is out of the way at its second.") },
+                { "standsOn", std::move(courses) } }, { "thing", "standsOn" }), 1, kMaxRaceBarriers) },
+            { "laps", withDefault(numeric(1, 99, true), standard.laps) }, { "sprintLaps", withDefault(numeric(1, 99, true), standard.sprintLaps) },
+            { "reach", withDefault(numeric(0.1, 50), standard.reach) },
+            { "names", described(numeric(0, 99999, true), "Number of the first gate's name in cogStrings.uni. Without it gates have numbers.") },
+            { "lights", described(text(1, 31), "Texture of the starting lights with seven cels: dark, five of the countdown, go.") } },
+            { "line" });
+    }
     if ( name == "buildFlowingWater" )
         return object({ { "sectors", array(index(), 1, 256) }, { "thrustSpeed", numeric(0, 100) },
             { "surfaceScrollSpeed", numeric(0, 100) },
@@ -1331,6 +1362,8 @@ const std::vector<StoredOperation>& operations()
             "addOutdoorSector{min+max|margin,sectors?,sideMaterial?,topMaterial?,groundMaterial?,sky?,ambient?}",
             "openOutdoorWindows{outdoorSector,surfaces|sectors,sides?,top?,glassMaterial?,passShots?,backSurface?}",
             "buildRoad{knots,closed?,width?,height?,styles?,maxTurnDegrees?,maxSlopeChange?,minLength?,maxLength?,outdoorSector?,startAt?,endAt?,things?,listStations?}",
+            "swoopAssistant{bikes}",
+            "raceAssistant{line,gates?,sprintGates?,plates?,grid?,waters?,waterSize?,goPost?,coursePost?,barriers?,laps?,sprintLaps?,reach?,names?,lights?}",
         };
         std::vector<StoredOperation> result;
         result.reserve(std::size(descriptors));
@@ -2500,7 +2533,8 @@ Json rideAuditRequestSchema()
             { "nose", size(bike.nose, "Length ahead of the bike's centre.") },
             { "tail", size(bike.tail, "Length behind the bike's centre.") },
             { "headroom", size(bike.headroom, "Free height above the ground for the seated rider.") },
-            { "stepUp", size(bike.stepUp, "The highest ledge the bike climbs.") } }),
+            { "stepUp", size(bike.stepUp, "The highest ledge the bike climbs.") },
+            { "mountTolerance", size(bike.mountTolerance, "How much higher or lower than its rider a parked bike may be.") } }),
             "Sizes in game units. The defaults are those of RED's bikes.") },
         { "maxExamples", std::move(examples) },
         { "resourceRoots", described(array(text(1)), "Folders with the game's files, for jkl/static.jkl.") },

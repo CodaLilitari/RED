@@ -31,7 +31,7 @@ struct CogTemplateSet
 {
     std::string id{};
     std::string title{};
-    /** "vehicle", "enemy" or "item". */
+    /** "vehicle", "enemy", "item" or "race". */
     std::string kind{};
     /** "single player", or "single player and multiplayer". */
     std::string modes{};

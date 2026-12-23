@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **135 patch operations, 132 `red-agent` CLI commands and 130 `red-mcp` tools.**
+- **137 patch operations, 132 `red-agent` CLI commands and 130 `red-mcp` tools.**
 - **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
   a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
   share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original
@@ -17,6 +17,11 @@
 - **Roads.** `buildRoad` turns a list of places into a road of convex rooms along a smooth line: box, canyon, arch or tube,
   banked bends, curbs, textures that run on without a break, windows onto an outdoor room, and closed loops without a
   seam. It opens into existing rooms and reports headings for gates and signs. [Roads](docs/agent_workflow.md#roads)
+- **Race scripts.** The `swoop-race` set in the COG template library adds laps, split times, a starting grid, boost
+  plates, results and a sprint course to any road, for one player or several. It works with the library's swoops as they
+  are. `swoopAssistant` and `raceAssistant` place and wire the scripts, and `buildRoad` sets down bikes, gates and lamps by
+  their distance along the road. [Swoops and races](docs/agent_workflow.md#swoops-and-races) ·
+  [COG templates](docs/cog_templates.md)
 - **Can this level be raced?** `ride-audit` (`sed_ride_audit`) checks a level against the rules of RED's swoop scripts:
   openings that the swoop takes for walls, faces that let players fall out of the level, unmarked ground, player starts
   and parked bikes. Given a lap, it also rides it and reports ledges, low ceilings, narrow places, gaps and missing

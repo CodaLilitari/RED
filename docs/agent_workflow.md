@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 135 patch operations and 132 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 137 patch operations and 132 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -1199,7 +1199,7 @@ unbroken over many faces.
 
 ### Player view audit
 
-`red-agent` and `red-mcp` now expose **135 patch operations, 132 CLI commands, and 130 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **137 patch operations, 132 CLI commands, and 130 named MCP tools** (`100%`
 CLI↔MCP parity). `player-view-audit` (`sed_player_view_audit`) walks a JK or MotS level from its player starts and
 reports what a player meets there: models they can see through or get inside, walls that do not stop them, pickups on
 one spot and stored light that is lost with distance. Run it after `validate` and before packaging, with the level's
@@ -1306,6 +1306,47 @@ A request with a wrong field or type is refused as `roadInvalid`, a road that ca
 reason and the place, such as a bend that is tighter than half the road's width. New rooms have no lights. Light and bake
 them like any others.
 
+### Swoops and races
+
+Two operations place RED's own swoop and race scripts and wire them to the Things and to one another.
+
+- `swoopAssistant {bikes}` makes parked bikes rideable. `bikes` are Things of the template `swp_classic`. Each gets its
+  controller and two helpers with trigger numbers of its own, and the level gets the one `swp_fleet.cog` that all share.
+- `raceAssistant {line, gates?, sprintGates?, plates?, grid?, waters?, waterSize?, goPost?, coursePost?, barriers?, laps?,
+  sprintLaps?, reach?, names?, lights?}` adds the race. `line`, `gates`, `sprintGates`, `plates`, `grid` and `waters` are
+  `+swrmark` markers, in lap order, each looking the way it is passed. The posts are any Things a player can use. A barrier is
+  `{thing, standsOn}`: a Thing with two path frames that stands at the first on the courses named (`main`, `sprint`, `free`) and
+  is out of the way at the second on the others. `schema raceAssistant` lists the limits and defaults, and
+  [the template library](cog_templates.md) says what each place does.
+
+Both report the new `cogs` and `warnings`, such as a race without gates. A malformed request is refused as `raceInvalid`.
+The scripts and the templates come from the library: `cog-template-write swoop-player <project>` and
+`cog-template-write swoop-race <project>` copy them, and `importTemplates` brings their rows into the level.
+
+A track with two bikes, a grid, three gates, a boost plate and a starting post. The Things are numbered in the order of the
+list, here from 0:
+
+```json
+{
+  "schemaVersion": 1,
+  "inputSha256": "<level hash>",
+  "operations": [
+    { "op": "buildRoad", "closed": true, "width": 2.6, "knots": [[-12, -8, 0], [12, -8, 0], [12, 8, 0], [-12, 8, 0]],
+      "things": [
+        { "template": "swp_classic", "name": "bike", "distance": 2, "side": -0.6, "above": 0.1 },
+        { "template": "swp_classic", "name": "bike", "distance": 2, "side": 0.6, "above": 0.1 },
+        { "template": "+swrmark", "name": "line", "distance": 8, "above": 0.1 },
+        { "template": "+swrmark", "name": "gate", "distance": 24, "above": 0.1, "count": 3, "every": 16 },
+        { "template": "+swrmark", "name": "place", "distance": 7, "side": -0.6, "above": 0.15 },
+        { "template": "+swrmark", "name": "place", "distance": 7, "side": 0.6, "above": 0.15 },
+        { "template": "+swrmark", "name": "plate", "distance": 40, "above": 0.05 },
+        { "template": "console", "name": "go", "distance": 0, "side": -1, "above": 0.2, "turn": 180 }] },
+    { "op": "swoopAssistant", "bikes": [0, 1] },
+    { "op": "raceAssistant", "line": 2, "gates": [3, 4, 5], "grid": [6, 7], "plates": [8], "goPost": 9 }
+  ]
+}
+```
+
 ### Check whether a level can be ridden
 
 `ride-audit <level> [request.json|-]` (`sed_ride_audit`) checks a JK or MotS level against the rules of RED's swoop
@@ -1320,7 +1361,7 @@ the lap in steps of 0.2 at riding height. `schema ride-audit` gives the exact re
 |---|---|
 | `route` | Exactly one of `points` (`[x, y, z]` a little above the road), `things` (such as checkpoints) or `sectors`, in lap order, 1–4096 of them. `closed` (default `true`) returns to the first. Between far-apart places the ride takes the shortest way through openings |
 | `vehicles` | Thing numbers of the parked bikes. Without it they are read from placed `swp_ride.cog` scripts |
-| `vehicle` | Other sizes: `halfWidth`, `nose`, `tail`, `headroom`, `stepUp` |
+| `vehicle` | Other sizes: `halfWidth`, `nose`, `tail`, `headroom`, `stepUp`, and `mountTolerance`, how much higher or lower than its rider a parked bike may be |
 | `resourceRoots`, `gobs`, `templateSource` | Where the game's own Thing templates come from. `templateSource` is a path or `{path, sha256}`. Without them, riders and templates that the level itself does not describe are listed as unchecked |
 | `maxExamples` | Places listed for each finding, 1–64, default 5 |
 
@@ -1331,7 +1372,7 @@ different faces, Things or rooms, not of steps. `notChecked` says in plain words
 | Severity | Codes |
 |---|---|
 | `error`: riding fails, or the game can crash | `startOutside`, `riderCannotMount`, `vehicleMissing`, `vehicleOutside`, `faceWithoutCollision`, `windowLetsPlayersOut`, `routePointOutside`, `noWay`, `noGround`, `openingClosed`, `openingUnderwater`, `ledge`, `wallInTheWay`, `groundTooSteep`, `lowCeiling`, `tooNarrow`; on the route also `openingMarkedSolid`, and `floorNotMarked` uphill |
-| `warning`: probably not meant | `openingMarkedSolid`, `floorNotMarked`, `bigDrop`, `jump`, `thingInTheWay`, `vehicleOffGround`, `vehicleInWall`, `vehicleOutOfReach`, `templateMissing` |
+| `warning`: probably not meant | `openingMarkedSolid`, `floorNotMarked`, `bigDrop`, `jump`, `thingInTheWay`, `vehicleOffGround`, `vehicleNotLevel`, `vehicleInWall`, `vehicleOutOfReach`, `templateMissing` |
 | `advisory`: worth a look | `oneWayOpening`, `tooManyRooms` |
 
 A rideable route is not a finished race. Lap scripts, speeds, jumps, other riders and the collision faces of models on

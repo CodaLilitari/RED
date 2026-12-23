@@ -16,6 +16,9 @@ faults named here turned up in at least one of them.
   other levels lack `0x40`. On such a level nobody can get on a bike, and nothing says why.
 - A bike must stand inside the room its Thing record names. A bike outside its room cannot be used.
 - Leave 0.49 free in front of a parked bike and 0.13 on each side. The nose is long.
+- Bike and rider must be level: the scripts take a rider only when his middle is no more than 0.04 above or below the
+  bike's. A standing player's middle is 0.12 above the ground, so park a bike 0.08 to 0.16 above it. Again nothing says
+  why when it does not work. On ground steeper than about 1 in 12 a bike can only be mounted from the side.
 
 ## The ground
 
@@ -72,7 +75,9 @@ do not include it. Define a marker template in the level.
    itself, and its `things` set down lamps, gates, bikes and markers by their distance along the road.
 3. **Look.** Scenery stands in the outdoor room, signs and lamps in the road's own rooms. A model with Thing flag `0x8` is
    drawn only while its own room is in view, so nothing that belongs to a tunnel may stand in the outdoor room around it.
-4. **Bikes.** The `swoop-player` set in the [COG template library](../../cog_templates.md) has the scripts and templates.
+4. **Bikes and race.** `swoopAssistant` and `raceAssistant` place the scripts and wire them
+   ([an example](../../agent_workflow.md#swoops-and-races)). Gates, plates and boxes on the grid are markers with a place and
+   a heading. The [COG template library](../../cog_templates.md) has the scripts and templates.
 5. **Check.** `ride-audit` with the road's `sectors` as its route, then `validate`, then a lap in the game.
 
 ## What a level file cannot tell
