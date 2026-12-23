@@ -15858,7 +15858,7 @@ Json cmdJkWebBundle(const std::vector<std::string>& args)
         {
             fail(kExitConflict, "archive sha256 mismatch: " + pathForDiagnostic(archPath));
         }
-        return loadPackageArchive(archPath, stock, bytes, remainingBytes, remainingEntries);
+        return loadPackageArchive(archPath.string(), stock, bytes, remainingBytes, remainingEntries);
     };
     io.readFile = [](const fs::path& filePath, const std::size_t maxBytes)
     {
