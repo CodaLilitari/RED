@@ -1,5 +1,7 @@
 #include "sed/level/mots_jk_lighting.hpp"
 
+#include "sed/float_chars.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -76,7 +78,7 @@ float number(const std::string_view token)
     {
         digits.remove_prefix(1);
     }
-    const auto result = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+    const auto result = sed::text::fromChars(digits.data(), digits.data() + digits.size(), value);
     require(!digits.empty() && result.ec == std::errc{} && result.ptr == digits.data() + digits.size()
             && std::isfinite(value),
         "a surface light sample is not a finite number.");

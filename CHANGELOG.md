@@ -7,6 +7,8 @@
   share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original
   game lights differently. 131 `red-agent` CLI commands and 129 `red-mcp` tools; no editor menu yet.
   [Player view audit](docs/player_view_audit.md)
+- **Fix: building RED on a Mac.** The MotS lighting code read numbers with a function that Apple's C++ library does not
+  have yet, so RED 0.11.0 did not compile there. It uses RED's own reader now.
 
 ## 0.11.0
 
