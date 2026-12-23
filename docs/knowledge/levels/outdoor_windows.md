@@ -65,14 +65,17 @@ before all that were there at the start, so players and vehicles stay visible th
 
 ## Limits in the original game
 
-The arrangement works in the original Jedi Knight 1.01. Eight race tracks with one shared back each load there and look
-right, in the software renderer. Its 3D-accelerated renderer and the original Mysteries of the Sith were not tried.
+The arrangement works in the original Jedi Knight 1.01. Eight race tracks with one shared back each load there, look
+right and can be ridden, in the software renderer. Its 3D-accelerated renderer and the original Mysteries of the Sith
+were not tried.
 
 - It draws at most 128 rooms and 32 see-through faces in one view, and holds about 640 Things. OpenJKDF2 raises all
-  three. Windows without glass do not count as see-through faces. A glass pane in every window does, so a glazed tube a
-  hundred rooms long is a job for the raised limits.
-- It sees 64 units far, half as far as OpenJKDF2. Horizon and hills beyond that never show, and a model used as a sky dome
-  has to stay within that distance of the player.
+  three. Windows without glass do not count as see-through faces.
+- The software renderer draws glass as a screen of dots that hides much of what lies behind it. Leave the panes out for
+  this game: open windows look better and do not use up the 32.
+- It sees 64 units far, half as far as OpenJKDF2. Horizon and hills beyond that never show. A model used as a sky dome
+  has to stay within that distance of the camera, which hangs behind the player in the outside view. A radius of 58 did;
+  62 left a hole in the sky straight ahead.
 - The software renderer does not sort scenery that has Thing flag `0x8` against other Things. Such a model can cover a
   player who stands in front of it.
 
