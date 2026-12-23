@@ -31,7 +31,15 @@
   archives at hand dropped every listed animation and most sprites, models and sound classes, because only puppets, sound
   classes and scripts name them. Those rows and their slots now stay unless a complete scan shows that nothing uses them.
   A sprite or animation that does not exist is no longer listed, because the game refuses a level that lists one; a
-  warning names it. [Resource lists](docs/agent_workflow.md)
+  warning names it. [Resource lists](docs/agent_workflow.md#resource-aware-export-preservation)
+- **Fix: swoops for players who have died once.** In multiplayer, a joiner who had been killed could not mount a swoop
+  again for the rest of the match, and a host who had been killed stood upright in his on everybody else's screen. The
+  scripts asked for the health of the other players, which the game leaves at 0 after a first death. Nine of the
+  Demolition arena hazards, the boost gates among them, ignored such players for the same reason. All of them judge
+  other players by their flags now. Delete the old scripts and copy the sets again to get them into a project.
+  [Is another player alive?](docs/cog_templates.md#is-another-player-alive)
+- **Fix: messages between scripts in the COG runtime.** They arrive with sender type 9 and the source, as in the game.
+  Scripts that check the sender, such as RED's swoops, used to turn them away there.
 - **Fix: building RED on a Mac.** The MotS lighting code read numbers with a function that Apple's C++ library does not
   have yet, so RED 0.11.0 did not compile there. It uses RED's own reader now.
 

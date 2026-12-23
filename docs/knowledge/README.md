@@ -21,7 +21,8 @@ what RED does. These say how the games behave, what the community has done and w
 
 From Coda Lilitari's [JK/MotS COG Workshop](https://github.com/CodaLilitari/jk-mots-cog-workshop) 0.1.7.
 RED's [COG compiler](../cog_compiler.md), [COG runtime](../cog_runtime.md) and
-[gameplay assistants](../gameplay_assistants.md) are the checking end.
+[gameplay assistants](../gameplay_assistants.md) are the checking end. For scripts that judge other players, read
+[Is another player alive?](../cog_templates.md#is-another-player-alive) in RED's script library.
 
 | Document | Covers |
 |---|---|

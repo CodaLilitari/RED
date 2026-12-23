@@ -113,6 +113,7 @@ void runSwoopRaceScriptTests();
 void runGameplayAssistantsTests();
 void runModelHierarchyTests();
 void runCogTemplateLibraryTests();
+void runCogTemplateMultiplayerTests();
 void runCogBindingTests();
 void runCogLogicalBindingsTests();
 void runCogMutationTests();
@@ -227,6 +228,11 @@ int main(const int argc, char** argv)
     if (argc == 2 && std::strcmp(argv[1], "--cog-template-library") == 0)
     {
         sed::tests::runCogTemplateLibraryTests();
+        return sed::tests::failures == 0 ? 0 : 1;
+    }
+    if (argc == 2 && std::strcmp(argv[1], "--cog-template-multiplayer") == 0)
+    {
+        sed::tests::runCogTemplateMultiplayerTests();
         return sed::tests::failures == 0 ? 0 : 1;
     }
     if (argc == 2 && std::strcmp(argv[1], "--model-hierarchy") == 0)
@@ -455,6 +461,7 @@ runGroup("level-statistics", sed::tests::runStatisticsTests);
     runGroup("gameplay-assistants", sed::tests::runGameplayAssistantsTests);
     runGroup("model-hierarchy", sed::tests::runModelHierarchyTests);
     runGroup("cog-template-library", sed::tests::runCogTemplateLibraryTests);
+    runGroup("cog-template-multiplayer", sed::tests::runCogTemplateMultiplayerTests);
     runGroup("cog-binding", sed::tests::runCogBindingTests);
     runGroup("cog-logical-bindings", sed::tests::runCogLogicalBindingsTests);
     runGroup("prefab-csg-workspace", sed::tests::runPrefabCsgWorkspaceTests);

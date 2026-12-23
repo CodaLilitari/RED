@@ -188,7 +188,7 @@ public:
 
     /**
      * Sends a message to one script. Types are the engine's sender types
-     * (3 thing, 5 sector, 6 surface; 0 none). Returns ReturnEx's value, or 0.
+     * (3 thing, 5 sector, 6 surface, 9 COG; 0 none). Returns ReturnEx's value, or 0.
      */
     float sendMessage(std::int32_t cog, const std::string& message, std::int32_t senderType = 0,
         std::int32_t senderRef = -1, std::int32_t sourceType = 0, std::int32_t sourceRef = -1,

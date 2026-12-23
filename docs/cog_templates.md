@@ -90,6 +90,37 @@ children. A copy never overwrites a different file: if one is in the way, nothin
 Raise **World cogs** for every placed COG and every template `cog=` field, and start a fresh game after changing
 templates or bindings.
 
+## Is another player alive?
+
+In multiplayer, ask only the local player for his health. **Everybody else's health reads 0 on your machine from their
+first death to the end of the match**, even while they run around:
+
+- Every machine sets Thing flag `0x100` on the other players' Things.
+- A respawn clears the death flag `0x200` on every machine, but it does not restore the health of a Thing that has
+  `0x100`.
+- Nothing sends the health again during play. Only a player who joins later gets the right value, with the full state
+  of the level.
+
+The original JK 1.01 does this in the respawn function at `0x4C90B0`, and OpenJKDF2 in `sithPlayer_NewPlayer`. The
+original MotS was not checked. A script that asks for the health anyway refuses such a player for the rest of the match.
+
+The flags are right on every machine, so ask for both:
+
+```cog
+# alive
+if (((player != GetLocalPlayerThing()) || (GetThingHealth(player) > 0)) && ((GetThingFlags(player) & 0x80202) == 0))
+
+# dead
+if (((player == GetLocalPlayerThing()) && (GetThingHealth(player) <= 0)) || ((GetThingFlags(player) & 0x80202) != 0))
+```
+
+`0x80202` stands for dead (`0x200`), about to be removed (`0x2`) and switched off (`0x80000`), as the players of empty
+places are. This is how Lily's Demolition vehicles do it. The library's multiplayer scripts follow the rule, and
+`sed_cog_template_multiplayer_tests` checks it.
+
+A copy never overwrites a different file. To get a corrected script into a project that already has the old one, delete
+the old one first and copy the set again.
+
 ## The Pursuit assistant
 
 **Thing > Assistants > Pursuit (enemy AI)…**, or the agent's `pursuitAssistant{enemy, route?, wakeSector?, …}`,

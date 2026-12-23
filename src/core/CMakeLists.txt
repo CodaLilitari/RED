@@ -350,6 +350,7 @@ add_executable(sed_core_tests
   tests/assets/swoop_race_script_tests.cpp
   tests/assets/model_hierarchy_tests.cpp
   tests/assets/cog_template_library_tests.cpp
+  tests/assets/cog_template_multiplayer_tests.cpp
   tests/assets/snd_tests.cpp
   tests/assets/string_table_tests.cpp
   tests/assets/spr_tests.cpp
@@ -384,6 +385,7 @@ target_link_libraries(sed_panel_switch_tests PRIVATE sed_core)
 add_test(NAME sed_panel_switch COMMAND sed_panel_switch_tests)
 add_test(NAME sed_model_hierarchy_tests COMMAND sed_core_tests --model-hierarchy)
 add_test(NAME sed_cog_template_library_tests COMMAND sed_core_tests --cog-template-library)
+add_test(NAME sed_cog_template_multiplayer_tests COMMAND sed_core_tests --cog-template-multiplayer)
 add_test(NAME sed_jkl_structure_tests COMMAND sed_core_tests --jkl-structure)
 add_test(NAME sed_jkl_sound_preload_tests COMMAND sed_core_tests --jkl-sound-preloads)
 add_test(NAME sed_jkl_resource_list_tests COMMAND sed_core_tests --jkl-resource-lists)
