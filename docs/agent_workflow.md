@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 137 patch operations and 132 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 137 patch operations and 134 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -17,6 +17,8 @@ red-agent schema cog-links
 red-agent schema map-requirements
 red-agent schema player-view-audit
 red-agent schema ride-audit
+red-agent schema fog-profile
+red-agent schema fog-check
 red-agent schema package-plan
 red-agent schema package-apply
 red-agent schema mat-create
@@ -1209,9 +1211,18 @@ unbroken over many faces.
   the reference's direction and its stored texture scale. Around a closed ring the last seam cannot match unless the
   ring's length is a whole number of texture repeats: start the reference opposite the place where a seam shows least.
 
+### Level fog
+
+`red-agent` and `red-mcp` now expose **137 patch operations, 134 CLI commands, and 132 named MCP tools** (`100%`
+CLI↔MCP parity). `fog-profile` (`sed_fog_profile`) plans and then publishes the `misc\fog.json` that gives a JK or
+MotS level distance fog in the OpenJKDF2-MotS-Fixes engine, from a level's own fog and other fog for water, heights,
+sectors or a layer. `fog-check` (`sed_fog_check`) reads an existing file by that engine's rules and reports what the
+level gets, with the fog over distance at any place asked about. Both read the level and never run the game. See
+[Level fog](level_fog.md).
+
 ### Player view audit
 
-`red-agent` and `red-mcp` now expose **137 patch operations, 132 CLI commands, and 130 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **137 patch operations, 134 CLI commands, and 132 named MCP tools** (`100%`
 CLI↔MCP parity). `player-view-audit` (`sed_player_view_audit`) walks a JK or MotS level from its player starts and
 reports what a player meets there: models they can see through or get inside, walls that do not stop them, pickups on
 one spot and stored light that is lost with distance. Run it after `validate` and before packaging, with the level's

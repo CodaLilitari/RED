@@ -1,6 +1,7 @@
 #include "agent_model_native.hpp"
 #include "agent_map_requirements.hpp"
 #include "agent_player_view.hpp"
+#include "agent_level_fog.hpp"
 #include "agent_ride_audit.hpp"
 #include "agent_road_operations.hpp"
 #include "agent_schema.hpp"
@@ -1457,6 +1458,8 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "craft-audit", "red-agent craft-audit <level> [request.json|-]", "Run the quantitative Anti-1997 Craft Critic combining Massassi 3,680-level benchmarks with Lumen Cistern traps (lighting contrast, interpolation loss, ambient floor, 3DO seams, double-tint, texel density, T-junctions, 24-corner proximity, sky mips, ramp/stair physics, MP TYPE 2 & spare slots)." },
         { "player-view-audit", "red-agent player-view-audit <level> [request.json|-]", "Walk a JK or MotS level from its player starts and report what a player meets there: models they can see through or get inside, walls that do not stop them, pickups sharing a spot, stored model light lost with distance and, for MotS, light the original game shows differently." },
         { "ride-audit", "red-agent ride-audit <level> [request.json|-]", "Check whether a JK or MotS level can be ridden with RED's swoop: openings the swoop takes for walls, faces that let players fall out, ground without its flags, starts and parked bikes. With route {points|things|sectors, closed?} it also rides the lap in short steps and reports ledges, low ceilings, narrow places and missing ways. resourceRoots, gobs or templateSource supply the game's own thing templates. Findings carry a code, a weight, a count and places; notChecked says what was left out. Read only; not a runtime test." },
+        { "fog-check", "red-agent fog-check <level> <fog.json> [request.json|-]", "Read a fog.json the way the OpenJKDF2-MotS-Fixes engine reads it and check it against a JK or MotS level: what the engine drops without a message, sector entries past the level's last sector, the fog each sector gets, portals where fog changes, and the fog at chosen places. Read only." },
+        { "fog-profile", "red-agent fog-profile <level> <request.json|-> [expected-output-sha256 new-output.json]", "Build a level's fog for the OpenJKDF2-MotS-Fixes engine from typed fields, sector lists or editor layers, into a new fog.json or merged into an existing one; plan, then create-only with the reviewed hash. Refuses any value the engine would clamp, drop or read differently." },
         { "lower-split-cogs", "red-agent lower-split-cogs <level> <request.json|-> [new-output.jkl]", "Lower split logical COG bindings into retail-valid JK/MotS placed COGs and generated .cog scripts; optionally publish a fresh lowered JKL." },
         { "play-from-here", "red-agent play-from-here <level> <x> <y> <z> <yawDeg> <new-output.jkl>", "Export a test-ready JKL copy with walkplayer positioned at (x, y, z, yawDeg) and EF_DoNotExport guides stripped, without mutating the source level." },
         { "cog-trace-parse", "red-agent cog-trace-parse <trace.txt> [expected-revision]", "Parse bounded OpenJKDF2/OpenMotS runtime cogtrace/cogstatus captures into structured breakpoint and status JSON." },
@@ -2548,6 +2551,87 @@ Json rideAuditRequestSchema()
     return result;
 }
 
+Json levelFogFieldsSchema(std::initializer_list<std::pair<const char*, Json>> more = {})
+{
+    Json result = object({
+        { "enabled", described(type("boolean"), "False turns fog off here. True is needed to bring fog back where the level's own fog is off.") },
+        { "mode", described(enumeration({ "linear", "exp2", "off" }), "linear rises evenly from start to end; exp2 thickens by density.") },
+        { "radial", described(type("boolean"), "True measures distance from the eye; false measures depth along the view.") },
+        { "color", described(tuple(numeric(0, 255), 3),
+            "Three numbers. One above 1 puts all three on the 0 to 255 scale, as in the engine; otherwise each is 0 to 1.") },
+        { "start", described(numeric(-10000, 10000), "Distance where fog begins, in JKU. Negative gives haze at the eye.") },
+        { "end", described(numeric(0.001, 10000), "Distance where linear fog is complete. Must be past start.") },
+        { "density", described(numeric(0, 10), "Thickness of exp2 fog.") },
+        { "maxOpacity", described(numeric(0, 1), "Most of a surface's colour the fog may replace.") },
+        { "skyFogFactor", described(numeric(0, 1), "Share of the fog colour blended into sky surfaces and sky materials.") },
+        { "emissiveAttenuation", described(numeric(0, 1), "Share of glow removed at full fog.") },
+        { "transitionSec", described(numeric(0, 10), "Seconds to blend most of the way to this fog. 0 jumps.") } });
+    for ( const auto& [name, schema] : more )
+    {
+        result.object.at("properties").set(name, schema);
+    }
+    return result;
+}
+
+Json levelFogNameSchema()
+{
+    return described(pattern(R"(^(?!.*[/\\])[!-~]+\.[jJ][kK][lL]$)", 5, 127),
+        "The JKL file name the engine loads the level as. Leave it out to use the input file's name with .jkl.");
+}
+
+Json levelFogCheckRequestSchema()
+{
+    Json probe = object({ { "sector", index() }, { "z", numeric(-1000000, 1000000) }, { "position", coordinate() },
+        { "underwater", type("boolean") } });
+    probe.set("oneOf", choice("oneOf", { required({ "sector" }), required({ "position" }) }).object.at("oneOf"));
+    Json result = object({ { "schemaVersion", numeric(1, 1, true) }, { "inputSha256", hash() },
+        { "sourceRevision", hash() }, { "levelName", levelFogNameSchema() },
+        { "probes", described(array(std::move(probe), 0, kMaxLevelFogProbes),
+            "Places to report the fog at: a sector (at the height of its middle, or at z) or a position.") },
+        { "distances", described(array(numeric(0, 10000), 1, 32), "Distances for each probe's fog curve, in JKU.") },
+        { "limit", described(numeric(1, 1000, true), "Most rows in any one list. Counts are always complete.") } });
+    result.object.at("properties").object.at("limit").set("default", Json::makeNumber(20));
+    result.set("$schema", Json::makeString(std::string(kDialect)));
+    result.set("title", Json::makeString("RED fog-check request"));
+    result.set("x-runtimeConstraints", Json::makeString(
+        "A probe needs a sector of the level or a position inside one, and the file must give the level fog. "
+        "The check reads the level and the file by the engine's rules and never runs the game."));
+    return result;
+}
+
+Json levelFogProfileRequestSchema()
+{
+    Json zone = levelFogFieldsSchema({ { "minZ", numeric(-1000000, 1000000) }, { "maxZ", numeric(-1000000, 1000000) } });
+    zone.set("anyOf", choice("anyOf", { required({ "minZ" }), required({ "maxZ" }) }).object.at("anyOf"));
+    Json group = levelFogFieldsSchema({ { "sectors", described(array(index(), 1), "Sector numbers, from 0.") },
+        { "layer", described(text(1), "An editor layer: every sector on it.") } });
+    group.set("oneOf", choice("oneOf", { required({ "sectors" }), required({ "layer" }) }).object.at("oneOf"));
+    Json result = object({ { "schemaVersion", numeric(1, 1, true) }, { "inputSha256", hash() },
+        { "sourceRevision", hash() }, { "levelName", levelFogNameSchema() },
+        { "fog", described(levelFogFieldsSchema(), "The level's own fog. Fields left out take the engine's defaults.") },
+        { "underwater", described(levelFogFieldsSchema(), "Fields applied while the camera is in an underwater sector.") },
+        { "heightZones", described(array(std::move(zone), 0, kMaxLevelFogGroups),
+            "Fields applied while the camera's Z is from minZ to maxZ, in order.") },
+        { "sectorGroups", described(array(std::move(group), 0, kMaxLevelFogGroups),
+            "Fields applied while the camera is in one of the group's sectors.") },
+        { "skyMaterials", described(array(resourceName(true), 0, kMaxLevelFogGroups),
+            "MAT files of model skies: they take skyFogFactor instead of distance fog.") },
+        { "excludeMaterials", described(array(resourceName(true), 0, kMaxLevelFogGroups), "MAT files the fog leaves alone.") },
+        { "mergeFrom", described(text(1), "An existing fog.json to keep the other levels of.") },
+        { "mergeFromSha256", hash() },
+        { "limit", described(numeric(1, 1000, true), "Most rows in any one list of the plan. Counts are always complete.") } },
+        { "fog" });
+    result.object.at("properties").object.at("limit").set("default", Json::makeNumber(20));
+    result.set("$schema", Json::makeString(std::string(kDialect)));
+    result.set("title", Json::makeString("RED fog-profile request"));
+    result.set("x-runtimeConstraints", Json::makeString(
+        "end must be past start for linear fog, also after an override; exp2 fog needs a density above 0; a sector "
+        "belongs to one group at most and must exist; an override cannot bring fog on where the level's own fog is "
+        "off without enabled true and a mode; a material is in one list only; mergeFromSha256 needs mergeFrom. "
+        "The plan is a reading by the engine's rules and never runs the game."));
+    return result;
+}
+
 Json focusedSchema(const std::string& topic)
 {
     if ( topic == "campaign-check" )
@@ -2565,6 +2649,14 @@ Json focusedSchema(const std::string& topic)
     if ( topic == "ride-audit" )
     {
         return rideAuditRequestSchema();
+    }
+    if ( topic == "fog-check" )
+    {
+        return levelFogCheckRequestSchema();
+    }
+    if ( topic == "fog-profile" )
+    {
+        return levelFogProfileRequestSchema();
     }
     if ( topic == "model-native" )
     {

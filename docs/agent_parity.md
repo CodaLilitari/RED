@@ -62,6 +62,7 @@ with the agent's equivalent where there is one.
 | Outdoor Room & Shared Windows | `addOutdoorSector`, `openOutdoorWindows`; `unadjoinSurfaces` closes a window | covered (agent and MCP only; the editor keeps and checks windows but has no command to open them) |
 | Road Builder (smooth line, banked bends, box, canyon, arch or tube, curbs, windows, loops) | `buildRoad` | covered (agent and MCP only; no editor dialog) |
 | Swoop Ride Check | `ride-audit` (`sed_ride_audit`) | covered (agent and MCP only; no editor dialog) |
+| Level Fog for OpenJKDF2-MotS-Fixes (write and check `misc\fog.json`) | `fog-profile` (`sed_fog_profile`), `fog-check` (`sed_fog_check`) | agent only; no editor menu or fog preview yet ([contract](level_fog.md)) |
 | Adaptive Lighting-Loss Cuts & `FULLYLIT` Bounce | `light-loss-cuts` (`sed_light_loss_cuts`) | covered |
 | Spatial COG Wiring Overlay / Reverse Lookup | `cog-wiring-graph` (`sed_cog_wiring_graph`) | covered |
 | Template Provenance & Inheritance Inspector | `template-provenance` (`sed_template_provenance`) | covered |

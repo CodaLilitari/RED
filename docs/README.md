@@ -12,6 +12,7 @@ comparisons, retail draw order, movement-space checks and quantitative level-cra
 [Player view audit](player_view_audit.md) checks a finished level from the places a player can reach.
 [Building a track that swoops can ride](knowledge/levels/swoop_tracks.md) leads through the road builder, the race
 scripts and the ride check.
+[Level fog](level_fog.md) writes and checks the `fog.json` that gives a level distance fog in OpenJKDF2-MotS-Fixes.
 
 [Product roadmap](product_roadmap.md) tracks approved work, implementation evidence, dependencies and acceptance gates.
 

@@ -340,6 +340,48 @@ void raceContracts()
     check(property(property(property(race, "properties"), "laps"), "default").number == 3.0, "the usual number of laps is given");
 }
 
+void levelFogContracts()
+{
+    const auto check_ = sed_agent::runCommand("schema", { "fog-check" });
+    fixture(check_, "{}", true, "a fog check needs no settings");
+    fixture(check_, R"({"schemaVersion":1,"inputSha256":")" + std::string(64, 'a')
+            + R"(","levelName":"canyon.jkl","probes":[{"sector":4,"z":1.5},{"position":[0,1,2],"underwater":true}],)"
+              R"("distances":[1,8,64],"limit":50})",
+        true, "every fog check setting is discoverable");
+    for ( const char* refused : { R"({"probes":[{}]})", R"({"probes":[{"sector":1,"position":[0,0,0]}]})",
+              R"({"probes":[{"sector":-1}]})", R"({"probes":[{"sector":1,"depth":2}]})", R"({"distances":[]})",
+              R"({"distances":[-1]})", R"({"limit":0})", R"({"levelName":"canyon"})", R"({"levelName":"jkl/canyon.jkl"})",
+              R"({"fog":{}})" } )
+    {
+        fixture(check_, refused, false, std::string("the fog check schema refuses ") + refused);
+    }
+
+    const auto profile = sed_agent::runCommand("schema", { "fog-profile" });
+    fixture(profile, R"({"fog":{}})", true, "a fog profile needs only the level's fog");
+    fixture(profile, R"({"schemaVersion":1,"inputSha256":")" + std::string(64, 'a')
+            + R"(","levelName":"canyon.jkl","fog":{"enabled":true,"mode":"linear","radial":false,"color":[176,190,214],)"
+              R"("start":-1.5,"end":40,"density":0.05,"maxOpacity":0.9,"skyFogFactor":0.35,"emissiveAttenuation":0.75,)"
+              R"("transitionSec":0.4},"underwater":{"color":[0.1,0.2,0.3],"end":3},)"
+              R"("heightZones":[{"maxZ":-4,"end":12},{"minZ":2,"maxZ":9,"mode":"exp2","density":0.1}],)"
+              R"("sectorGroups":[{"sectors":[2,3,4],"end":9},{"layer":"caves","enabled":false}],)"
+              R"("skyMaterials":["sky01.mat"],"excludeMaterials":["glass.MAT"],"mergeFrom":"misc/fog.json",)"
+              R"("mergeFromSha256":")" + std::string(64, 'b') + R"(","limit":10})",
+        true, "every fog profile setting is discoverable");
+    for ( const char* refused : { R"({})", R"({"fog":{"mode":"exp"}})", R"({"fog":{"color":[1,2]}})",
+              R"({"fog":{"color":[1,2,300]}})", R"({"fog":{"start":20000}})", R"({"fog":{"end":0}})",
+              R"({"fog":{"density":11}})", R"({"fog":{"maxOpacity":2}})", R"({"fog":{"colour":[1,2,3]}})",
+              R"({"fog":{},"heightZones":[{"end":3}]})", R"({"fog":{},"sectorGroups":[{"end":3}]})",
+              R"({"fog":{},"sectorGroups":[{"sectors":[1],"layer":"a","end":3}]})",
+              R"({"fog":{},"sectorGroups":[{"sectors":[],"end":3}]})", R"({"fog":{},"skyMaterials":["sky"]})",
+              R"({"fog":{},"skyMaterials":["mat/sky.mat"]})", R"({"fog":{},"underwater":{"sectors":{}}})",
+              R"({"fog":{},"levelName":"canyon.sed"})", R"({"fog":{},"extra":1})" } )
+    {
+        fixture(profile, refused, false, std::string("the fog profile schema refuses ") + refused);
+    }
+    const auto& limit = property(property(profile, "properties"), "limit");
+    check(limit.find("default") != nullptr && limit.find("default")->number == 20, "the fog profile limit gives its default");
+}
+
 void focusedContracts()
 {
     const auto receiver = sed_agent::runCommand("schema", { "shadowCuts" });
@@ -1617,7 +1659,7 @@ void documentedCountContracts()
 
 int main()
 {
-    try { documentedCountContracts(); patternMatchingContracts(); focusedContracts(); nativeModelContracts(); conversionShaderContracts(); playerViewAuditContracts(); rideAuditContracts(); roadContracts(); raceContracts(); recoveredSourceContracts(); reviewedContracts(); invalidTopics(); cogLinksContracts(); dependencyContracts(); packageContracts(); matCreateContracts(); modelImportContracts(); archiveCreateContracts(); snapshotContracts(); overviewContracts(); }
+    try { documentedCountContracts(); patternMatchingContracts(); focusedContracts(); nativeModelContracts(); conversionShaderContracts(); playerViewAuditContracts(); levelFogContracts(); rideAuditContracts(); roadContracts(); raceContracts(); recoveredSourceContracts(); reviewedContracts(); invalidTopics(); cogLinksContracts(); dependencyContracts(); packageContracts(); matCreateContracts(); modelImportContracts(); archiveCreateContracts(); snapshotContracts(); overviewContracts(); }
     catch ( const std::exception& error ) { check(false, error.what()); }
     catch ( const sed_agent::AgentError& error ) { check(false, error.message); }
     std::cout << "failures=" << failures << '\n';

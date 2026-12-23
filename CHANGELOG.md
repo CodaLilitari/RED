@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-- **137 patch operations, 132 `red-agent` CLI commands and 130 `red-mcp` tools.**
+- **137 patch operations, 134 `red-agent` CLI commands and 132 `red-mcp` tools.**
+- **Level fog for the MotS-Fixes engine.** `fog-profile` (`sed_fog_profile`) writes a level's `misc\fog.json` for the
+  distance fog of OpenJKDF2-MotS-Fixes: haze, water and height zones, and other fog for sectors or a whole layer. It
+  refuses what that engine would clamp, drop or read differently. `fog-check` (`sed_fog_check`) reads an existing file
+  by the engine's rules and says what a level gets: the file ignored for one comma, a field skipped for its capitals,
+  a sector key dropped, fog that jumps at a doorway. 134 `red-agent` CLI commands and 132 `red-mcp` tools; no editor
+  menu yet. [Level fog](docs/level_fog.md)
 - **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
   a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
   share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original
