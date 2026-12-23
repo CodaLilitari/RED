@@ -303,6 +303,7 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
         const bool bare = templates && templates->type == Json::Type::String;
         if (!(bare ? path(request, "templateSource") : boundFile(request, "templateSource"))) return false;
     }
+    if (tool == "sed_fog_profile" && !path(request, "mergeFrom")) return false;
     if (tool == "sed_coop_audit")
     {
         if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
@@ -1936,6 +1937,41 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         }
         return runAgent(command, { workspaceRelativeArg(path) }, isError);
     }
+    if (name == "sed_fog_check")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        std::string fog;
+        if (!requiredPathArg(arguments, "fog", fog)) { isError = true; return missingArg(name.c_str(), "fog"); }
+        if (!checkReadable(fog, policyError)) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request)
+            return runAgent("fog-check", { workspaceRelativeArg(path), workspaceRelativeArg(fog) }, isError);
+        if (!request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_fog_check 'request' must be an object"); }
+        return runAgent("fog-check", { workspaceRelativeArg(path), workspaceRelativeArg(fog), "-" }, isError, request);
+    }
+    if (name == "sed_fog_profile")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request) { isError = true; return missingArg(name.c_str(), "request"); }
+        if (!request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_fog_profile 'request' must be an object"); }
+        std::vector<std::string> args{ workspaceRelativeArg(path), "-" };
+        const Json* outArg = findArg(arguments, "output");
+        const Json* expectedArg = findArg(arguments, "expectedOutputSha256");
+        if (!outArg && !expectedArg)
+            return runAgent("fog-profile", args, isError, request);
+        std::string out, expected;
+        if (!requiredPathArg(arguments, "output", out) || !requiredPathArg(arguments, "expectedOutputSha256", expected))
+        { isError = true; return missingArg(name.c_str(), "output/expectedOutputSha256"); }
+        if (!writeOk(out)) { isError = true; return policyError; }
+        args.push_back(expected);
+        args.push_back(workspaceRelativeArg(out));
+        return runWrite(name, arguments, "fog-profile", args, isError, request);
+    }
     if (name == "sed_uv_align_edge")
     {
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
@@ -2460,7 +2496,7 @@ Json toolCatalog()
         std::move(modelApply)));
     tools.array.push_back(tool("sed_discover", "Discover command, patch, dependency or package schemas, or inspect using the legacy path-only form.",
         schema({}, { "path", "topic" })));
-    tools.array.push_back(tool("sed_query", "Query saved level collections, JK/MotS thingCensus groups, thingModelSector extents, the renderBudget audit of frame and map capacity (runtimeProfile defaults to retail, also accepts jkweb), portalRoutes structural closures and progressionRoutes abilities, gates and softlocks.",
+    tools.array.push_back(tool("sed_query", "Query saved level collections, JK/MotS thingCensus groups, thingModelSector extents, the renderBudget audit of frame and map capacity (runtimeProfile defaults to retail, also accepts jkweb), the thingLights audit of which placed Things get one of the engine's 32 light places in a frame, portalRoutes structural closures and progressionRoutes abilities, gates and softlocks.",
         schema({ "path", "request" }, { "path", "request" })));
     tools.array.push_back(tool("sed_select", "Geometry-bound spatial selection (agent select).",
         schema({ "path", "request" }, { "path", "request" })));
@@ -2533,6 +2569,10 @@ Json toolCatalog()
         schema({ "path" }, { "path", "request" })));
     tools.array.push_back(tool("sed_ride_audit", "Check whether a level can be ridden with RED's swoop: openings, ground, faces that let players fall out, starts and parked bikes; with request.route {points|things|sectors, closed?} also ride the lap and report ledges, low ceilings, narrow places and missing ways (agent ride-audit). The request's fields are under sed_schema topic ride-audit.",
         schema({ "path" }, { "path", "request" })));
+    tools.array.push_back(tool("sed_fog_check", "Read a fog.json the way the OpenJKDF2-MotS-Fixes engine reads it and check it against a JK or MotS level: what the engine drops without a message, sector entries past the level's last sector, the fog each sector gets, portals where fog changes, and the fog at chosen places (agent fog-check). 'fog' is the fog.json; request fields are under sed_schema topic fog-check.",
+        schema({ "path", "fog" }, { "path", "fog", "request" })));
+    tools.array.push_back(tool("sed_fog_profile", "Build a level's fog for the OpenJKDF2-MotS-Fixes engine from typed fields, sector lists or editor layers, into a new fog.json or merged into an existing one; plan without output, or publish a fresh .json with the reviewed expectedOutputSha256 (agent fog-profile). Request fields are under sed_schema topic fog-profile.",
+        schema({ "path", "request" }, { "path", "request", "output", "expectedOutputSha256", "operationId" })));
     tools.array.push_back(tool("sed_coop_audit", "Audit a JK or MotS level against OpenJKDF2 Online SP Co-op rules (episode TYPE 1, NOEASY/NOMED/NOHARD hygiene, sithThing_AddSharedStarts 32p ring, jkCoop_FindSafeRespawnSpot 0.22u ring + 0.20u floor ray, boss HP scaling, quest/goal bins & MotS 120..140 collision, stranding softlocks, and friendly -1 kill hazards) (agent coop-audit).",
         schema({ "path" }, { "path", "request" })));
     tools.array.push_back(tool("sed_mp_flow_audit", "Audit a JK or MotS multiplayer map for 16-32 player JKWeb lobbies: distinct walkplayer starts & separation, exact N x N spawn-to-spawn raycast LOS matrix, portal-hop connectivity, pickup reachability & spatial parity, CTF route symmetry, and episode.jk HOST_TYPES + cogstrings.uni (agent mp-flow-audit).",

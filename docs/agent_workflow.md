@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 138 patch operations and 135 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 138 patch operations and 137 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -18,6 +18,8 @@ red-agent schema cog-links
 red-agent schema map-requirements
 red-agent schema player-view-audit
 red-agent schema ride-audit
+red-agent schema fog-profile
+red-agent schema fog-check
 red-agent schema coop-audit
 red-agent schema mp-flow-audit
 red-agent schema openjkdf2-verify-plan
@@ -1213,9 +1215,25 @@ unbroken over many faces.
   the reference's direction and its stored texture scale. Around a closed ring the last seam cannot match unless the
   ring's length is a whole number of texture repeats: start the reference opposite the place where a seam shows least.
 
+### Thing light places
+
+The `thingLights` collection of `query` (`sed_query`) counts the places a level's light-giving Things ask for in the
+renderer's list of 32 lights a frame, from the viewpoints of `renderBudget`. That list is the same size in the
+retail games, OpenJKDF2-MotS-Fixes and JKWeb. Run it on a level with many lamps in view, after `renderBudget`. It
+adds no command or tool. See [Thing light places](thing_light_budget.md).
+
+### Level fog
+
+`red-agent` and `red-mcp` now expose **138 patch operations, 137 CLI commands, and 135 named MCP tools** (`100%`
+CLI↔MCP parity). `fog-profile` (`sed_fog_profile`) plans and then publishes the `misc\fog.json` that gives a JK or
+MotS level distance fog in the OpenJKDF2-MotS-Fixes engine, from a level's own fog and other fog for water, heights,
+sectors or a layer. `fog-check` (`sed_fog_check`) reads an existing file by that engine's rules and reports what the
+level gets, with the fog over distance at any place asked about. Both read the level and never run the game. See
+[Level fog](level_fog.md).
+
 ### Online SP Co-op audit, 32-player MP flow and OpenJKDF2 MCP 1.3.0 verification
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 135 CLI commands, and 133 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 137 CLI commands, and 135 named MCP tools** (`100%`
 CLI↔MCP parity):
 
 - `coop-audit` (`sed_coop_audit`) checks JK/MotS levels against OpenJKDF2-MotS-Fixes Online SP Co-op contracts
@@ -1234,7 +1252,7 @@ CLI↔MCP parity):
 
 ### Player view audit
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 135 CLI commands, and 133 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 137 CLI commands, and 135 named MCP tools** (`100%`
 CLI↔MCP parity). `player-view-audit` (`sed_player_view_audit`) walks a JK or MotS level from its player starts and
 reports what a player meets there: models they can see through or get inside, walls that do not stop them, pickups on
 one spot and stored light that is lost with distance. Run it after `validate` and before packaging, with the level's

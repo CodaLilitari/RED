@@ -307,7 +307,7 @@ void campaignRoutes(const fs::path& outside)
 void catalogAndDiscovery()
 {
     const std::set<std::string> expected{
-        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_player_view_audit", "sed_ride_audit",
+        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_player_view_audit", "sed_ride_audit", "sed_fog_check", "sed_fog_profile",
         "sed_coop_audit", "sed_mp_flow_audit", "sed_openjkdf2_verify_plan", "sed_model_lint",
         "sed_uv_align_edge", "sed_carve_polygon", "sed_hollow_block", "sed_split_oversized_faces",
         "sed_light_loss_cuts", "sed_cog_wiring_graph", "sed_template_provenance", "sed_mat_convert_16bit", "sed_export_floorplan",
@@ -1566,6 +1566,80 @@ void communityParityRoutes()
             rideArguments.set("request", object(outsideFile));
             check(stringField(call("sed_ride_audit", rideArguments, true), "code") == "outsideWorkspace",
                 "sed_ride_audit keeps the game's files inside the admitted roots");
+        }
+
+        // The thingLights query goes through sed_query like any other collection.
+        {
+            const std::string lightsText = R"({"schemaVersion":1,"collection":"thingLights","yawSteps":4,"pitchDegrees":[0]})";
+            const auto lightsFile = g_workspace / "thing_lights_query.json";
+            writeFile(lightsFile, lightsText);
+            const auto mcpLights = call("sed_query", requestArgs("level.jkl", object(lightsText)));
+            const auto cliLights = sed_agent::runCommand("query", { (g_workspace / "level.jkl").string(), lightsFile.string() });
+            check(sed_agent::toJsonString(mcpLights) == sed_agent::toJsonString(cliLights)
+                    && stringField(mcpLights, "collection") == "thingLights" && mcpLights.find("sources") != nullptr,
+                "sed_query thingLights matches CLI query output byte-for-byte");
+            (void)call("sed_query", requestArgs("level.jkl", object(R"({"collection":"thingLights","reserve":99})")), true);
+        }
+
+        // sed_fog_profile and sed_fog_check: plan parity, a reviewed publish, check parity, and files kept in the workspace
+        const std::string fogRequestText =
+            R"({"schemaVersion":1,"fog":{"color":[176,190,214],"start":-1.5,"end":40},"sectorGroups":[{"sectors":[0],"end":9}]})";
+        const auto fogRequestFile = g_workspace / "fog_request.json";
+        writeFile(fogRequestFile, fogRequestText);
+        Json fogArgs = requestArgs("level.jkl", object(fogRequestText));
+        const auto mcpFogPlan = call("sed_fog_profile", fogArgs);
+        const auto cliFogPlan = sed_agent::runCommand("fog-profile", { (g_workspace / "level.jkl").string(), fogRequestFile.string() });
+        check(sed_agent::toJsonString(mcpFogPlan) == sed_agent::toJsonString(cliFogPlan)
+                && mcpFogPlan.find("text") != nullptr && !fs::exists(g_workspace / "fog_out.json"),
+            "sed_fog_profile plan matches CLI fog-profile output byte-for-byte and writes nothing");
+        fogArgs.set("output", Json::makeString("fog_out.json"));
+        fogArgs.set("expectedOutputSha256", Json::makeString(stringField(cliFogPlan, "outputSha256")));
+        const auto publishedFog = call("sed_fog_profile", fogArgs);
+        check(fs::exists(g_workspace / "fog_out.json")
+                && sed_agent::sha256Hex(sed_agent::readFileBytes(g_workspace / "fog_out.json"))
+                    == stringField(cliFogPlan, "outputSha256")
+                && sed_agent::readFileBytes(g_workspace / "fog_out.json") == stringField(cliFogPlan, "text"),
+            "sed_fog_profile publishes the reviewed bytes");
+        (void)call("sed_fog_profile", fogArgs, true);
+        Json fogHalf = requestArgs("level.jkl", object(fogRequestText));
+        fogHalf.set("output", Json::makeString("fog_half.json"));
+        (void)call("sed_fog_profile", fogHalf, true);
+        (void)call("sed_fog_profile", object(R"({"path":"level.jkl"})"), true);
+        (void)call("sed_fog_profile", object(R"({"path":"level.jkl","request":[]})"), true);
+        Json fogCheckArgs = object(R"({"path":"level.jkl","fog":"fog_out.json"})");
+        const auto mcpFogCheck = call("sed_fog_check", fogCheckArgs);
+        const auto cliFogCheck = sed_agent::runCommand(
+            "fog-check", { (g_workspace / "level.jkl").string(), (g_workspace / "fog_out.json").string() });
+        check(sed_agent::toJsonString(mcpFogCheck) == sed_agent::toJsonString(cliFogCheck)
+                && mcpFogCheck.find("fogs") != nullptr && mcpFogCheck.find("engine") != nullptr,
+            "sed_fog_check matches CLI fog-check output byte-for-byte");
+        fogCheckArgs.set("request", object(R"({"probes":[{"sector":0}],"distances":[4,16]})"));
+        const auto fogCheckRequestFile = g_workspace / "fog_check_request.json";
+        writeFile(fogCheckRequestFile, R"({"probes":[{"sector":0}],"distances":[4,16]})");
+        const auto mcpFogProbe = call("sed_fog_check", fogCheckArgs);
+        const auto cliFogProbe = sed_agent::runCommand("fog-check",
+            { (g_workspace / "level.jkl").string(), (g_workspace / "fog_out.json").string(), fogCheckRequestFile.string() });
+        check(sed_agent::toJsonString(mcpFogProbe) == sed_agent::toJsonString(cliFogProbe)
+                && mcpFogProbe.object.at("probes").array.size() == 1,
+            "sed_fog_check passes its request on");
+        (void)call("sed_fog_check", object(R"({"path":"level.jkl"})"), true);
+        (void)call("sed_fog_check", object(R"({"path":"level.jkl","fog":"fog_out.json","request":[]})"), true);
+        (void)call("sed_fog_check", object(R"({"path":"level.jkl","fog":"fog_out.json","request":{"unknown":1}})"), true);
+        {
+            const auto away = (g_workspace.parent_path() / "outside.json").string();
+            Json outsideFog = object(R"({"path":"level.jkl"})");
+            outsideFog.set("fog", Json::makeString(away));
+            check(stringField(call("sed_fog_check", outsideFog, true), "code") == "outsideWorkspace",
+                "sed_fog_check keeps the fog file inside the workspace");
+            Json mergeRequest = object(fogRequestText);
+            mergeRequest.set("mergeFrom", Json::makeString(away));
+            check(stringField(call("sed_fog_profile", requestArgs("level.jkl", mergeRequest), true), "code") == "outsideWorkspace",
+                "sed_fog_profile keeps mergeFrom inside the workspace");
+            Json outsideOut = requestArgs("level.jkl", object(fogRequestText));
+            outsideOut.set("output", Json::makeString(away));
+            outsideOut.set("expectedOutputSha256", Json::makeString(stringField(cliFogPlan, "outputSha256")));
+            check(stringField(call("sed_fog_profile", outsideOut, true), "code") == "outsideWorkspace",
+                "sed_fog_profile keeps its output inside the workspace");
         }
 
         // PR4 CLI <-> MCP byte-for-byte parity & workspace confinement (coop-audit, mp-flow-audit, openjkdf2-verify-plan)

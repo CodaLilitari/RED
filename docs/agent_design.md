@@ -18,7 +18,7 @@ receipts have different schemas. The file-based agent keeps its existing native 
 
 ## Discover exact request shapes
 
-The shared agent implementation exposes 138 patch operations, 135 CLI commands and 133 named MCP tools.
+The shared agent implementation exposes 138 patch operations, 137 CLI commands and 135 named MCP tools.
 Run `red-agent schema` for the full inventory. Focused topics return standalone Draft 2020-12 JSON Schemas.
 
 ```text
@@ -372,6 +372,15 @@ same retail profile. The profile determines the limits used for the sampled view
 | --- | ---: | ---: |
 | Sectors listed per rendered view | 128 | 1,024 |
 | Translucent portal faces queued per view | 32 | 1,024 |
+| Thing lights kept per view | 32 | 32 |
+
+The last count is the same for both, and for OpenJKDF2-MotS-Fixes. The `thingLights` collection checks it from the
+same viewpoints: see [Thing light places](thing_light_budget.md).
+
+JKWeb and OpenJKDF2-MotS-Fixes read their field of view setting as the height of the picture unless the player
+changes that, and the setting starts at 90 degrees. Their picture is then 106.3 degrees across on a 4:3 screen and
+121.3 on 16:9, wider than the default `fieldOfViewDegrees` of 90. Pass the wider number to trace what such a player
+sees. The traced canvas stays 4:3, so at 121.3 it also covers a strip above and below a 16:9 picture.
 
 `mapCapacity` reports placed Things, Thing slots including reserve, and total adjoin records. Check its
 `adjoinEntryBasis` to see whether the count came from the imported WORLD ADJOINS table or authored adjoining

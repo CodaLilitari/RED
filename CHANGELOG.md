@@ -2,7 +2,18 @@
 
 ## Unreleased
 
-- **138 patch operations, 135 `red-agent` CLI commands and 133 `red-mcp` tools.**
+- **138 patch operations, 137 `red-agent` CLI commands and 135 `red-mcp` tools.**
+- **Thing light places.** The renderer keeps the lights of Things in a list of 32 a frame, and a lamp that comes
+  after the 32nd lights nothing. OpenJKDF2-MotS-Fixes and JKWeb raised the sector and Thing limits and kept this
+  one, so a large room full of lamps meets it first. The new `thingLights` collection of `query` (`sed_query`)
+  counts the places a level's Things ask for from each viewpoint, in the engine's order, and names the Things a
+  frame leaves without light. [Thing light places](docs/thing_light_budget.md)
+- **Level fog for the MotS-Fixes engine.** `fog-profile` (`sed_fog_profile`) writes a level's `misc\fog.json` for the
+  distance fog of OpenJKDF2-MotS-Fixes: haze, water and height zones, and other fog for sectors or a whole layer. It
+  refuses what that engine would clamp, drop or read differently. `fog-check` (`sed_fog_check`) reads an existing file
+  by the engine's rules and says what a level gets: the file ignored for one comma, a field skipped for its capitals,
+  a sector key dropped, fog that jumps at a doorway. 137 `red-agent` CLI commands and 135 `red-mcp` tools; no editor
+  menu yet. [Level fog](docs/level_fog.md)
 - **Online SP Co-op audit, 32-player MP flow audit, and OpenJKDF2 MCP 1.3.0 verification bridge.**
   - `coop-audit` (`sed_coop_audit`) audits JK/MotS levels against OpenJKDF2-MotS-Fixes `jkCoop` contracts
     (`episode.jk TYPE 1`, `NOEASY/NOMED/NOHARD` Thing-flag hygiene, `sithThing_AddSharedStarts` 32-player ring,
@@ -16,7 +27,7 @@
     **Tools > Engine Capture…** (`--gfx-preset` selector + **Export MCP 1.3.0 shot pack…**) emit deterministic
     `sed-engine-capture-v1` manifests and paired `classic`/`modern`/`ultra`/`pathtrace` verification plans and grade
     `.ppm.json` / `meanLuma8` / `allBlack` / `RENDERPROBE_JKGM_UPLOAD` / SHA-256 receipts.
-  - Registry now exposes 138 patch operations, 135 `red-agent` CLI commands, and 133 `red-mcp` tools (`100%` CLI↔MCP
+  - Registry now exposes 138 patch operations, 137 `red-agent` CLI commands, and 135 `red-mcp` tools (`100%` CLI↔MCP
     parity). [Co-op, MP flow, and OpenJKDF2 MCP verification](docs/coop_mp_and_mcp_verification.md)
 - **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
   a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
@@ -57,6 +68,10 @@
   Scripts that check the sender, such as RED's swoops, used to turn them away there.
 - **Fix: building RED on a Mac.** The MotS lighting code read numbers with a function that Apple's C++ library does not
   have yet, so RED 0.11.0 did not compile there. It uses RED's own reader now.
+- **Fix: the render budget on long rows of rooms.** The `renderBudget` query followed each portal with a call of its
+  own, so a view through a long corridor ran out of stack and stopped `red-agent` without a report. In a Linux build
+  that happened past 200 rooms on a 1 MiB stack, the default size on Windows, and past 1,600 on Linux's own 8 MiB. The
+  chain of rooms is kept in a list now, and a 20,000-room view is counted on either.
 
 ## 0.11.0
 
