@@ -64,6 +64,7 @@ add_library(sed_core
   src/level/shared_openings.cpp
   src/level/ride_audit.cpp
   src/level/outdoor_windows.cpp
+  src/level/road_builder.cpp
   src/level/recipes.cpp
   src/level/sector_import_export.cpp
   src/level/model_sector_clip.cpp
@@ -695,6 +696,11 @@ add_executable(sed_ride_audit_tests tests/level/ride_audit_tests.cpp)
 target_link_libraries(sed_ride_audit_tests PRIVATE sed_core)
 add_test(NAME sed_ride_audit COMMAND sed_ride_audit_tests)
 set_tests_properties(sed_ride_audit PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_road_builder_tests tests/level/road_builder_tests.cpp)
+target_link_libraries(sed_road_builder_tests PRIVATE sed_core)
+add_test(NAME sed_road_builder COMMAND sed_road_builder_tests)
+set_tests_properties(sed_road_builder PROPERTIES LABELS "unit;level" TIMEOUT 60)
 
 add_executable(sed_craft_audit_tests tests/level/craft_audit_tests.cpp)
 target_link_libraries(sed_craft_audit_tests PRIVATE sed_core)

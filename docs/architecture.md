@@ -508,6 +508,7 @@ Major modules:
 - `cleave.cpp`: cleave surface/edge/sector, join/connect surfaces and sectors
 - `shared_openings.cpp`: which openings share one far face, and which edits may leave the far side alone
 - `outdoor_windows.cpp`: large outdoor rooms and the windows onto them
+- `road_builder.cpp`: roads as chains of convex rooms along a smooth line
 - `ride_audit.cpp`: read-only check of a level and a lap against the swoop scripts' rules
 - `merge.cpp`: merge surfaces, sectors, vertices
 - `lighting.cpp`: legacy-compatible CPU calculation of persisted baked texture-vertex colors and optional derived
