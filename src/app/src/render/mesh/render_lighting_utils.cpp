@@ -2,6 +2,7 @@
 
 #include "sed/assets/3do.hpp"
 #include "sed/geometry.hpp"
+#include "sed/level/arch_lighting.hpp"
 #include "sed/level/thing.hpp"
 #include "sed/text.hpp"
 
@@ -50,7 +51,7 @@ const MotsArchLightObject* resolveMotsArchLightingPreview(
     const Thing& thing,
     const assets::Model3do& model) noexcept
 {
-    if (level.kind != ProjectType::MOTS
+    if (!sed::level::supportsArchLighting(level)
         || (sed::level::thingFlags(level, templates, thing)
             & kThingArchFlag) == 0
         || thing.archLightingIndex < 0

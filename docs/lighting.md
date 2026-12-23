@@ -1727,8 +1727,20 @@ RED stores optional extended lighting authoring data in the `.sed` `lmet` sectio
   `FULLYLIT` stock textures or force emission with custom color, intensity, and range on specific materials.
 - **Directional spotlights:** any `SedLight` with `spotDirection` set applies smooth cone attenuation between
   `spotInnerConeDeg` and `spotOuterConeDeg` during baking.
-- **OpenJKDF2 extended RGB lighting for JKDF2:** opt-in `Level::extendedRgbLightingForJk` bakes MotS-style RGB channels
-  in a JKDF2 project and is explicitly flagged as non-retail by the Consistency Checker (`jk_extended_rgb_non_retail`).
+- **OpenJKDF2 extended RGB lighting for JKDF2:** opt-in `Level::extendedRgbLightingForJk` enables MotS-style
+  4-channel `mono R G B` world-surface lighting, ray-traced GI RGB output, software snapshot RGB preview, and
+  `0x8` `LEVELGEO` `ARCHLIGHTING` authoring/baking (`arch-bake` / `sed_arch_bake`, including `ray-gi-v1` multi-bounce
+  GI) inside a `ProjectType::JKDF2` project. Exported `VERSION 1` JKLs write `# SED_JK_EXTENDED_RGB 1` so re-import
+  preserves `ProjectType::JKDF2` + `extendedRgbLightingForJk = true` without affecting genuine MotS auto-detection.
+  The Consistency Checker explicitly flags this mode as non-retail (`jk-extended-rgb-non-retail`).
+- **3DO static-mesh direct shadows (`cast3doDirectShadows`):** `bakeLighting` (`transport: "ray"`),
+  `bakeRayArchLighting`, and `bakeSurfaceLightmapsToMat` accept optional `cast3doDirectShadows` to trace direct shadow
+  rays against a triangle BVH of placed static `0x8` / `0x04000000` 3DO meshes.
+- **Per-surface ray-traced lightmap-to-MAT baking (`LIGHT-03`):** `bake-lightmap-mat` (`sed_bake_lightmap_mat`) bakes
+  per-texel direct lights (with 3DO blocker shadows), sky visibility, emissive radiance, and diffuse GI multiplied by
+  base MAT albedo into content-addressed 16-bit `RGB565` MATs (enforcing 1 stored mip and `[0..256]` UV domain for
+  `>256px` MATs, reporting `STD3D_MAX_TEXTURES = 4096` slot delta, optional RGBA8 PNG sidecars, and lossless `sbak`
+  `--restore`). See [Lightmap-to-MAT baking](lightmap_mat_baking.md).
 
 ### Compare exported MotS day and night bakes
 

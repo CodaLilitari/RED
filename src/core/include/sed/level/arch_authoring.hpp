@@ -22,6 +22,7 @@ enum class ArchBakeProfile : std::uint8_t
 {
     SourcePointsV1,
     SourcePointsWorldOccludedV1,
+    RayGiV1,
 };
 
 /** Stable token for a bake profile (extension + digests). */

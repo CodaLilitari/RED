@@ -70,6 +70,9 @@ struct RayLightingOptions
     ColorF skyColor{1, 1, 1, 1};
     double skyIntensity{1.0}, reflectivity{0.65};
     LightingBakeOptions direct{};
+    // When true and static 3DO blockers are supplied, direct point/sun lights
+    // cast triangle-accurate shadows from those 3DO blockers onto world faces.
+    bool cast3doDirectShadows{false};
 };
 
 // Sums of mean linear RGB at the receiving corners, before target normalization.
@@ -112,5 +115,42 @@ inline constexpr std::uint32_t kRayLightingMaxCorners = 1'000'000;
     const RayLightingOptions& options, std::span<const RayLightingMaterial> materials,
     std::span<const RayLightingBlocker> blockers, const RayLightIntersector& intersector,
     const LightingProgressCallback& progress, RayLightingContributions& contributions);
+
+struct RayArchLightingMesh
+{
+    std::vector<TVector> worldVertices{};
+    std::vector<TVector> worldNormals{};
+};
+
+struct RayArchLightingTarget
+{
+    std::int32_t thingIndex{ -1 };
+    MotsArchLightingTopology topology{};
+    std::vector<RayArchLightingMesh> meshes{};
+    std::string modelName{};
+    std::string modelEntrySha256Hex{};
+};
+
+struct RayArchLightingResult
+{
+    bool succeeded{};
+    bool cancelled{};
+    std::string message{};
+    std::uint64_t rays{};
+    std::vector<std::int32_t> changedThingIndices{};
+};
+
+// Bake multi-bounce ray GI + direct lights + sky + emissive radiance into
+// ARCHLIGHTING records for eligible 0x8 Arch Things (MotS or JKDF2 with
+// extendedRgbLightingForJk). Failure-atomic.
+[[nodiscard]] RayArchLightingResult bakeRayArchLighting(
+    Level& level,
+    std::span<const RayArchLightingTarget> targets,
+    const RayLightingOptions& options,
+    std::span<const RayLightingMaterial> materials = {},
+    std::span<const RayLightingBlocker> blockers = {},
+    const assets::Templates* templates = nullptr,
+    const RayLightIntersector& intersector = {},
+    const LightingProgressCallback& progress = {});
 
 } // namespace sed::level

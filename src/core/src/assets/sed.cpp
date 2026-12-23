@@ -167,7 +167,7 @@ SedArchLightingSnapshot makeSedArchLightingSnapshot(const Level& level)
 {
     SedArchLightingSnapshot snapshot{};
     snapshot.thingIndices.assign(level.things.size(), -1);
-    if (level.kind != ProjectType::MOTS || level.motsArchLighting.empty())
+    if (!sed::level::supportsArchLighting(level) || level.motsArchLighting.empty())
     {
         return snapshot;
     }
@@ -246,7 +246,7 @@ std::uint32_t binaryVersionForLevel(const Level& level)
 {
     if ((!level.motsArchLighting.empty()
             || !level.motsArchLightingBakeBaselines.empty())
-        && level.kind != ProjectType::MOTS)
+        && !sed::level::supportsArchLighting(level))
     {
         throw std::runtime_error(
             "Cannot save binary SED: ARCHLIGHTING is only valid for MotS.");
@@ -3509,9 +3509,29 @@ void validateCogValue(const CogValue& value, const std::string_view field)
     }
 }
 
+bool hasExtendedRgbLightingMetaSection(
+    const std::span<const SedOptionalSection> sections) noexcept
+{
+    for ( const SedOptionalSection& section : sections )
+    {
+        if ( section.type == std::array<char, 4>{ 'l', 'm', 'e', 't' }
+            && section.payload.size() >= 2u )
+        {
+            const std::uint8_t version = std::to_integer<std::uint8_t>(section.payload[0]);
+            const std::uint8_t extendedRgb = std::to_integer<std::uint8_t>(section.payload[1]);
+            if ( (version == 1u || version == 2u) && extendedRgb != 0u )
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void validateDecodedLevel(const Level& level,
     const std::unordered_map<std::string, bool>& found,
-    const std::span<const std::int32_t> sectorSubset = {})
+    const std::span<const std::int32_t> sectorSubset = {},
+    const bool allowJkExtendedArch = false)
 {
     if (level.uvCoordinateSpace != UvCoordinateSpace::TexturePixels
         && level.uvCoordinateSpace != UvCoordinateSpace::Normalized)
@@ -3602,9 +3622,11 @@ void validateDecodedLevel(const Level& level,
 
     if (hasThings)
     {
+        const bool archAllowed = sed::level::supportsArchLighting(level)
+            || (level.kind == ProjectType::JKDF2 && allowJkExtendedArch);
         if ((!level.motsArchLighting.empty()
                 || !level.motsArchLightingBakeBaselines.empty())
-            && level.kind != ProjectType::MOTS)
+            && !archAllowed)
         {
             fail("thng ARCHLIGHTING table is only valid for MotS");
         }
@@ -3732,7 +3754,7 @@ void validateDecodedLevel(const Level& level,
                 fail("thng Thing ARCHLIGHTING reference is out of range");
             }
             if (thing.archLightingIndex >= 0
-                && level.kind != ProjectType::MOTS)
+                && !archAllowed)
             {
                 fail("thng Thing ARCHLIGHTING reference is only valid for MotS");
             }
@@ -4767,7 +4789,7 @@ bool sameThingIgnoringArchLighting(const Thing& lhs, const Thing& rhs) noexcept
 
 bool hasMotsArchBakeSource(const Level& level) noexcept
 {
-    return level.kind == ProjectType::MOTS
+    return sed::level::supportsArchLighting(level)
         && std::any_of(level.lights.begin(), level.lights.end(),
             [](const SedLight& light) noexcept
             {
@@ -4780,7 +4802,7 @@ bool hasMotsArchBakeSource(const Level& level) noexcept
 // provenance; unrelated references and unreferenced table edits remain errors.
 bool sameMotsArchBakeHistoryOutput(const Level& lhs, const Level& rhs) noexcept
 {
-    if ( lhs.kind != ProjectType::MOTS || rhs.kind != ProjectType::MOTS )
+    if ( !sed::level::supportsArchLighting(lhs) || !sed::level::supportsArchLighting(rhs) )
     {
         return false;
     }
@@ -5273,7 +5295,7 @@ bool sedLevelsEqualIgnoringHistoryDomains(
 {
     const bool allowMotsArchBakeOutput = !ignoreThings
         && ignoreLightsAndBakedLighting
-        && lhs.kind == ProjectType::MOTS && rhs.kind == ProjectType::MOTS
+        && sed::level::supportsArchLighting(lhs) && sed::level::supportsArchLighting(rhs)
         && (hasMotsArchBakeSource(lhs) || hasMotsArchBakeSource(rhs));
     return sameHeader(lhs.header, rhs.header)
         && lhs.exportBufferExtras == rhs.exportBufferExtras
@@ -7238,7 +7260,11 @@ SedRecoveryLoadResult decodeSedBytes(
     // already performed this same complete graph validation above through
     // validateLevelBeforeResourceIndex(), before checking the reconstructed
     // catalog footprint; do not traverse a large unchanged graph twice.
-    if (!incremental) validateDecodedLevel(result.level, found);
+    if (!incremental)
+    {
+        validateDecodedLevel(result.level, found, {},
+            hasExtendedRgbLightingMetaSection(result.optionalSections));
+    }
     if (incrementalTransaction)
     {
         *previousDomainsMask = incrementalTransaction->prepared();
@@ -7490,7 +7516,7 @@ bool SedNestedHistoryDecoder::lastTransitionEqualsIgnoringHistoryDomains(
     }
     const bool allowMotsArchBakeOutput = !ignoreThings
         && ignoreLightsAndBakedLighting
-        && current_.kind == ProjectType::MOTS
+        && sed::level::supportsArchLighting(current_)
         && (hasMotsArchBakeSource(previousDomains_)
             || hasMotsArchBakeSource(current_));
     if (changed(SedRequiredSection::Things) && !ignoreThings)

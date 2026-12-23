@@ -562,6 +562,20 @@ void recoveredSourceContracts()
     const auto bakeWorld = sed_agent::runCommand("schema", { "bakeLighting" });
     fixture(bakeWorld, R"({"op":"bakeLighting","skyIntensity":1,"skyColor":[2,-1,0]})", true,
         "enabled sky retains finite stored-float channels beyond placement RGB bounds");
+    fixture(bakeWorld, R"({"op":"bakeLighting","transport":"ray","cast3doDirectShadows":true})", true,
+        "ray bakeLighting admits cast3doDirectShadows");
+    fixture(bakeWorld, R"({"op":"bakeLighting","transport":"legacy","cast3doDirectShadows":true})", false,
+        "legacy bakeLighting rejects cast3doDirectShadows");
+    const auto bakeLm = sed_agent::runCommand("schema", { "bake-lightmap-mat" });
+    fixture(bakeLm, R"({"schemaVersion":1,"mode":"plan","overrideWidth":256,"cast3doDirectShadows":true})", true,
+        "bake-lightmap-mat schema accepts valid plan request");
+    fixture(bakeLm, R"({"schemaVersion":1,"overrideWidth":300})", false,
+        "bake-lightmap-mat schema rejects non-power-of-two overrideWidth");
+    const auto archBake = sed_agent::runCommand("schema", { "arch-bake" });
+    fixture(archBake, R"({"schemaVersion":1,"profile":"ray-gi-v1","raySamples":16,"rayBounces":2})", true,
+        "arch-bake schema accepts valid ray-gi-v1 request");
+    fixture(archBake, R"({"schemaVersion":1,"profile":"unknown-profile"})", false,
+        "arch-bake schema rejects unknown profile");
     const auto commands = sed_agent::runCommand("schema", { "commands" });
     fixture(commands, R"("schema")", true, "commands is a string enum");
     fixture(commands, R"("invented-command")", false, "unknown command names are rejected");

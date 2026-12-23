@@ -43,6 +43,9 @@ struct JklLoadOptions
     bool preserveDuplicateTemplates{false};
     // Read-only JKWeb budget inspection can accept positional archobj: and mesh: rows.
     bool allowJkWebArchLabels{false};
+    // Preserve ProjectType::JKDF2 with extendedRgbLightingForJk when loading a
+    // VERSION 1 JKDF2 JKL carrying 4-channel RGB rows and/or ARCHLIGHTING.
+    bool preserveJkExtendedRgb{false};
 };
 
 struct JklSaveOptions

@@ -14,6 +14,7 @@
 #include "agent_schema.hpp"
 #include "agent_edit_operations.hpp"
 #include "agent_arch_operations.hpp"
+#include "agent_lightmap_bake.hpp"
 #include "agent_semantic_preview.hpp"
 #include "agent_dependencies.hpp"
 #include "agent_cog_links.hpp"
@@ -2762,6 +2763,14 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
                 {
                     rayOptions.reflectivity = numberField(op, "rayReflectivity", idx);
                 }
+                if ( const Json* cast3do = op.find("cast3doDirectShadows") )
+                {
+                    if ( cast3do->type != Json::Type::Bool )
+                    {
+                        fail(kExitUsage, "bakeLighting cast3doDirectShadows must be a boolean");
+                    }
+                    rayOptions.cast3doDirectShadows = cast3do->boolean;
+                }
                 if ( op.find("skyIntensity") )
                 {
                     rayOptions.skyIntensity = numberField(op, "skyIntensity", idx);
@@ -2788,9 +2797,10 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
                         static_cast<float>(sky->array[1].number), static_cast<float>(sky->array[2].number), 1};
                 }
             }
-            else if ( op.find("raySamples") || op.find("rayBounces") || op.find("rayReflectivity") )
+            else if ( op.find("raySamples") || op.find("rayBounces") || op.find("rayReflectivity")
+                || op.find("cast3doDirectShadows") )
             {
-                fail(kExitUsage, "raySamples, rayBounces and rayReflectivity require ray transport");
+                fail(kExitUsage, "raySamples, rayBounces, rayReflectivity and cast3doDirectShadows require ray transport");
             }
             sed::level::LightLimits limits;
             const bool applyLimits = op.find("lightFloor") || op.find("lightCap");
@@ -3025,6 +3035,7 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
                 summary.set("raySamples", Json::makeNumber(rayOptions.samples));
                 summary.set("rayBounces", Json::makeNumber(rayOptions.bounces));
                 summary.set("rayReflectivity", Json::makeNumber(rayOptions.reflectivity));
+                summary.set("cast3doDirectShadows", Json::makeBool(rayOptions.cast3doDirectShadows));
                 summary.set("rays", Json::makeNumber(static_cast<double>(rayResult.rays)));
                 summary.set("maxRayQueries", Json::makeNumber(sed::level::kRayLightingMaxQueries));
                 summary.set("maxRaySamples", Json::makeNumber(sed::level::kRayLightingMaxSamples));
@@ -16614,6 +16625,16 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "par-audio-op") return cmdParAudioOp(args);
     if (command == "level-structural-diff") return cmdLevelStructuralDiff(args);
     if (command == "export-level-glb") return cmdExportLevelGlb(args);
+    if (command == "bake-lightmap-mat")
+    {
+        return runBakeLightmapMatCommand(args,
+            activeCommandOptions ? activeCommandOptions->resourceReadPolicy : std::function<void(const fs::path&)>{});
+    }
+    if (command == "arch-bake")
+    {
+        return runArchBakeCommand(args,
+            activeCommandOptions ? activeCommandOptions->resourceReadPolicy : std::function<void(const fs::path&)>{});
+    }
     if (command == "lower-split-cogs") return cmdLowerSplitCogs(args);
     if (command == "play-from-here") return cmdPlayFromHere(args);
     if (command == "cog-trace-parse") return cmdCogTraceParse(args);

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **JKDF2 extended RGB / `ARCHLIGHTING` pipeline & per-surface ray-traced lightmap-to-MAT baking (`LIGHT-03`).**
+  - Completed end-to-end `Level::extendedRgbLightingForJk` support across `arch_lighting`, `arch_authoring`,
+    `arch_lighting_clipboard`, `lighting`, `jkl` (4-channel `mono R G B` rows, `ARCHLIGHTING` export/load, and
+    lossless `# SED_JK_EXTENDED_RGB 1` re-import preserving `ProjectType::JKDF2`), `sed`, `ray_lighting`,
+    `software_snapshot`, `render_lighting_utils`, and `mots_arch_lighting_dialog`.
+  - Added optional `cast3doDirectShadows` to ray-traced lighting (`bakeLighting` with `transport: "ray"`) so placed
+    static `0x8` 3DO meshes cast crisp direct shadows onto world geometry, and added multi-bounce ray-GI `ARCHLIGHTING`
+    baking via `arch-bake` (`sed_arch_bake`, profile `ray-gi-v1`).
+  - Added `bake-lightmap-mat` (`sed_bake_lightmap_mat`) to bake per-texel direct lights (with 3DO blocker shadows),
+    sky visibility, emissive radiance, and diffuse GI multiplied by base MAT albedo into content-addressed 16-bit
+    `RGB565` `.mat` textures (enforcing 1 stored mip and `[0..256]` UV domain for `>256px` MATs, reporting
+    `STD3D_MAX_TEXTURES = 4096` slot deltas, emitting optional RGBA8 PNG sidecars, and supporting lossless `--restore`
+    via `sbak`). 132 patch operations, 133 `red-agent` CLI commands, and 131 `red-mcp` tools.
+    [Lightmap-to-MAT baking](docs/lightmap_mat_baking.md)
 - **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
   a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
   share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original

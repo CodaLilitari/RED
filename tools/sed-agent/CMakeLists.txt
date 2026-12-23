@@ -24,8 +24,13 @@ add_library(sed_agent_domain STATIC
   agent_parity_operations.cpp
   agent_player_view.cpp
   agent_arch_operations.cpp
+  agent_lightmap_bake.cpp
   agent_semantic_preview.cpp
 )
+if(NOT MSVC)
+  set_source_files_properties(agent_lightmap_bake.cpp PROPERTIES
+    COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
+endif()
 target_link_libraries(sed_agent_domain PUBLIC sed_core sed_agent_json)
 # Fallback for development builds: the source tree's data folder (release packages put data/ beside red-agent).
 target_compile_definitions(sed_agent_domain PRIVATE RED_SOURCE_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
@@ -165,7 +170,7 @@ set_tests_properties(sed_agent_atomic_output PROPERTIES
   TIMEOUT 60
 )
 
-foreach(contract IN ITEMS campaign_check jo_ja input_safety entity_operations query_details launch_plan schema_contract edit_operations arch_operations extended_query semantic_preview semantic_preview_model resource_export_reconciliation light_array_rgb stair_walkability snapshot_things player_view_audit)
+foreach(contract IN ITEMS campaign_check jo_ja input_safety entity_operations query_details launch_plan schema_contract edit_operations arch_operations extended_query semantic_preview semantic_preview_model resource_export_reconciliation light_array_rgb stair_walkability snapshot_things player_view_audit lightmap_bake_command)
   add_executable(sed_agent_${contract}_tests
     tests/${contract}_tests.cpp
   )
@@ -184,6 +189,9 @@ endforeach()
 target_compile_definitions(sed_agent_input_safety_tests PRIVATE
   NATIVE_RELAY_FIXTURE="${CMAKE_SOURCE_DIR}/tests/fixtures/relay-sentry/relay_sentry.3do")
 target_compile_definitions(sed_agent_schema_contract_tests PRIVATE RED_DOCS_DIR="${CMAKE_SOURCE_DIR}/docs")
+if(NOT MSVC)
+  target_compile_options(sed_agent_lightmap_bake_command_tests PRIVATE -Wall -Wextra -Werror)
+endif()
 
 add_executable(sed_agent_json_contract_tests tests/json_contract_tests.cpp agent_json.cpp)
 # agent_json parses numbers with sed::text::fromChars from sed_core.

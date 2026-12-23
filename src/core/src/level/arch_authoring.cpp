@@ -49,7 +49,7 @@ std::optional<PreparedArchAuthoring> checkThing(
     const Level& level, const std::int32_t thingIndex,
     const assets::Templates* templates)
 {
-    if (level.kind != ProjectType::MOTS)
+    if (!supportsArchLighting(level))
     {
         return refused("archRequiresMots",
             "ARCH authoring requires a MotS level.", thingIndex);
@@ -197,9 +197,16 @@ bool segmentBlocked(
 
 std::string_view archBakeProfileToken(const ArchBakeProfile profile) noexcept
 {
-    return profile == ArchBakeProfile::SourcePointsWorldOccludedV1
-        ? std::string_view("source-points-world-occluded-v1")
-        : std::string_view("source-points-v1");
+    switch ( profile )
+    {
+    case ArchBakeProfile::SourcePointsWorldOccludedV1:
+        return "source-points-world-occluded-v1";
+    case ArchBakeProfile::RayGiV1:
+        return "ray-gi-v1";
+    case ArchBakeProfile::SourcePointsV1:
+    default:
+        return "source-points-v1";
+    }
 }
 
 std::string_view archSampleOriginToken(const MotsArchSampleOrigin origin) noexcept
@@ -214,6 +221,8 @@ std::string_view archSampleOriginToken(const MotsArchSampleOrigin origin) noexce
         return "baked-source-points-v1";
     case MotsArchSampleOrigin::BakedWorldOccludedV1:
         return "baked-world-occluded-v1";
+    case MotsArchSampleOrigin::BakedRayGiV1:
+        return "baked-ray-gi-v1";
     case MotsArchSampleOrigin::ImportedUnknown:
     default:
         return "imported-unknown";
@@ -242,6 +251,10 @@ std::optional<MotsArchSampleOrigin> parseArchSampleOrigin(
     if (text::iequalsAscii(token, "baked-world-occluded-v1"))
     {
         return MotsArchSampleOrigin::BakedWorldOccludedV1;
+    }
+    if (text::iequalsAscii(token, "baked-ray-gi-v1"))
+    {
+        return MotsArchSampleOrigin::BakedRayGiV1;
     }
     return std::nullopt;
 }
@@ -338,6 +351,7 @@ ArchBindingStatus archBindingStatus(
         return ArchBindingStatus::ResetZeroed;
     case MotsArchSampleOrigin::BakedSourcePointsV1:
     case MotsArchSampleOrigin::BakedWorldOccludedV1:
+    case MotsArchSampleOrigin::BakedRayGiV1:
         break;
     }
     const MotsArchLightObject& current =

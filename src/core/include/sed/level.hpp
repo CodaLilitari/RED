@@ -512,6 +512,7 @@ enum class MotsArchSampleOrigin : std::uint8_t
     ResetZeroed,
     BakedSourcePointsV1,
     BakedWorldOccludedV1,
+    BakedRayGiV1,
 };
 
 /** Authoring provenance for one bound ARCH thing.

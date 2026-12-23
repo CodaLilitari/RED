@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 132 patch operations and 131 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 132 patch operations and 133 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -356,7 +356,8 @@ in memory, leaving process stdin available for subsequent protocol messages. Its
 | Observation | `sed_snapshot`, `sed_overview` |
 | COGs | `sed_cog_links`, `sed_bindings`, `sed_cog_check`, `sed_cog_compile`, `sed_cog_run`, `sed_assistant_check`, `sed_assistant_script` |
 | Prefab and DXF | `sed_prefab_capture`, `sed_export_dxf`, `sed_dxf_inspect`, `sed_dxf_import` |
-| Materials and colormaps | `sed_mat_inspect`, `sed_mat_export_png`, `sed_mat_create`, `sed_cmp_create`, `sed_cmp_master_create` |
+| Materials and colormaps | `sed_mat_inspect`, `sed_mat_export_png`, `sed_mat_create`, `sed_cmp_create`, `sed_cmp_master_create`, `sed_bake_lightmap_mat` |
+| Lighting and ARCH | `sed_arch_validate`, `sed_arch_bake`, `sed_mots_bake_delta`, `sed_mots_jk_light`, `sed_model_arch_bake`, `sed_light_loss_cuts`, `sed_prepare_dynamic_rgb`, `sed_compile_lighting_states` |
 | Models | `sed_model_import`, `sed_terrain_3do`, `sed_model_hierarchy`, `sed_model_hierarchy_edit`, `sed_model_lighting_inspect`, `sed_model_lighting_plan`, `sed_model_lighting_apply` |
 | Native 3DO editing and collision comparison | `sed_model_native_inspect`, `sed_model_native_plan`, `sed_model_native_apply`, `sed_model_collision_compare` |
 | Animation | `sed_key_inspect`, `sed_key_from_model`, `sed_key_plan`, `sed_key_apply` |
@@ -1195,6 +1196,21 @@ unbroken over many faces.
   as it was looks like a success; `allowPartial: true` stitches what connects and reports the rest. A stitch carries
   the reference's direction and its stored texture scale. Around a closed ring the last seam cannot match unless the
   ring's length is a whole number of texture repeats: start the reference opposite the place where a seam shows least.
+
+### JKDF2 extended RGB / ARCHLIGHTING & per-surface lightmap-to-MAT baking (`LIGHT-03`)
+
+`red-agent` and `red-mcp` now expose **132 patch operations, 133 CLI commands, and 131 named MCP tools** (`100%`
+CLI↔MCP parity):
+
+- `bake-lightmap-mat` (`sed_bake_lightmap_mat`) plans, applies, or losslessly restores (`--restore` via `sbak`)
+  per-surface ray-traced irradiance (direct lights with 3DO blocker shadows, sky, emissive, diffuse GI) multiplied by
+  base MAT albedo into content-addressed 16-bit `RGB565` MATs, enforcing 1 stored mip and `[0..256]` UVs on `>256px`
+  MATs, reporting `STD3D_MAX_TEXTURES = 4096` slot delta, and optionally emitting RGBA8 PNG sidecars.
+- `arch-bake` (`sed_arch_bake`) bakes per-vertex RGB `ARCHLIGHTING` onto `0x8` `LEVELGEO` 3DO Things in MotS or JKDF2
+  extended-RGB levels (`ray-gi-v1`, `source-points-world-occluded-v1`, or `source-points-v1`).
+- `bakeLighting` (`transport: "ray"`) accepts optional `cast3doDirectShadows: true` to cast crisp direct shadows from
+  placed static 3DO meshes onto world geometry, and honors `extendedRgbLightingForJk` for JKDF2 RGB output.
+  See [Lightmap-to-MAT baking](lightmap_mat_baking.md).
 
 ### Player view audit
 
