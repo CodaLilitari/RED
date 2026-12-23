@@ -371,6 +371,10 @@ same retail profile. The profile determines the limits used for the sampled view
 | --- | ---: | ---: |
 | Sectors listed per rendered view | 128 | 1,024 |
 | Translucent portal faces queued per view | 32 | 1,024 |
+| Thing lights kept per view | 32 | 32 |
+
+The last count is the same for both, and for OpenJKDF2-MotS-Fixes. The `thingLights` collection checks it from the
+same viewpoints: see [Thing light places](thing_light_budget.md).
 
 `mapCapacity` reports placed Things, Thing slots including reserve, and total adjoin records. Check its
 `adjoinEntryBasis` to see whether the count came from the imported WORLD ADJOINS table or authored adjoining

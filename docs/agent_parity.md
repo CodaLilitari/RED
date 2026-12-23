@@ -59,6 +59,7 @@ with the agent's equivalent where there is one.
 | Mount Archive / Add Resource Root | per request: `resourceArchives`, `resourceRoots`, `gobs` | covered |
 | Level Statistics / Health / Craft Critic | `statistics`, `level-metrics`, `craft-audit` (`sed_craft_audit`) | covered (agent has full Anti-1997 Craft Critic; see `docs/lumen_grade_workflow.md`) |
 | Player View Audit (see-through models, walls that do not stop the player, pickups on one spot) | `player-view-audit` (`sed_player_view_audit`) | agent only; no editor menu yet ([contract](player_view_audit.md)) |
+| Thing Light Places (the renderer's 32 lights a frame) | `query` collection `thingLights` (`sed_query`) | agent only; no editor menu yet ([contract](thing_light_budget.md)) |
 | Level Fog for OpenJKDF2-MotS-Fixes (write and check `misc\fog.json`) | `fog-profile` (`sed_fog_profile`), `fog-check` (`sed_fog_check`) | agent only; no editor menu or fog preview yet ([contract](level_fog.md)) |
 | Adaptive Lighting-Loss Cuts & `FULLYLIT` Bounce | `light-loss-cuts` (`sed_light_loss_cuts`) | covered |
 | Spatial COG Wiring Overlay / Reverse Lookup | `cog-wiring-graph` (`sed_cog_wiring_graph`) | covered |

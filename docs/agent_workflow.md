@@ -1198,6 +1198,13 @@ unbroken over many faces.
   the reference's direction and its stored texture scale. Around a closed ring the last seam cannot match unless the
   ring's length is a whole number of texture repeats: start the reference opposite the place where a seam shows least.
 
+### Thing light places
+
+The `thingLights` collection of `query` (`sed_query`) counts the places a level's light-giving Things ask for in the
+renderer's list of 32 lights a frame, from the viewpoints of `renderBudget`. That list is the same size in the
+retail games, OpenJKDF2-MotS-Fixes and JKWeb. Run it on a level with many lamps in view, after `renderBudget`. It
+adds no command or tool. See [Thing light places](thing_light_budget.md).
+
 ### Level fog
 
 `red-agent` and `red-mcp` now expose **132 patch operations, 133 CLI commands, and 131 named MCP tools** (`100%`

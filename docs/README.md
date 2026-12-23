@@ -11,6 +11,7 @@ must also follow [AGENTS.md](../AGENTS.md).
 comparisons, retail draw order, movement-space checks and quantitative level-craft gates.
 [Player view audit](player_view_audit.md) checks a finished level from the places a player can reach.
 [Level fog](level_fog.md) writes and checks the `fog.json` that gives a level distance fog in OpenJKDF2-MotS-Fixes.
+[Thing light places](thing_light_budget.md) counts the Thing lights a frame asks for against the renderer's list of 32.
 
 [Product roadmap](product_roadmap.md) tracks approved work, implementation evidence, dependencies and acceptance gates.
 

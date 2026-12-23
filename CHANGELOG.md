@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Thing light places.** The renderer keeps the lights of Things in a list of 32 a frame, and a lamp that comes
+  after the 32nd lights nothing. OpenJKDF2-MotS-Fixes and JKWeb raised the sector and Thing limits and kept this
+  one, so a large room full of lamps meets it first. The new `thingLights` collection of `query` (`sed_query`)
+  counts the places a level's Things ask for from each viewpoint, in the engine's order, and names the Things a
+  frame leaves without light. [Thing light places](docs/thing_light_budget.md)
 - **Level fog for the MotS-Fixes engine.** `fog-profile` (`sed_fog_profile`) writes a level's `misc\fog.json` for the
   distance fog of OpenJKDF2-MotS-Fixes: haze, water and height zones, and other fog for sectors or a whole layer. It
   refuses what that engine would clamp, drop or read differently. `fog-check` (`sed_fog_check`) reads an existing file

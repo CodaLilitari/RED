@@ -106,6 +106,7 @@ add_library(sed_core
   src/level/shadow_cuts.cpp
   src/level/thing.cpp
   src/level/render_budget.cpp
+  src/level/thing_light_budget.cpp
   src/level/thing_census.cpp
   src/level/thing_frames.cpp
   src/level/recipe_requests.cpp
@@ -828,6 +829,16 @@ set_tests_properties(sed_player_view_audit PROPERTIES
   TIMEOUT 60
 )
 
+add_executable(sed_thing_light_budget_tests tests/level/thing_light_budget_tests.cpp)
+target_link_libraries(sed_thing_light_budget_tests PRIVATE sed_core)
+target_include_directories(sed_thing_light_budget_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+add_test(NAME sed_thing_light_budget COMMAND sed_thing_light_budget_tests)
+set_tests_properties(sed_thing_light_budget PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level"
+  TIMEOUT 60
+)
+
 add_executable(sed_level_fog_tests tests/level/level_fog_tests.cpp)
 target_link_libraries(sed_level_fog_tests PRIVATE sed_core)
 target_include_directories(sed_level_fog_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -848,6 +859,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
     src/level/player_view_audit.cpp
     src/level/player_view_scene.cpp
     src/level/level_fog.cpp
+    src/level/thing_light_budget.cpp
     src/level/spatial_audio_tools.cpp
     src/level/structural_diff.cpp
     PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror"
@@ -858,6 +870,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
       sed_gameplay_sight_and_water_rays_tests
       sed_player_view_audit_tests
       sed_level_fog_tests
+      sed_thing_light_budget_tests
       sed_ai_pack_par_audio_diff_glb_tests)
     target_compile_options(${ai_pack_test_target} PRIVATE -Wall -Wextra -Werror)
   endforeach()
