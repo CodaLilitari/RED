@@ -839,6 +839,18 @@ plus the authored spare capacity. The total can therefore exceed `collected + ad
 inspector and the writer derive this total from the same material table, including duplicate retained slots; the
 agent's `exportBuffers` receipt reports that same capacity.
 
+The resource lists of an imported level survive an export that could not read everything. AICLASS, MODELS, SPRITES,
+KEYFRAMES, ANIMCLASS, SOUNDCLASS and COGSCRIPTS are rebuilt from what the level uses, but many of their rows are named
+only inside a puppet, a sound class or a script. **Without the dependency scan, or when the scan misses a resource, the
+writer keeps every row of the file the level came from**, with its declared slots. A complete scan still drops the rows
+nothing uses.
+
+SPRITES and KEYFRAMES list only names that are known to exist, because the game loads every listed one at once and
+refuses the level when one fails. A name the resources do not have stays out of the list. Without resources, so does a
+name that the imported file asks for and does not list itself. Each keeps a free slot, so that the game can still load
+it on demand, and a scan names it in `warnings`. The `total` of these two lists can therefore exceed `collected +
+additional`.
+
 When every patch operation edits lights or stored lighting, JKL/NDY plan and apply preserve all authored
 template rows, including unplaced templates. Their names, parents, values and existing dependency-valid order
 survive the bake. These rows also contribute resource requirements and retain the level's declared spare slots.

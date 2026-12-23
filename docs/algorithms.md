@@ -2931,6 +2931,18 @@ its controls immediately, and runs the dependency crawl through QtConcurrent;
 acceptance remains disabled until the report is complete, so a large resource
 tree cannot make the Level Settings button appear unresponsive.
 
+AICLASS, MODELS, SPRITES, KEYFRAMES, ANIMCLASS, SOUNDCLASS and COGSCRIPTS are written from that crawl. Without a
+resource locator, or when a resource or template is missing, the crawl cannot show that a row of the retained imported
+source is unused, so the writer adds all of those rows to what it found. It reads them from the retained text only then.
+
+The engine treats two of these lists strictly: `sithSprite_ReadStaticSpritesListText` and `sithKeyFrame_Load` stop
+loading the level at the first listed name that fails, while `sithSprite_Load` and `sithKeyFrame_LoadEntry` load an
+unlisted name into a free slot of the same pool (OpenJKDF2 `src/World/sithSprite.c` and `src/Engine/sithKeyFrame.c`).
+The writer therefore holds back a sprite or keyframe that the locator cannot find or, without a locator, one that
+TEMPLATES, THINGS or COGS of the imported source name and its own list omits. The declared count is the listed names,
+plus held-back names that the imported file listed, plus the larger of Extra and the number of held-back names it did
+not list. Extra of a reopened file already contains the last group, so saving repeatedly does not grow the pool.
+
 COG script resources and COG instances must not share one count. Script filenames are deduplicated for the
 `COGSCRIPTS` list, but `sithThing_ParseArg` calls `sithCog_Load` for every explicit nonempty/non-`none` `cog=` token.
 The required COG-instance count is therefore:
