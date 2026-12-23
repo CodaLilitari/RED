@@ -6,6 +6,7 @@
 #include "agent_basic_operations.hpp"
 #include "agent_parity_operations.hpp"
 #include "agent_player_view.hpp"
+#include "agent_level_fog.hpp"
 #include "agent_entity_operations.hpp"
 #include "agent_query_details.hpp"
 #include "agent_model_lighting.hpp"
@@ -9253,6 +9254,97 @@ Json cmdPlayerViewAudit(const std::vector<std::string>& args)
     return out;
 }
 
+// The engine ignores a fog.json over 4 MiB. Twice that is read, so the check can say so instead of failing to open it.
+constexpr std::size_t kMaxLevelFogReadBytes = 8u * 1024u * 1024u;
+
+void requireLevelFogGame(const OpenedDocument& doc, const char* command)
+{
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "levelFogUnsupportedGame",
+            std::string(command) + " is for Jedi Knight and Mysteries of the Sith levels: only their OpenJKDF2 engine reads fog.json");
+}
+
+Json cmdFogCheck(const std::vector<std::string>& args)
+{
+    if ( args.size() < 2 || args.size() > 3 )
+        fail(kExitUsage, "fog-check requires <level> <fog.json> [request.json|-]");
+    const Json request = args.size() == 3 ? readRequest(args[2]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "fog-check request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    requireLevelFogGame(doc, "fog-check");
+    const std::string fogText = readFileBytes(args[1], kMaxLevelFogReadBytes);
+    Json out = levelFogCheckJson(doc.level, fs::path(args[0]).filename().string(), fogText, request);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("fog-check"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("fogSha256", Json::makeString(sha256Hex(fogText)));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    return out;
+}
+
+Json cmdFogProfile(const std::vector<std::string>& args)
+{
+    if ( args.size() != 2 && args.size() != 4 )
+        fail(kExitUsage, "fog-profile requires <level> <request.json|-> [expected-output-sha256 new-output.json]");
+    const bool apply = args.size() == 4;
+    std::string expected;
+    if ( apply )
+    {
+        expected = lower(args[2]);
+        if ( expected.size() != 64 || !std::all_of(expected.begin(), expected.end(),
+                [](const char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }) )
+            fail(kExitUsage, "fog-profile expected output SHA-256 must be 64 hexadecimal characters");
+        if ( extensionOf(args[3]) != ".json" )
+            fail(kExitUsage, "fog-profile output must end in .json");
+    }
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "fog-profile request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    requireLevelFogGame(doc, "fog-profile");
+
+    std::optional<std::string> existing{};
+    const Json* mergeHash = request.find("mergeFromSha256");
+    if ( const auto source = levelFogMergeSource(request) )
+    {
+        existing = readFileBytes(*source, kMaxLevelFogReadBytes);
+        if ( mergeHash )
+        {
+            if ( mergeHash->type != Json::Type::String ) fail(kExitUsage, "mergeFromSha256 must be a string");
+            if ( lower(mergeHash->str) != sha256Hex(*existing) )
+                failCoded(kExitConflict, "levelFogMergeSourceChanged",
+                    "mergeFromSha256 does not match the existing fog.json (stale request)");
+        }
+    }
+    else if ( mergeHash )
+    {
+        fail(kExitUsage, "mergeFromSha256 needs mergeFrom");
+    }
+
+    LevelFogProfilePlan plan = levelFogProfilePlan(doc.level, fs::path(args[0]).filename().string(), request, existing);
+    const std::string outputHash = sha256Hex(plan.text);
+    if ( apply && expected != outputHash )
+        failCoded(kExitConflict, "levelFogPlanMismatch", "Reviewed fog.json does not match; plan again");
+    Json out = std::move(plan.report);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("fog-profile"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    if ( existing ) out.set("mergeFromSha256", Json::makeString(sha256Hex(*existing)));
+    out.set("outputSha256", Json::makeString(outputHash));
+    if ( apply )
+    {
+        checkNewOutputTarget(args[0], args[3], true);
+        writeNewFileAtomic(args[3], plan.text);
+        out.set("output", Json::makeString(pathForDiagnostic(fs::path(args[3]))));
+    }
+    out.set("published", Json::makeBool(apply));
+    return out;
+}
+
 sed::assets::RgbaImage makeSolidRgbaImage(std::int32_t width, std::int32_t height, std::array<std::uint8_t, 4> rgba)
 {
     sed::assets::RgbaImage img{};
@@ -16567,6 +16659,8 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "level-metrics") return cmdLevelMetrics(args);
     if (command == "craft-audit") return cmdCraftAudit(args);
     if (command == "player-view-audit") return cmdPlayerViewAudit(args);
+    if (command == "fog-check") return cmdFogCheck(args);
+    if (command == "fog-profile") return cmdFogProfile(args);
     if (command == "uv-align-edge") return cmdUvAlignEdge(args);
     if (command == "carve-polygon") return cmdCarvePolygon(args);
     if (command == "hollow-block") return cmdHollowBlock(args);

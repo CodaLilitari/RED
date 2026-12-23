@@ -10,6 +10,7 @@ must also follow [AGENTS.md](../AGENTS.md).
 [walkway clearance](walkway_clearance.md) and the [Lumen-grade craft workflow](lumen_grade_workflow.md) cover lighting
 comparisons, retail draw order, movement-space checks and quantitative level-craft gates.
 [Player view audit](player_view_audit.md) checks a finished level from the places a player can reach.
+[Level fog](level_fog.md) writes and checks the `fog.json` that gives a level distance fog in OpenJKDF2-MotS-Fixes.
 
 [Product roadmap](product_roadmap.md) tracks approved work, implementation evidence, dependencies and acceptance gates.
 

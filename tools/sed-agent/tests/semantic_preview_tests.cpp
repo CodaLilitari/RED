@@ -412,7 +412,7 @@ void testDiscovery()
             "merge-static-things", "audit-runtime-headroom", "prepare-dynamic-rgb", "compile-lighting-states",
             "mission-script-assistant", "retail-portal-hygiene",
             "model-articulation-op", "sky-panorama-op", "gameplay-sight-jump", "par-audio-op",
-            "level-structural-diff", "export-level-glb", "player-view-audit" } )
+            "level-structural-diff", "export-level-glb", "player-view-audit", "fog-check", "fog-profile" } )
     {
         check(inventory.contains(name), std::string("command inventory includes ") + name);
     }

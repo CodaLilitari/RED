@@ -459,6 +459,12 @@ full gate and use only one writer per build tree.
 starts from the places a player can reach: models they can look through or get inside, walls that do not stop them and
 pickups on one spot. See [Player view audit](player_view_audit.md) for its settings and limits.
 
+## Level fog
+
+`red-agent fog-check level.jkl fog.json` reads a `misc\fog.json` by the rules of the OpenJKDF2-MotS-Fixes engine and
+reports what the level gets from it. That engine skips what it cannot use without a message, so a file can look right
+and do nothing. See [Level fog](level_fog.md).
+
 ## Static item placement check
 
 Run `red-agent item-placement-check map.jkl request.json` (or use a native
