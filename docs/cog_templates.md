@@ -7,10 +7,12 @@ rows the KnightCop sets need. They are original work:
   of the accepted swoop work of Lily, Coda and Andrei (the player swoop's boost mod is Red's);
 - the vehicle and hazard scripts of Lily's Star Wars Demolition port (October 2026), which re-create Demolition's
   vehicles and arena hazards in original COG;
+- the race scripts Red wrote for Andrei's Swoop! SE tracks (December 2026), after Vespera's race script and the podium of
+  Swoop! 1.0;
 - space flight, the jetpack and enemy classes from the Shadows of the Empire port (SOTE DR1 R2, November 2026), by
   Coda, Lily, Andrei and Red.
 
-All 43 scripts compile for JK with no errors or warnings. A set's notes give each placed script's values in order,
+All 45 scripts compile for JK with no errors or warnings. A set's notes give each placed script's values in order,
 from hand-written notes or straight from its symbols. The Demolition and SOTE sets have no template rows: their
 notes list the templates the scripts name, and the original levels' JKLs show complete templates and bindings.
 
@@ -20,6 +22,7 @@ to supply: stock files come from the game, and the rest from the original kit or
 | Set | Scripts | For |
 |---|---|---|
 | `swoop-player`: a swoop the player mounts and drives | `swp_fleet` (one per level), and per bike `swp_ride`, `swp_aux`, `swp_ram` | single player and multiplayer |
+| `swoop-race`: laps, split times, a starting grid, boost plates, results, a sprint course and barriers for the player swoops | `swr_lap`, `swr_race` (one each per level) | single player and multiplayer |
 | `swoop-enemy-pursuit`: a mounted Tusken that wakes, follows an exit route and chases | `kcswoop` (one per bike) | single player |
 | `kell-bowcaster-enemy`: a Grave Tusken riding a Kell | `kc_bow`, `kckbody` (template class COGs) | single player |
 | `kell-rideable`: a Kell the player rides | `swp_fleet` (shared with the swoops), and per Kell `kc_geom`, `kc_mount` | single player |
@@ -32,8 +35,9 @@ to supply: stock files come from the game, and the rest from the original kit or
 
 - **From the agent:** `red-agent cog-templates` lists the sets. `red-agent cog-templates <set>` gives the scripts,
   their roles, the placed-COG values in order, the template rows and the files to supply.
-  `red-agent cog-template-write <set> <project>` copies a set into a project. Bind the placed COGs with `addCog`,
-  or use the Pursuit assistant for enemy swoops.
+  `red-agent cog-template-write <set> <project>` copies a set into a project. `swoopAssistant` and `raceAssistant`
+  place and wire the scripts of the swoop and race sets ([Swoops and races](agent_workflow.md#swoops-and-races)),
+  `pursuitAssistant` those of an enemy swoop. Bind the others with `addCog`.
 - **In the editor:** **Tools > COG Templates…** shows each set and copies it into the level's project.
   **Thing > Assistants > Pursuit (enemy AI)…** places an enemy swoop's controller from the selection (see below).
 
@@ -46,6 +50,17 @@ children. A copy never overwrites a different file: if one is in the way, nothin
 - **Player swoop.** Place `swp_classic`. Add one `swp_fleet.cog` for the level, then for each bike a `swp_ride.cog`
   (bike, fleet, its aux, protocol base 62000 then +100 per bike, keys and sounds), a `swp_aux.cog` (its ride, the
   bike, the geometry values, `swpovcl.3do`, its ram) and a `swp_ram.cog` (its aux). The aux and ram name each other.
+- **Swoop race.** Build the player swoops first. Then place `+swrmark` markers a little above the road, each looking along
+  it: one for the line, one per gate, boost plate and box on the grid. Add one `swr_lap.cog` and one `swr_race.cog`, and give
+  them the markers in lap order. The two posts that riders use, for the start and for the course,
+  are ordinary Things. The agent's `swoopAssistant` and `raceAssistant` fill in all the values.
+  - **Gates** are upright planes through their markers, `reach` wide to each side (1.5 unless you change it) and passed in
+    the direction the marker looks. Where two parts of a road run side by side, keep `reach` below their distance.
+  - **Boost plates** act within 0.62 along the road and 0.38 across it. The texture or model on the road is yours.
+  - **Water.** A rider who wrecks comes back to the last place he rode over. Put a `water` marker where that would be deep
+    water, with `watersize` as its radius.
+  - **Names.** With `names` at 100, `COG_00100` in `cogStrings.uni` is the first gate's name, `COG_00101` the second's, and
+    the sprint's gates follow the main course's.
 - **Enemy swoop pursuit.** Place `kcswoop`, and `+kcsway` markers on walkable ground along its way out. Each bike
   gets its own `kcswoop.cog`, with these values:
   - **Waking:** `wakeDistance`, and an optional `wakeSector`.

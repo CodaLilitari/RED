@@ -65,6 +65,7 @@ add_library(sed_core
   src/level/ride_audit.cpp
   src/level/outdoor_windows.cpp
   src/level/road_builder.cpp
+  src/level/race_assistants.cpp
   src/level/recipes.cpp
   src/level/sector_import_export.cpp
   src/level/model_sector_clip.cpp
@@ -701,6 +702,12 @@ add_executable(sed_road_builder_tests tests/level/road_builder_tests.cpp)
 target_link_libraries(sed_road_builder_tests PRIVATE sed_core)
 add_test(NAME sed_road_builder COMMAND sed_road_builder_tests)
 set_tests_properties(sed_road_builder PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_race_assistants_tests tests/level/race_assistants_tests.cpp)
+target_link_libraries(sed_race_assistants_tests PRIVATE sed_core)
+target_compile_definitions(sed_race_assistants_tests PRIVATE RED_COG_TEMPLATES="${SED_REPO_ROOT}/data/cog_templates")
+add_test(NAME sed_race_assistants COMMAND sed_race_assistants_tests)
+set_tests_properties(sed_race_assistants PROPERTIES LABELS "unit;level;cog" TIMEOUT 60)
 
 add_executable(sed_craft_audit_tests tests/level/craft_audit_tests.cpp)
 target_link_libraries(sed_craft_audit_tests PRIVATE sed_core)

@@ -72,7 +72,9 @@ do not include it. Define a marker template in the level.
    itself, and its `things` set down lamps, gates, bikes and markers by their distance along the road.
 3. **Look.** Scenery stands in the outdoor room, signs and lamps in the road's own rooms. A model with Thing flag `0x8` is
    drawn only while its own room is in view, so nothing that belongs to a tunnel may stand in the outdoor room around it.
-4. **Bikes.** The `swoop-player` set in the [COG template library](../../cog_templates.md) has the scripts and templates.
+4. **Bikes and race.** `swoopAssistant` and `raceAssistant` place the scripts and wire them
+   ([an example](../../agent_workflow.md#swoops-and-races)). Gates, plates and boxes on the grid are markers with a place and
+   a heading. The [COG template library](../../cog_templates.md) has the scripts and templates.
 5. **Check.** `ride-audit` with the road's `sectors` as its route, then `validate`, then a lap in the game.
 
 ## What a level file cannot tell

@@ -320,6 +320,26 @@ void roadContracts()
     }
 }
 
+void raceContracts()
+{
+    const auto swoops = sed_agent::runCommand("schema", { "swoopAssistant" });
+    fixture(swoops, R"({"op":"swoopAssistant","bikes":[3,4]})", true, "swoops need only their bikes");
+    fixture(swoops, R"({"op":"swoopAssistant","bikes":[]})", false, "swoops need a bike");
+    fixture(swoops, R"({"op":"swoopAssistant","bikes":[3],"keys":1})", false, "swoops take nothing else");
+    const auto race = sed_agent::runCommand("schema", { "raceAssistant" });
+    fixture(race, R"({"op":"raceAssistant","line":4})", true, "a race needs only its line");
+    fixture(race, R"({"op":"raceAssistant","line":4,"gates":[5,6],"sprintGates":[7],"plates":[8],"grid":[9],"waters":[10],"waterSize":5,)"
+                  R"("goPost":2,"coursePost":3,"barriers":[{"thing":11,"standsOn":["sprint","free"]}],"laps":3,"sprintLaps":6,)"
+                  R"("reach":1.2,"names":100,"lights":"lights.mat"})",
+        true, "every race setting is discoverable");
+    for ( const char* refused : { R"("gates":[5])", R"("line":-1)", R"("line":4,"gates":[])", R"("line":4,"laps":0)", R"("line":4,"laps":1.5)",
+              R"("line":4,"barriers":[11])", R"("line":4,"barriers":[{"thing":11,"standsOn":["home"]}])", R"("line":4,"speed":9)" } )
+    {
+        fixture(race, std::string(R"({"op":"raceAssistant",)") + refused + "}", false, std::string("the race schema refuses ") + refused);
+    }
+    check(property(property(property(race, "properties"), "laps"), "default").number == 3.0, "the usual number of laps is given");
+}
+
 void focusedContracts()
 {
     const auto receiver = sed_agent::runCommand("schema", { "shadowCuts" });
@@ -356,15 +376,16 @@ void focusedContracts()
             name + " has an exact operation discriminator");
         check(schema.find("additionalProperties") != nullptr, name + " explicitly documents unknown-field admission");
     }
-    check(operationNames.size() == 135 && operationNames.contains("makeMotsGeometryCopy")
+    check(operationNames.size() == 137 && operationNames.contains("makeMotsGeometryCopy")
             && operationNames.contains("setExtraBuffers") && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("buildFlowingWater")
             && operationNames.contains("scatterThings") && operationNames.contains("setSpotlight")
             && operationNames.contains("remapAxis")
             && operationNames.contains("buildArchitecturalRelief") && operationNames.contains("carveWallFixture")
             && operationNames.contains("addOutdoorSector") && operationNames.contains("openOutdoorWindows")
-            && operationNames.contains("buildRoad"),
-        "all 135 patch operations including remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops, outdoor windows, roads and the community parity ops are discoverable");
+            && operationNames.contains("buildRoad") && operationNames.contains("swoopAssistant")
+            && operationNames.contains("raceAssistant"),
+        "all 137 patch operations including remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops, outdoor windows, roads, races and the community parity ops are discoverable");
     fixture(sed_agent::runCommand("schema", { "buildArchitecturalRelief" }),
         R"({"op":"buildArchitecturalRelief","sector":0,"surface":0,"mitreAngleDeg":11.25,"pilasters":true,"plinth":true,"cornice":true})",
         true, "buildArchitecturalRelief schema admits valid relief request");
@@ -1596,7 +1617,7 @@ void documentedCountContracts()
 
 int main()
 {
-    try { documentedCountContracts(); patternMatchingContracts(); focusedContracts(); nativeModelContracts(); conversionShaderContracts(); playerViewAuditContracts(); rideAuditContracts(); roadContracts(); recoveredSourceContracts(); reviewedContracts(); invalidTopics(); cogLinksContracts(); dependencyContracts(); packageContracts(); matCreateContracts(); modelImportContracts(); archiveCreateContracts(); snapshotContracts(); overviewContracts(); }
+    try { documentedCountContracts(); patternMatchingContracts(); focusedContracts(); nativeModelContracts(); conversionShaderContracts(); playerViewAuditContracts(); rideAuditContracts(); roadContracts(); raceContracts(); recoveredSourceContracts(); reviewedContracts(); invalidTopics(); cogLinksContracts(); dependencyContracts(); packageContracts(); matCreateContracts(); modelImportContracts(); archiveCreateContracts(); snapshotContracts(); overviewContracts(); }
     catch ( const std::exception& error ) { check(false, error.what()); }
     catch ( const sed_agent::AgentError& error ) { check(false, error.message); }
     std::cout << "failures=" << failures << '\n';
