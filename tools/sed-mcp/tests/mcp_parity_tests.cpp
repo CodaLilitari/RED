@@ -1567,6 +1567,19 @@ void communityParityRoutes()
                 "sed_ride_audit keeps the game's files inside the admitted roots");
         }
 
+        // The thingLights query goes through sed_query like any other collection.
+        {
+            const std::string lightsText = R"({"schemaVersion":1,"collection":"thingLights","yawSteps":4,"pitchDegrees":[0]})";
+            const auto lightsFile = g_workspace / "thing_lights_query.json";
+            writeFile(lightsFile, lightsText);
+            const auto mcpLights = call("sed_query", requestArgs("level.jkl", object(lightsText)));
+            const auto cliLights = sed_agent::runCommand("query", { (g_workspace / "level.jkl").string(), lightsFile.string() });
+            check(sed_agent::toJsonString(mcpLights) == sed_agent::toJsonString(cliLights)
+                    && stringField(mcpLights, "collection") == "thingLights" && mcpLights.find("sources") != nullptr,
+                "sed_query thingLights matches CLI query output byte-for-byte");
+            (void)call("sed_query", requestArgs("level.jkl", object(R"({"collection":"thingLights","reserve":99})")), true);
+        }
+
         // sed_fog_profile and sed_fog_check: plan parity, a reviewed publish, check parity, and files kept in the workspace
         const std::string fogRequestText =
             R"({"schemaVersion":1,"fog":{"color":[176,190,214],"start":-1.5,"end":40},"sectorGroups":[{"sectors":[0],"end":9}]})";

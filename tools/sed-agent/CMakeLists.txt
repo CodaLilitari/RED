@@ -28,6 +28,7 @@ add_library(sed_agent_domain STATIC
   agent_request.cpp
   agent_ride_audit.cpp
   agent_road_operations.cpp
+  agent_thing_lights.cpp
   agent_arch_operations.cpp
   agent_semantic_preview.cpp
 )
@@ -170,7 +171,7 @@ set_tests_properties(sed_agent_atomic_output PROPERTIES
   TIMEOUT 60
 )
 
-foreach(contract IN ITEMS campaign_check jo_ja input_safety entity_operations query_details launch_plan schema_contract edit_operations arch_operations extended_query semantic_preview semantic_preview_model resource_export_reconciliation light_array_rgb stair_walkability snapshot_things player_view_audit outdoor_operations ride_audit_command road_operations race_operations level_fog)
+foreach(contract IN ITEMS campaign_check jo_ja input_safety entity_operations query_details launch_plan schema_contract edit_operations arch_operations extended_query semantic_preview semantic_preview_model resource_export_reconciliation light_array_rgb stair_walkability snapshot_things player_view_audit outdoor_operations ride_audit_command road_operations race_operations level_fog thing_lights)
   add_executable(sed_agent_${contract}_tests
     tests/${contract}_tests.cpp
   )
