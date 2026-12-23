@@ -132,7 +132,7 @@ red-agent jkgm-pbr audit-req.json
 
 ## Evidence Scope
 
-Structural core tests (`sed_level_fog`, `sed_jkgm_pbr`, `sed_mat_argb1555_hires`), CLI/MCP parity tests
+Structural core tests (`sed_level_fog_scaffold`, `sed_jkgm_pbr`, `sed_mat_argb1555_hires`), CLI/MCP parity tests
 (`sed_agent_modern_gfx_command`, `sed_agent_mcp_parity`, `sed_agent_schema_contract`), and Qt GUI tests
 (`sed_app_material_authoring`, `sed_app_tests`) verify JSON parsing, exact `jkgm.cpp` MD5 parity, normal-map polarity
 detection, ARGB1555 binary layout, high-res mip clamping, and depth-fog snapshot compositing. Target-engine appearance

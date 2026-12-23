@@ -871,10 +871,10 @@ set_tests_properties(sed_player_view_audit PROPERTIES
   TIMEOUT 60
 )
 
-add_executable(sed_level_fog_tests tests/assets/level_fog_tests.cpp)
-target_link_libraries(sed_level_fog_tests PRIVATE sed_core)
-add_test(NAME sed_level_fog COMMAND sed_level_fog_tests)
-set_tests_properties(sed_level_fog PROPERTIES LABELS "unit;assets;render" TIMEOUT 60)
+add_executable(sed_level_fog_scaffold_tests tests/level/level_fog_scaffold_tests.cpp)
+target_link_libraries(sed_level_fog_scaffold_tests PRIVATE sed_core)
+add_test(NAME sed_level_fog_scaffold COMMAND sed_level_fog_scaffold_tests)
+set_tests_properties(sed_level_fog_scaffold PROPERTIES LABELS "unit;level;render" TIMEOUT 60)
 
 add_executable(sed_jkgm_pbr_tests tests/assets/jkgm_pbr_tests.cpp)
 target_link_libraries(sed_jkgm_pbr_tests PRIVATE sed_core)
@@ -907,7 +907,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
       sed_gameplay_sight_and_water_rays_tests
       sed_player_view_audit_tests
       sed_ai_pack_par_audio_diff_glb_tests
-      sed_level_fog_tests
+      sed_level_fog_scaffold_tests
       sed_jkgm_pbr_tests
       sed_mat_argb1555_hires_tests)
     target_compile_options(${ai_pack_test_target} PRIVATE -Wall -Wextra -Werror)
