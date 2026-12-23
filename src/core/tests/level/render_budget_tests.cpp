@@ -55,6 +55,42 @@ Level corridor(const std::size_t count)
     return level;
 }
 
+// The same corridor for tens of thousands of rooms. `corridor` asks the editor for every room, and each request
+// copies the level; here one room is built that way and the rest are copies of it moved along +Y.
+Level longCorridor(const std::size_t count)
+{
+    Level level = corridor(1);
+    level.sectors.reserve(count);
+    const std::int32_t out = faceToward(level.sectors[0], TVector::Create(0, -1, 0));
+    const std::int32_t in = faceToward(level.sectors[0], TVector::Create(0, 1, 0));
+    check(out >= 0 && in >= 0, "test setup finds the two end faces of the first room");
+    for ( std::size_t i = 1; i < count; ++i )
+    {
+        Sector& room = level.newSector();
+        room.vertices = level.sectors[0].vertices;
+        room.surfaces = level.sectors[0].surfaces;
+        for ( Vertex& vertex : room.vertices )
+        {
+            vertex.y += static_cast<double>(i);
+        }
+    }
+    for ( std::size_t i = 0; i + 1 < count; ++i )
+    {
+        const auto near = static_cast<std::int32_t>(i);
+        Surface& forward = level.sectors[i].surfaces[static_cast<std::size_t>(out)];
+        Surface& back = level.sectors[i + 1].surfaces[static_cast<std::size_t>(in)];
+        forward.adjoin = SurfaceRef{ near + 1, in };
+        back.adjoin = SurfaceRef{ near, out };
+        for ( Surface* surface : { &forward, &back } )
+        {
+            surface->geo = 0;
+            surface->adjoinFlags = 7;
+            surface->faceFlags = 0;
+        }
+    }
+    return level;
+}
+
 Surface& portal(Level& level, const std::size_t room, const double towardY)
 {
     Sector& sector = level.sectors[room];
@@ -183,6 +219,85 @@ void testAuditSharesWorkAcrossPosesAndReportsBothHeadings()
         "a partial sector list replays with the same remaining work as the original frame");
 }
 
+void testLongPortalChainsAreWalkedWithoutDeepCalls()
+{
+    // One frame that looks through every room. A walk that calls itself once per room runs out of stack long
+    // before this: past 200 rooms on a 1 MiB stack, the default size on Windows, in a GCC 13 Release build.
+    constexpr std::size_t kRooms = 20'000;
+    const Level level = longCorridor(kRooms);
+    const TVector eye = TVector::Create(0.5, 0.5, 0.5);
+    const auto frame = level::traceRenderFrame(level, 0, eye, 0.0, 0.0);
+    check(frame.complete && frame.sectors.size() == kRooms && frame.sectors.front() == 0
+            && frame.sectors.back() == static_cast<std::int32_t>(kRooms - 1) && frame.work == kRooms - 1
+            && frame.portalCrossings == kRooms - 1,
+        "a frame through twenty thousand rooms in a row lists them all, nearest first");
+    const auto short6 = level::traceRenderFrame(longCorridor(6), 0, eye, 0.0, 0.0);
+    const auto editor6 = level::traceRenderFrame(corridor(6), 0, eye, 0.0, 0.0);
+    check(short6.sectors == editor6.sectors && short6.work == editor6.work
+            && short6.portalCrossings == editor6.portalCrossings,
+        "the copied corridor is the editor-built corridor to the walk");
+
+    // The work limit still ends the walk at the same portal, however deep it is.
+    const auto starved = level::traceRenderFrame(level, 0, eye, 0.0, 0.0, {}, 12'345);
+    check(!starved.complete && starved.sectors.size() == 12'346 && starved.work == 12'345,
+        "the work limit ends a long walk at the portal it runs out on");
+
+    const std::array ends{ level::RenderViewpoint{ 0, eye, level::RenderHeading{ 0.0, 0.0 } },
+        level::RenderViewpoint{ static_cast<std::int32_t>(kRooms - 1),
+            TVector::Create(0.5, static_cast<double>(kRooms) - 0.5, 0.5), level::RenderHeading{ 180.0, 0.0 } } };
+    const auto report = level::auditRenderBudget(level, ends);
+    check(report.complete && report.views.size() == 2 && report.views[0].visibleSectors == kRooms
+            && report.views[1].visibleSectors == kRooms && report.overSectorLimit == 2,
+        "the audit reports a twenty-thousand-room frame from either end");
+}
+
+void testRevisitedRoomsKeepTheirOrderAndWork()
+{
+    // Four rooms around a pillar: 0 - 1 - 3 and 0 - 2 - 3. Room 3 is reached by two chains of portals, and a
+    // room on the chain in progress is never entered again.
+    Level level{};
+    level.kind = ProjectType::JKDF2;
+    const auto box = [&level](const double x, const double y)
+    {
+        (void)level::levelCreateSectorPrimitiveBox(level, level::SectorPrimitive::Cube, TVector::Create(x, y, 0),
+            TVector::Create(x + 1, y + 1, 1));
+    };
+    box(0, 0);
+    box(0, 1);
+    box(1, 0);
+    box(1, 1);
+    const auto join = [&level](const std::int32_t a, const std::int32_t b, const TVector& fromAToB)
+    {
+        const std::int32_t out = faceToward(level.sectors[static_cast<std::size_t>(a)],
+            TVector::Create(-fromAToB.x, -fromAToB.y, -fromAToB.z));
+        const std::int32_t in = faceToward(level.sectors[static_cast<std::size_t>(b)], fromAToB);
+        check(out >= 0 && in >= 0 && level::levelSysAdjoinSurfaces(level, SurfaceRef{ a, out }, SurfaceRef{ b, in }, true),
+            "test setup joins two rooms of the ring");
+        for ( const SurfaceRef ref : { SurfaceRef{ a, out }, SurfaceRef{ b, in } } )
+        {
+            Surface& surface = level.sectors[static_cast<std::size_t>(ref.sector)].surfaces[static_cast<std::size_t>(ref.surface)];
+            surface.geo = 0;
+            surface.adjoinFlags = 7;
+            surface.faceFlags = 0;
+        }
+    };
+    join(0, 1, TVector::Create(0, 1, 0));
+    join(0, 2, TVector::Create(1, 0, 0));
+    join(1, 3, TVector::Create(1, 0, 0));
+    join(2, 3, TVector::Create(0, 1, 0));
+    // From the outer corner of room 0, looking at the shared corner of all four.
+    const auto frame = level::traceRenderFrame(level, 0, TVector::Create(0.1, 0.1, 0.5), -45.0, 0.0);
+    check(frame.complete && frame.sectors.size() == 4 && frame.sectors[0] == 0,
+        "a ring of rooms is listed once each");
+    // Room 3 is entered from room 1 and again from room 2. Its two portals face away from the eye, so each visit
+    // tests the one that is not on the chain and goes no further.
+    check(frame.portalCrossings == 4 && frame.work == 6,
+        "a room reached by two chains of portals is walked once for each chain");
+    const auto again = level::traceRenderFrame(level, 0, TVector::Create(0.1, 0.1, 0.5), -45.0, 0.0);
+    check(again.sectors == frame.sectors && again.work == frame.work && again.portalCrossings == frame.portalCrossings,
+        "the same frame gives the same list, work and crossings");
+}
+
 } // namespace
 
 void runRenderBudgetTests()
@@ -191,6 +306,8 @@ void runRenderBudgetTests()
     testFrameRefusesBadInput();
     testAuditFindsFramesOverTheRetailLimit();
     testAuditSharesWorkAcrossPosesAndReportsBothHeadings();
+    testRevisitedRoomsKeepTheirOrderAndWork();
+    testLongPortalChainsAreWalkedWithoutDeepCalls();
 }
 
 } // namespace sed::tests
