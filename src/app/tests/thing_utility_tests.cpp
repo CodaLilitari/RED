@@ -96,6 +96,8 @@
 #include "sed/level.hpp"
 #include "sed/level/build.hpp"
 #include "sed/level/geometry.hpp"
+#include "sed/level/outdoor_windows.hpp"
+#include "sed/level/transform.hpp"
 #include "sed/level/uv.hpp"
 #include "sed/math_utils.hpp"
 #include "thing/thing_resource_utils.hpp"
@@ -17379,6 +17381,42 @@ void runThingUtilityTests()
         const std::vector<CheckIssue> mismatchedAdjoinIssues = sed::ui::checks::collectConsistencyCheckIssues(adjoinLevel);
         check(countIssuesContaining(mismatchedAdjoinIssues, QStringLiteral("adjoined surfaces do not overlap")) == 2,
             "level_checks mismatched adjoin surfaces report both navigable sides");
+
+        // Two road rooms look into one outdoor room, and their windows share one far face there.
+        Level windowLevel{};
+        windowLevel.kind = ProjectType::JKDF2;
+        for (const double x : {0.0, 4.0})
+        {
+            (void)sed::level::levelCreateSectorPrimitiveBox(windowLevel, sed::level::SectorPrimitive::Cube,
+                TVector{x, 0.0, 0.0}, TVector{x + 2.0, 2.0, 2.0});
+        }
+        sed::level::OutdoorSectorOptions shellOptions{};
+        shellOptions.minCorner = TVector{-10.0, -10.0, -10.0};
+        shellOptions.maxCorner = TVector{20.0, 20.0, 20.0};
+        const auto shell = sed::level::levelAddOutdoorSector(windowLevel, shellOptions);
+        const std::vector<std::int32_t> roads{0, 1};
+        const auto windows = sed::level::levelOutdoorWindowCandidates(
+            windowLevel, shell.sector, roads, sed::level::OutdoorWindowFacing{true, false});
+        check(windows.size() == 8 && sed::level::levelOpenOutdoorWindows(windowLevel, shell.sector, windows).ok,
+            "level_checks window fixture opens every road side");
+        const auto countWindowIssues = [&windowLevel, &countIssuesContaining](const char* const text)
+        {
+            return countIssuesContaining(
+                sed::ui::checks::collectConsistencyCheckIssues(windowLevel, true), QString::fromLatin1(text));
+        };
+        check(countWindowIssues("adjoin back-link missing/mismatched") == 0
+                && countWindowIssues("adjoined surfaces do not overlap") == 0
+                && countWindowIssues("drawn as an opaque wall") == 0
+                && countWindowIssues("window") == 0,
+            "level_checks accept windows that share one far face");
+        check(countWindowIssues("overlap") == 0, "level_checks expect an outdoor room to overlap the rooms inside it");
+        windowLevel.sectors[1].surfaces[static_cast<std::size_t>(windows.back().surface)].adjoinFlags = SAF_Visible | SAF_Move;
+        check(countWindowIssues("players can leave through this window") == 1,
+            "level_checks report a window that players can leave through");
+        const std::vector<std::int32_t> strayed{1};
+        check(sed::level::levelTranslateSectorsChecked(windowLevel, strayed, 100.0, 0.0, 0.0)
+                && countWindowIssues("this window lies outside sector 2") == 4,
+            "level_checks report windows outside the room they look into");
 
         Level overlapLevel{};
         overlapLevel.kind = ProjectType::IJIM;

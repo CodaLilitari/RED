@@ -16,6 +16,7 @@ namespace sed::level
  * Unadjoins `surface` (and its reciprocal mirror) while optionally restoring
  * remembered pre-adjoin wall metadata (`Surface::preAdjoinMemory`: material,
  * UVs, extraLight, flags, geo) captured when the opening was originally adjoined.
+ * Unadjoining the closed back of several openings closes and restores them all.
  */
 bool levelUnadjoinSurfaceRestoringMemory(
     Level& level,

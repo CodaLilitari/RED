@@ -8,7 +8,9 @@
 # No player userdata, heap, network sends, timers, movement or model mutations.
 # Fixed32player lanes match inspected GetAbsoluteMaxPlayers; GetMaxPlayers
 # bounds are checked before any array access. Claims require an active living
-# native type10 player. View owns/release accept an inactive or dead type10
+# native type10 player. Another player's health stays 0 on this machine after
+# his first death, so only the local player is asked for it, and the flags tell
+# for everybody. View owns/release accept an inactive or dead type10
 # player so original departure/death cleanup can restore owned physics.
 # Host release only retires a matching caller+lease record; it never changes
 # an actor. A new native signature invalidates an old claim on acquisition.
@@ -266,7 +268,8 @@ user0:
     if (valid == 0) return;
     if (lease < 1) return;
     if (GetPlayerNum(rider) != playernum) return;
-    if (GetThingHealth(rider) <= 0) return;
+    if ((rider == GetLocalPlayerThing()) && (GetThingHealth(rider) <= 0)) return;
+    if ((GetThingFlags(rider) & 0x80202) != 0) return;
     if (authsig0[playernum] != signature) authowner0[playernum] = -1;
     if (authowner0[playernum] >= 0)
     {
@@ -298,7 +301,8 @@ user2:
     if (valid == 0) return;
     if (lease < 1) return;
     if (GetPlayerNum(rider) != playernum) return;
-    if (GetThingHealth(rider) <= 0) return;
+    if ((rider == GetLocalPlayerThing()) && (GetThingHealth(rider) <= 0)) return;
+    if ((GetThingFlags(rider) & 0x80202) != 0) return;
     if (viewsig0[playernum] != signature) viewowner0[playernum] = -1;
     if (viewowner0[playernum] >= 0)
     {
@@ -351,7 +355,8 @@ user6:
     if (valid == 0) return;
     if (viewsig0[playernum] != signature) return;
     if (viewowner0[playernum] < 0) return;
-    if (GetThingHealth(rider) <= 0) return;
+    if ((rider == GetLocalPlayerThing()) && (GetThingHealth(rider) <= 0)) return;
+    if ((GetThingFlags(rider) & 0x80202) != 0) return;
     ReturnEx(viewowner0[playernum]);
     return;
 

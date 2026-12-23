@@ -297,7 +297,7 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
         if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
         if (request.find("episodePath") && !path(request, "episodePath")) return false;
     }
-    if (tool == "sed_player_view_audit")
+    if (tool == "sed_player_view_audit" || tool == "sed_ride_audit")
     {
         if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
         const Json* templates = request.find("templateSource");
@@ -1916,9 +1916,11 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
             args.push_back(std::to_string(static_cast<long long>(storageOffset->number)));
         return runAgent("mots-bake-delta", args, isError);
     }
-    if (name == "sed_craft_audit" || name == "sed_player_view_audit")
+    if (name == "sed_craft_audit" || name == "sed_player_view_audit" || name == "sed_ride_audit")
     {
-        const std::string command = name == "sed_craft_audit" ? "craft-audit" : "player-view-audit";
+        const std::string command = name == "sed_craft_audit" ? "craft-audit"
+            : name == "sed_ride_audit"                        ? "ride-audit"
+                                                              : "player-view-audit";
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
         if (!readOk()) { isError = true; return policyError; }
         const Json* request = findArg(normalizedArguments, "request");
@@ -2540,6 +2542,8 @@ Json toolCatalog()
     tools.array.push_back(tool("sed_craft_audit", "Run the quantitative Anti-1997 Craft Critic combining Massassi 3,680-level benchmarks with Lumen Cistern engine/craft traps (agent craft-audit).",
         schema({ "path" }, { "path", "request" })));
     tools.array.push_back(tool("sed_player_view_audit", "Walk a JK or MotS level from its player starts and report what a player meets there: models they can see through or get inside, walls that do not stop them, pickups sharing a spot, stored model light lost with distance and, for MotS, light the original game shows differently (agent player-view-audit). Give the level's GOBs or resource folders in request; its fields are under sed_schema topic player-view-audit.",
+        schema({ "path" }, { "path", "request" })));
+    tools.array.push_back(tool("sed_ride_audit", "Check whether a level can be ridden with RED's swoop: openings, ground, faces that let players fall out, starts and parked bikes; with request.route {points|things|sectors, closed?} also ride the lap and report ledges, low ceilings, narrow places and missing ways (agent ride-audit). The request's fields are under sed_schema topic ride-audit.",
         schema({ "path" }, { "path", "request" })));
     tools.array.push_back(tool("sed_uv_align_edge", "Align surface UVs at 1:1 3D face-plane scale pinned to the lowest world-Z edge or an explicit vertex-pair edge (agent uv-align-edge).",
         schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));

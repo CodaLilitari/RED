@@ -4,6 +4,8 @@
 # Boost mod (Red for Andrei, on Coda's revision11): primary fire shoots, alt
 # fire toggles boost; portals into underwater sectors count as solid, so the
 # bike hovers over water. Every change is marked "Boost mod".
+# Only the local player is asked for his health. Another player's stays 0 on
+# this machine after his first death; his flags tell whether he is alive.
 # Local helper, called only by its bound ride COG. Ordinary native kyle remains
 # the player's class COG; this helper captures only an otherwise free slot.
 # Original animation assets: LucasArts; adaptation: Coda/LilItari/Andrei.
@@ -242,7 +244,7 @@ checklife:
     if (rider < 0) return;
     if (GetThingType(rider) != 10) return;
     if (GetThingSignature(rider) != riderSig) return;
-    if (GetThingHealth(rider) <= 0) return;
+    if ((rider == GetLocalPlayerThing()) && (GetThingHealth(rider) <= 0)) return;
     if ((GetThingFlags(rider) & 0x80202) != 0) return;
     valid = 1;
     return;
@@ -554,7 +556,7 @@ release:
             jkClearFlags(rider, 0x8d);
             ParseArg(rider, "eyeoffset=(0/0/0.037)");
         }
-        if ((GetThingHealth(rider) > 0) && ((GetThingFlags(rider) & 0x80202) == 0))
+        if (((rider != GetLocalPlayerThing()) || (GetThingHealth(rider) > 0)) && ((GetThingFlags(rider) & 0x80202) == 0))
         {
             if (headTrack >= 0) StopKey(rider, headTrack, 0.10);
             if (ownerhere != 0)

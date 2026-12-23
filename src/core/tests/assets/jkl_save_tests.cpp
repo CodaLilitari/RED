@@ -2870,8 +2870,11 @@ void runJklSaveTests()
         const std::filesystem::path parFile = root / "misc" / "par" / "test.par";
         const std::filesystem::path cogFile = root / "cog" / "other.cog";
         const std::filesystem::path modelFile = root / "3do" / "test.3do";
+        const std::filesystem::path keyFolder = root / "3do" / "key";
 
         std::error_code ec;
+        std::filesystem::create_directories(keyFolder, ec);
+        check(!ec, "JKL save lists: create_directories key");
         std::filesystem::create_directories(pupFile.parent_path(), ec);
         check(!ec, "JKL save lists: create_directories pup");
         std::filesystem::create_directories(sndFile.parent_path(), ec);
@@ -2889,6 +2892,13 @@ void runJklSaveTests()
             std::ofstream out(pupFile);
             out << "walk walk.key\n";
             out << "shoot SHOOT.KEY\n";
+        }
+
+        // KEYFRAMES lists only animations that exist.
+        for ( const char* const key : { "walk.key", "SHOOT.KEY" } )
+        {
+            std::ofstream out(keyFolder / key);
+            out << "SECTION: HEADER\n";
         }
 
         {

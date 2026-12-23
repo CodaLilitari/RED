@@ -3231,7 +3231,7 @@ int main(int argc, char** argv)
                  "setVertexLight", "setGravity", "setLevelHeader", "setExtraBuffers", "importTemplates", "defineTemplate", "addThing",
                  "setThingFrames", "setSectorAmbient", "setSectorFlags", "setLightRgb", "addCog", "makeDoor",
                  "doorAssistant", "elevatorAssistant", "switchAssistant", "objectivesAssistant", "cutsceneAssistant", "pursuitAssistant",
-                 "batchUvProject", "batchUvCylindrical", "batchUvSpherical", "batchUvTransform",
+                 "swoopAssistant", "raceAssistant", "batchUvProject", "batchUvCylindrical", "batchUvSpherical", "batchUvTransform",
                  "placeThingArray", "placeLightArray", "applyMaskedSurfaceRecipe", "bakeLighting",
                  "buildHeightmapTerrain", "buildSpiralStairs", "buildStairs", "buildSwitchbackStairs",
                  "buildSectorArray", "buildDome", "buildSweptCorridor", "buildThingPath", "insertPrefab",
