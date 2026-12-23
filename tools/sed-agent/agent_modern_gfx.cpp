@@ -8,6 +8,7 @@
 #include "sed/assets/jkl.hpp"
 #include "sed/assets/png.hpp"
 #include "sed/assets/sed.hpp"
+#include "sed/level/geometry.hpp"
 #include "sed/level/level_fog.hpp"
 #include "sed/level/level_fog_scaffold.hpp"
 #include "sed/text.hpp"
@@ -175,31 +176,6 @@ std::string fogNameOf(const Json& value, const std::string& field)
         name += ".jkl";
     }
     return levelFogNameForPath(name);
-}
-
-std::int32_t findCameraSector(const sed::Level& level, const sed::TVector& pos) noexcept
-{
-    for ( std::size_t si = 0u; si < level.sectors.size(); ++si )
-    {
-        const sed::Sector& sec = level.sectors[si];
-        if ( sec.vertices.empty() ) continue;
-        double minX = sec.vertices[0].x, maxX = minX;
-        double minY = sec.vertices[0].y, maxY = minY;
-        double minZ = sec.vertices[0].z, maxZ = minZ;
-        for ( const sed::Vertex& v : sec.vertices )
-        {
-            minX = std::min(minX, v.x); maxX = std::max(maxX, v.x);
-            minY = std::min(minY, v.y); maxY = std::max(maxY, v.y);
-            minZ = std::min(minZ, v.z); maxZ = std::max(maxZ, v.z);
-        }
-        if ( pos.x >= minX - 1e-4 && pos.x <= maxX + 1e-4
-             && pos.y >= minY - 1e-4 && pos.y <= maxY + 1e-4
-             && pos.z >= minZ - 1e-4 && pos.z <= maxZ + 1e-4 )
-        {
-            return static_cast<std::int32_t>(si);
-        }
-    }
-    return -1;
 }
 
 } // namespace
@@ -1191,7 +1167,7 @@ std::optional<sed::level::LevelFogEntry> resolveSnapshotFogOption(
     }
     outResolvedLevelKey = entry->first;
 
-    outSectorId = findCameraSector(level, cameraPos);
+    outSectorId = sed::level::levelFindSectorForXYZ(level, cameraPos.x, cameraPos.y, cameraPos.z);
     if ( const Json* fsJson = request.find("fogSector") )
     {
         outSectorId = fogSectorOf(*fsJson, "snapshot 'fogSector'");

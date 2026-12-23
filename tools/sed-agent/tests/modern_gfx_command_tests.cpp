@@ -10,6 +10,7 @@
 #include "sed/render/software_snapshot.hpp"
 #include "sed/level.hpp"
 #include "sed/level/build.hpp"
+#include "sed/level/geometry.hpp"
 #include "sed/values.hpp"
 
 #include <algorithm>
@@ -919,6 +920,46 @@ void testSnapshotDepthFog(const fs::path& root, const fs::path& levelPath)
     }
 }
 
+// A slanted room's bounding box reaches over its neighbours. The fog must be that of the room the camera is in.
+void testSnapshotFogUsesTheCameraSector(const fs::path& root)
+{
+    sed::Level level{};
+    level.kind = sed::ProjectType::JKDF2;
+    level.header.version = 1;
+    level.masterCMP = "dflt.cmp";
+    level.uvCoordinateSpace = sed::UvCoordinateSpace::TexturePixels;
+    const auto cube = sed::level::makeSectorPrimitiveShape(level.kind, sed::level::SectorPrimitive::Cube);
+    (void)sed::level::levelCreateSectorFromShapeBox(level, cube, { -4.0, -4.0, 0.0 }, { 4.0, 4.0, 4.0 });
+    for ( auto& vertex : level.sectors[0].vertices )
+    {
+        vertex.x += vertex.y * 0.5;
+    }
+    for ( auto& surface : level.sectors[0].surfaces )
+    {
+        surface.normal = sed::level::surfaceCalcNormalNewell(level.sectors[0], surface);
+    }
+    (void)sed::level::levelCreateSectorFromShapeBox(level, cube, { 4.0, -4.0, 0.0 }, { 5.5, -2.5, 4.0 });
+    const fs::path levelPath = root / "slanted.jkl";
+    std::ostringstream text;
+    sed::assets::saveToJKL(level, text);
+    writeBytes(levelPath, text.str());
+
+    const auto sectorAt = [&](const std::string& position)
+    {
+        const fs::path png = root / "slanted.png";
+        const fs::path req = root / "slanted.req.json";
+        fs::remove(png);
+        writeBytes(req,
+            R"({"width":64,"height":64,"camera":{"position":)" + position
+                + R"(,"target":[0,0,2.0]},"fogJson":{"schemaVersion":1,"levels":{"slanted.jkl":{}}}})");
+        const Json res = sed_agent::runCommand("snapshot", { levelPath.string(), req.string(), png.string() });
+        return res.find("fogSector") ? res.find("fogSector")->number : -99.0;
+    };
+    check(sectorAt("[4.75,-3.25,2.0]") == 1.0, "snapshot fog is that of the small room beside a slanted one");
+    check(sectorAt("[0.5,0.5,2.0]") == 0.0, "snapshot fog is that of the slanted room for a camera inside it");
+    check(sectorAt("[-5.0,3.5,2.0]") == -1.0, "a camera outside every room gets the level's own fog");
+}
+
 void testSchemaDiscovery()
 {
     for ( const char* topic : { "fog-author", "jkgm-pbr" } )
@@ -955,6 +996,7 @@ int main()
         testJkgmPbrCommands(root, levelPath);
         testMatCreateArgb1555AndHiRes(root);
         testSnapshotDepthFog(root, levelPath);
+        testSnapshotFogUsesTheCameraSector(root);
     }
     catch ( const sed_agent::AgentError& err )
     {
