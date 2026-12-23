@@ -62,6 +62,7 @@ add_library(sed_core
   src/level/sealed_seams.cpp
   src/level/seam_conform.cpp
   src/level/shared_openings.cpp
+  src/level/ride_audit.cpp
   src/level/outdoor_windows.cpp
   src/level/recipes.cpp
   src/level/sector_import_export.cpp
@@ -689,6 +690,11 @@ add_executable(sed_outdoor_light_tests tests/level/outdoor_light_tests.cpp)
 target_link_libraries(sed_outdoor_light_tests PRIVATE sed_core)
 add_test(NAME sed_outdoor_light COMMAND sed_outdoor_light_tests)
 set_tests_properties(sed_outdoor_light PROPERTIES LABELS "unit;level;lighting" TIMEOUT 60)
+
+add_executable(sed_ride_audit_tests tests/level/ride_audit_tests.cpp)
+target_link_libraries(sed_ride_audit_tests PRIVATE sed_core)
+add_test(NAME sed_ride_audit COMMAND sed_ride_audit_tests)
+set_tests_properties(sed_ride_audit PROPERTIES LABELS "unit;level" TIMEOUT 60)
 
 add_executable(sed_craft_audit_tests tests/level/craft_audit_tests.cpp)
 target_link_libraries(sed_craft_audit_tests PRIVATE sed_core)
