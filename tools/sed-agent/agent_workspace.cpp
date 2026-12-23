@@ -6,7 +6,9 @@
 #include "agent_basic_operations.hpp"
 #include "agent_parity_operations.hpp"
 #include "agent_player_view.hpp"
+#include "agent_coop_mp_verify.hpp"
 #include "agent_engine_bundle.hpp"
+#include "agent_level_fog.hpp"
 #include "agent_race_operations.hpp"
 #include "agent_ride_audit.hpp"
 #include "agent_road_operations.hpp"
@@ -3138,6 +3140,11 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
         else if (name->str == "importTemplates")
         {
             applyImportTemplatesOp(level, op, request, i, templateReports);
+        }
+        else if ( name->str == "repairCoopReadiness" )
+        {
+            const auto repairOpts = parseRepairCoopReadinessOp(op);
+            (void)sed::level::repairCoopReadiness(level, repairOpts);
         }
         else
         {
@@ -9347,6 +9354,171 @@ Json cmdPlayerViewAudit(const std::vector<std::string>& args)
     Json out = playerViewReportJson(sed::level::auditPlayerView(doc.level, parsed.options), doc.level, parsed);
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("player-view-audit"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    return out;
+}
+
+// The engine ignores a fog.json over 4 MiB. Twice that is read, so the check can say so instead of failing to open it.
+constexpr std::size_t kMaxLevelFogReadBytes = 8u * 1024u * 1024u;
+
+void requireLevelFogGame(const OpenedDocument& doc, const char* command)
+{
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "levelFogUnsupportedGame",
+            std::string(command) + " is for Jedi Knight and Mysteries of the Sith levels: only their OpenJKDF2 engine reads fog.json");
+}
+
+Json cmdFogCheck(const std::vector<std::string>& args)
+{
+    if ( args.size() < 2 || args.size() > 3 )
+        fail(kExitUsage, "fog-check requires <level> <fog.json> [request.json|-]");
+    const Json request = args.size() == 3 ? readRequest(args[2]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "fog-check request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    requireLevelFogGame(doc, "fog-check");
+    const std::string fogText = readFileBytes(args[1], kMaxLevelFogReadBytes);
+    Json out = levelFogCheckJson(doc.level, fs::path(args[0]).filename().string(), fogText, request);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("fog-check"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("fogSha256", Json::makeString(sha256Hex(fogText)));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    return out;
+}
+
+Json cmdFogProfile(const std::vector<std::string>& args)
+{
+    if ( args.size() != 2 && args.size() != 4 )
+        fail(kExitUsage, "fog-profile requires <level> <request.json|-> [expected-output-sha256 new-output.json]");
+    const bool apply = args.size() == 4;
+    std::string expected;
+    if ( apply )
+    {
+        expected = lower(args[2]);
+        if ( expected.size() != 64 || !std::all_of(expected.begin(), expected.end(),
+                [](const char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }) )
+            fail(kExitUsage, "fog-profile expected output SHA-256 must be 64 hexadecimal characters");
+        if ( extensionOf(args[3]) != ".json" )
+            fail(kExitUsage, "fog-profile output must end in .json");
+    }
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "fog-profile request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    requireLevelFogGame(doc, "fog-profile");
+
+    std::optional<std::string> existing{};
+    const Json* mergeHash = request.find("mergeFromSha256");
+    if ( const auto source = levelFogMergeSource(request) )
+    {
+        existing = readFileBytes(*source, kMaxLevelFogReadBytes);
+        if ( mergeHash )
+        {
+            if ( mergeHash->type != Json::Type::String ) fail(kExitUsage, "mergeFromSha256 must be a string");
+            if ( lower(mergeHash->str) != sha256Hex(*existing) )
+                failCoded(kExitConflict, "levelFogMergeSourceChanged",
+                    "mergeFromSha256 does not match the existing fog.json (stale request)");
+        }
+    }
+    else if ( mergeHash )
+    {
+        fail(kExitUsage, "mergeFromSha256 needs mergeFrom");
+    }
+
+    LevelFogProfilePlan plan = levelFogProfilePlan(doc.level, fs::path(args[0]).filename().string(), request, existing);
+    const std::string outputHash = sha256Hex(plan.text);
+    if ( apply && expected != outputHash )
+        failCoded(kExitConflict, "levelFogPlanMismatch", "Reviewed fog.json does not match; plan again");
+    Json out = std::move(plan.report);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("fog-profile"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    if ( existing ) out.set("mergeFromSha256", Json::makeString(sha256Hex(*existing)));
+    out.set("outputSha256", Json::makeString(outputHash));
+    if ( apply )
+    {
+        checkNewOutputTarget(args[0], args[3], true);
+        writeNewFileAtomic(args[3], plan.text);
+        out.set("output", Json::makeString(pathForDiagnostic(fs::path(args[3]))));
+    }
+    out.set("published", Json::makeBool(apply));
+    return out;
+}
+
+Json cmdCoopAudit(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 2 )
+        fail(kExitUsage, "coop-audit requires <level> [request.json|-]");
+    const Json request = args.size() == 2 ? readRequest(args[1]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "coop-audit request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "coopAuditUnsupportedGame",
+            "coop-audit supports Jedi Knight and Mysteries of the Sith levels only");
+
+    auto parsed = parseCoopAuditRequest(request);
+    const auto templates = loadOptionalTemplatesFromRequest(request);
+    bool hasResources = false;
+    const auto resources = buildOptionalResourceLocator(request, hasResources);
+    parsed.options.templates = &templates;
+    parsed.options.resources = hasResources ? &resources : nullptr;
+    Json out = coopAuditReportJson(sed::level::auditCoopReadiness(doc.level, parsed.options), parsed.limit);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("coop-audit"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    return out;
+}
+
+Json cmdMpFlowAudit(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 2 )
+        fail(kExitUsage, "mp-flow-audit requires <level> [request.json|-]");
+    const Json request = args.size() == 2 ? readRequest(args[1]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "mp-flow-audit request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "mpFlowUnsupportedGame",
+            "mp-flow-audit supports Jedi Knight and Mysteries of the Sith levels only");
+
+    auto parsed = parseMpFlowAuditRequest(request);
+    const auto templates = loadOptionalTemplatesFromRequest(request);
+    parsed.options.templates = &templates;
+    Json out = mpFlowAuditReportJson(sed::level::auditMpFlow(doc.level, parsed.options), parsed.limit);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("mp-flow-audit"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    return out;
+}
+
+Json cmdOpenJkdf2VerifyPlan(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 2 )
+        fail(kExitUsage, "openjkdf2-verify-plan requires <level> [request.json|-]");
+    const Json request = args.size() == 2 ? readRequest(args[1]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "openjkdf2-verify-plan request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "openjkdf2VerifyUnsupportedGame",
+            "openjkdf2-verify-plan supports Jedi Knight and Mysteries of the Sith levels only");
+
+    const auto parsed = parseOpenJkdf2VerifyRequest(request);
+    const auto plan = sed::level::buildOpenJkdf2VerifyPlan(doc.level, parsed.options);
+    Json out = openJkdf2VerifyPlanJson(plan, parsed);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("openjkdf2-verify-plan"));
     out.set("inputSha256", Json::makeString(doc.inputSha256));
     out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
     return out;
@@ -16872,6 +17044,11 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "craft-audit") return cmdCraftAudit(args);
     if (command == "player-view-audit") return cmdPlayerViewAudit(args);
     if (command == "ride-audit") return cmdRideAudit(args);
+    if (command == "fog-check") return cmdFogCheck(args);
+    if (command == "fog-profile") return cmdFogProfile(args);
+    if (command == "coop-audit") return cmdCoopAudit(args);
+    if (command == "mp-flow-audit") return cmdMpFlowAudit(args);
+    if (command == "openjkdf2-verify-plan") return cmdOpenJkdf2VerifyPlan(args);
     if (command == "uv-align-edge") return cmdUvAlignEdge(args);
     if (command == "carve-polygon") return cmdCarvePolygon(args);
     if (command == "hollow-block") return cmdHollowBlock(args);

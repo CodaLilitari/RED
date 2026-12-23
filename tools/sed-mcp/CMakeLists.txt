@@ -25,12 +25,15 @@ if(NOT TARGET sed_agent_domain)
     ../sed-agent/agent_cog_links.cpp
     ../sed-agent/agent_edit_operations.cpp
     ../sed-agent/agent_parity_operations.cpp
+    ../sed-agent/agent_coop_mp_verify.cpp
     ../sed-agent/agent_engine_bundle.cpp
+    ../sed-agent/agent_level_fog.cpp
     ../sed-agent/agent_player_view.cpp
     ../sed-agent/agent_race_operations.cpp
     ../sed-agent/agent_request.cpp
     ../sed-agent/agent_ride_audit.cpp
     ../sed-agent/agent_road_operations.cpp
+    ../sed-agent/agent_thing_lights.cpp
     ../sed-agent/agent_arch_operations.cpp
     ../sed-agent/agent_semantic_preview.cpp
   )

@@ -116,7 +116,16 @@ struct Walk
         return { offset.dot(right), offset.dot(forward), offset.dot(up) };
     }
 
-    void sector(const std::int32_t index, const View& view)
+    // One room of the chain of portals being followed, and where in its face list the walk has got to.
+    struct Visit
+    {
+        std::int32_t index{};
+        View view{};
+        std::size_t nextSurface{};
+        char saved{};
+    };
+
+    void enter(std::vector<Visit>& chain, const std::int32_t index, const View& view)
     {
         const auto slot = static_cast<std::size_t>(index);
         if ( !listed[slot] )
@@ -124,92 +133,111 @@ struct Walk
             listed[slot] = 1;
             frame.sectors.push_back(index);
         }
-        const char saved = onPath[slot];
+        chain.push_back(Visit{ index, view, 0, onPath[slot] });
         onPath[slot] = 1;
-        const Sector& room = level.sectors[slot];
+    }
+
+    // The engine follows each portal into the room behind it before it looks at the room's next face. The
+    // chain of rooms it is inside is kept here as a list, so its length is bounded by memory and not by the
+    // call stack: a corridor of a few hundred rooms would otherwise overflow a 1 MiB stack.
+    void walk(const std::int32_t start, const View& startView)
+    {
         const double centreX = camera.width / 2.0;
         const double centreY = camera.height / 2.0;
-        for ( const Surface& surface : room.surfaces )
+        std::vector<Visit> chain{};
+        enter(chain, start, startView);
+        Polygon first{};
+        Polygon second{};
+        while ( !chain.empty() )
         {
-            if ( !frame.complete )
+            const std::int32_t index = chain.back().index;
+            const View view = chain.back().view;
+            const Sector& room = level.sectors[static_cast<std::size_t>(index)];
+            bool entered = false;
+            while ( !entered && frame.complete && chain.back().nextSurface < room.surfaces.size() )
             {
-                break;
-            }
-            if ( !surface.adjoin || !usable(room, surface) )
-            {
-                continue;
-            }
-            const std::int32_t next = surface.adjoin->sector;
-            if ( next < 0 || static_cast<std::size_t>(next) >= level.sectors.size()
-                || onPath[static_cast<std::size_t>(next)] )
-            {
-                continue;
-            }
-            if ( frame.work == workLimit )
-            {
-                frame.complete = false;
-                break;
-            }
-            ++frame.work;
-            const TVector normal = inwardNormal(room, surface);
-            const double distance =
-                normal.dot(eye - position(room.vertices[static_cast<std::size_t>(surface.vertices[0])]));
-            if ( !(distance > 0.0 || (distance == 0.0 && index == cameraSector)) )
-            {
-                continue;
-            }
+                const Surface& surface = room.surfaces[chain.back().nextSurface++];
+                if ( !surface.adjoin || !usable(room, surface) )
+                {
+                    continue;
+                }
+                const std::int32_t next = surface.adjoin->sector;
+                if ( next < 0 || static_cast<std::size_t>(next) >= level.sectors.size()
+                    || onPath[static_cast<std::size_t>(next)] )
+                {
+                    continue;
+                }
+                if ( frame.work == workLimit )
+                {
+                    frame.complete = false;
+                    break;
+                }
+                ++frame.work;
+                const TVector normal = inwardNormal(room, surface);
+                const double distance =
+                    normal.dot(eye - position(room.vertices[static_cast<std::size_t>(surface.vertices[0])]));
+                if ( !(distance > 0.0 || (distance == 0.0 && index == cameraSector)) )
+                {
+                    continue;
+                }
 
-            Polygon first{};
-            Polygon second{};
-            first.count = surface.vertices.size();
-            for ( std::size_t i = 0; i < first.count; ++i )
-            {
-                first.corners[i] = toCamera(room.vertices[static_cast<std::size_t>(surface.vertices[i])]);
-            }
-            // The engine clips to the four sides of the view first, then to the near plane.
-            clip(first, Plane{ focal, -(view.left - centreX), 0.0 }, second);
-            clip(second, Plane{ -focal, view.right - centreX, 0.0 }, first);
-            clip(first, Plane{ 0.0, centreY - view.top, -focal }, second);
-            clip(second, Plane{ 0.0, view.bottom - centreY, focal }, first);
-            if ( first.count < 3 )
-            {
-                continue;
-            }
-            const bool crossesNear = std::any_of(first.corners.begin(), first.corners.begin() + first.count,
-                [this](const Point& point) { return point.y < camera.nearPlane; });
-            if ( crossesNear )
-            {
-                // At the portal: the view passes on unchanged, see-through or not.
+                first.count = surface.vertices.size();
+                for ( std::size_t i = 0; i < first.count; ++i )
+                {
+                    first.corners[i] = toCamera(room.vertices[static_cast<std::size_t>(surface.vertices[i])]);
+                }
+                // The engine clips to the four sides of the view first, then to the near plane.
+                clip(first, Plane{ focal, -(view.left - centreX), 0.0 }, second);
+                clip(second, Plane{ -focal, view.right - centreX, 0.0 }, first);
+                clip(first, Plane{ 0.0, centreY - view.top, -focal }, second);
+                clip(second, Plane{ 0.0, view.bottom - centreY, focal }, first);
+                if ( first.count < 3 )
+                {
+                    continue;
+                }
+                const bool crossesNear = std::any_of(first.corners.begin(), first.corners.begin() + first.count,
+                    [this](const Point& point) { return point.y < camera.nearPlane; });
+                if ( crossesNear )
+                {
+                    // At the portal: the view passes on unchanged, see-through or not.
+                    ++frame.portalCrossings;
+                    enter(chain, next, view);
+                    entered = true;
+                    continue;
+                }
+                const bool seeThrough = (surface.adjoinFlags & 1) != 0
+                    && (surface.geo == 0 || (surface.faceFlags & 2U) != 0 || surface.material.empty());
+                if ( !seeThrough )
+                {
+                    continue;
+                }
+                double minX = first.corners[0].x / first.corners[0].y;
+                double maxX = minX;
+                double minY = -first.corners[0].z / first.corners[0].y;
+                double maxY = minY;
+                for ( std::size_t i = 1; i < first.count; ++i )
+                {
+                    const double x = first.corners[i].x / first.corners[i].y;
+                    const double y = -first.corners[i].z / first.corners[i].y;
+                    minX = std::min(minX, x);
+                    maxX = std::max(maxX, x);
+                    minY = std::min(minY, y);
+                    maxY = std::max(maxY, y);
+                }
+                // sithRender widens the rectangle by a pixel or two and truncates it to whole pixels.
+                const View narrowed{ std::trunc(centreX + focal * minX - 1.5), std::trunc(centreY + focal * minY - 1.5),
+                    std::trunc(centreX + focal * maxX + 1.5), std::trunc(centreY + focal * maxY + 1.5) };
                 ++frame.portalCrossings;
-                sector(next, view);
-                continue;
+                enter(chain, next, narrowed);
+                entered = true;
             }
-            const bool seeThrough = (surface.adjoinFlags & 1) != 0
-                && (surface.geo == 0 || (surface.faceFlags & 2U) != 0 || surface.material.empty());
-            if ( !seeThrough )
+            if ( !entered )
             {
-                continue;
+                // Every face of this room has been looked at, or the frame ran out of work.
+                onPath[static_cast<std::size_t>(index)] = chain.back().saved;
+                chain.pop_back();
             }
-            double minX = first.corners[0].x / first.corners[0].y;
-            double maxX = minX;
-            double minY = -first.corners[0].z / first.corners[0].y;
-            double maxY = minY;
-            for ( std::size_t i = 1; i < first.count; ++i )
-            {
-                const double x = first.corners[i].x / first.corners[i].y;
-                const double y = -first.corners[i].z / first.corners[i].y;
-                minX = std::min(minX, x);
-                maxX = std::max(maxX, x);
-                minY = std::min(minY, y);
-                maxY = std::max(maxY, y);
-            }
-            // sithRender widens the rectangle by a pixel or two and truncates it to whole pixels.
-            const View narrowed{ std::trunc(centreX + focal * minX - 1.5), std::trunc(centreY + focal * minY - 1.5),
-                std::trunc(centreX + focal * maxX + 1.5), std::trunc(centreY + focal * maxY + 1.5) };
-            ++frame.portalCrossings;
-            sector(next, narrowed);
         }
-        onPath[slot] = saved;
     }
 };
 
@@ -242,7 +270,7 @@ RenderFrame traceRenderFrame(const Level& level, const std::int32_t cameraSector
         TVector{ std::sin(yaw) * std::sin(pitch), -std::cos(yaw) * std::sin(pitch), std::cos(pitch) },
         camera.width / 2.0 / std::tan(camera.horizontalFovDegrees * std::numbers::pi / 360.0), cameraSector, workLimit,
         frame, std::vector<char>(level.sectors.size(), 0), std::vector<char>(level.sectors.size(), 0) };
-    walk.sector(cameraSector, View{ 0.0, 0.0, camera.width, camera.height });
+    walk.walk(cameraSector, View{ 0.0, 0.0, camera.width, camera.height });
 
     std::unordered_set<std::string> drawnMats{};
     for ( const std::int32_t index : frame.sectors )

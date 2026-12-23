@@ -111,6 +111,7 @@ add_library(sed_core
   src/level/shadow_cuts.cpp
   src/level/thing.cpp
   src/level/render_budget.cpp
+  src/level/thing_light_budget.cpp
   src/level/thing_census.cpp
   src/level/thing_frames.cpp
   src/level/recipe_requests.cpp
@@ -194,6 +195,10 @@ add_library(sed_core
   src/level/gameplay_sight_and_water_rays.cpp
   src/level/player_view_audit.cpp
   src/level/player_view_scene.cpp
+  src/level/level_fog.cpp
+  src/level/coop_audit.cpp
+  src/level/mp_flow_audit.cpp
+  src/level/openjkdf2_verify.cpp
   src/level/spatial_audio_tools.cpp
   src/level/structural_diff.cpp
   src/render/floorplan_export.cpp
@@ -872,6 +877,26 @@ set_tests_properties(sed_player_view_audit PROPERTIES
   TIMEOUT 60
 )
 
+add_executable(sed_thing_light_budget_tests tests/level/thing_light_budget_tests.cpp)
+target_link_libraries(sed_thing_light_budget_tests PRIVATE sed_core)
+target_include_directories(sed_thing_light_budget_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+add_test(NAME sed_thing_light_budget COMMAND sed_thing_light_budget_tests)
+set_tests_properties(sed_thing_light_budget PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level"
+  TIMEOUT 60
+)
+
+add_executable(sed_level_fog_tests tests/level/level_fog_tests.cpp)
+target_link_libraries(sed_level_fog_tests PRIVATE sed_core)
+target_include_directories(sed_level_fog_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+add_test(NAME sed_level_fog COMMAND sed_level_fog_tests)
+set_tests_properties(sed_level_fog PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level"
+  TIMEOUT 60
+)
+
 add_executable(sed_engine_profile_budget_tests tests/level/engine_profile_budget_tests.cpp)
 target_link_libraries(sed_engine_profile_budget_tests PRIVATE sed_core)
 add_test(NAME sed_engine_profile_budget COMMAND sed_engine_profile_budget_tests)
@@ -890,6 +915,33 @@ set_tests_properties(sed_jkweb_bundle PROPERTIES
   TIMEOUT 60
 )
 
+add_executable(sed_coop_audit_tests tests/level/coop_audit_tests.cpp)
+target_link_libraries(sed_coop_audit_tests PRIVATE sed_core)
+add_test(NAME sed_coop_audit COMMAND sed_coop_audit_tests)
+set_tests_properties(sed_coop_audit PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level;coop"
+  TIMEOUT 60
+)
+
+add_executable(sed_mp_flow_audit_tests tests/level/mp_flow_audit_tests.cpp)
+target_link_libraries(sed_mp_flow_audit_tests PRIVATE sed_core)
+add_test(NAME sed_mp_flow_audit COMMAND sed_mp_flow_audit_tests)
+set_tests_properties(sed_mp_flow_audit PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level;mp"
+  TIMEOUT 60
+)
+
+add_executable(sed_openjkdf2_verify_tests tests/level/openjkdf2_verify_tests.cpp)
+target_link_libraries(sed_openjkdf2_verify_tests PRIVATE sed_core)
+add_test(NAME sed_openjkdf2_verify COMMAND sed_openjkdf2_verify_tests)
+set_tests_properties(sed_openjkdf2_verify PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level;verify"
+  TIMEOUT 60
+)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
   set_source_files_properties(
     src/assets/model_articulation_tools.cpp
@@ -902,6 +954,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
     src/level/gameplay_sight_and_water_rays.cpp
     src/level/player_view_audit.cpp
     src/level/player_view_scene.cpp
+    src/level/level_fog.cpp
+    src/level/thing_light_budget.cpp
+    src/level/coop_audit.cpp
+    src/level/mp_flow_audit.cpp
+    src/level/openjkdf2_verify.cpp
     src/level/spatial_audio_tools.cpp
     src/level/structural_diff.cpp
     PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror"
@@ -911,8 +968,13 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
       sed_sky_panorama_tools_tests
       sed_gameplay_sight_and_water_rays_tests
       sed_player_view_audit_tests
+      sed_level_fog_tests
+      sed_thing_light_budget_tests
       sed_engine_profile_budget_tests
       sed_jkweb_bundle_tests
+      sed_coop_audit_tests
+      sed_mp_flow_audit_tests
+      sed_openjkdf2_verify_tests
       sed_ai_pack_par_audio_diff_glb_tests)
     target_compile_options(${ai_pack_test_target} PRIVATE -Wall -Wextra -Werror)
   endforeach()

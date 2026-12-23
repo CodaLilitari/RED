@@ -56,6 +56,9 @@ void controls()
     control<QLineEdit>(dialog, "captureRunner");
     control<QComboBox>(dialog, "captureProfile");
     control<QComboBox>(dialog, "captureBackend");
+    control<QComboBox>(dialog, "captureGfxPreset");
+    control<QLineEdit>(dialog, "captureMcpPackPath");
+    control<QPushButton>(dialog, "captureExportMcpPack");
     control<QLineEdit>(dialog, "captureEpisode");
     control<QLineEdit>(dialog, "captureMap");
     control<QSpinBox>(dialog, "captureWidth");
@@ -917,6 +920,41 @@ int main(int argc, char** argv)
     cancellationAndOwnerLoss();
     receiptImageIdentityAndLimits();
     authoritativeInputLimits();
+    {
+        QTemporaryDir root;
+        Dialog dialog(context());
+        auto* preset = control<QComboBox>(dialog, "captureGfxPreset");
+        auto* pathEdit = control<QLineEdit>(dialog, "captureMcpPackPath");
+        auto* exportBtn = control<QPushButton>(dialog, "captureExportMcpPack");
+        if ( preset && pathEdit && exportBtn )
+        {
+            control<QLineEdit>(dialog, "captureEpisode")->setText("verify_ep");
+            control<QLineEdit>(dialog, "captureMap")->setText("verify_map.jkl");
+            control<QDoubleSpinBox>(dialog, "captureX")->setValue(1.5);
+            control<QDoubleSpinBox>(dialog, "captureYaw")->setValue(90.0);
+            preset->setCurrentIndex(preset->findData("modern"));
+            const QString outPath = root.path() + "/mcp-pack.json";
+            pathEdit->setText(outPath);
+            exportBtn->click();
+            check(QFile::exists(outPath), "MCP 1.3.0 shot pack export creates a new JSON file");
+            if ( QFile::exists(outPath) )
+            {
+                const QByteArray bytes = read(outPath);
+                const QJsonObject obj = QJsonDocument::fromJson(bytes).object();
+                check(obj["mcpProtocolTarget"] == "openjkdf2-mcp-1.3.0"
+                        && obj["captureFormat"] == "sed-engine-capture-v1"
+                        && obj["selectedGfxPreset"] == "modern"
+                        && obj["presets"].toArray().size() == 2
+                        && obj["shots"].toArray().size() == 1
+                        && obj["manifests"].toArray()[0].toObject()["sedEngineCaptureV1"].toString().startsWith("sed-engine-capture-v1\n"),
+                    "MCP 1.3.0 shot pack contains paired classic+modern presets and sed-engine-capture-v1 manifest");
+                // Create-only contract: exporting again must not overwrite.
+                preset->setCurrentIndex(preset->findData("ultra"));
+                exportBtn->click();
+                check(read(outPath) == bytes, "MCP 1.3.0 shot pack export is create-only");
+            }
+        }
+    }
     if ( argc == 3 && QString::fromLocal8Bit(argv[1]) == "--snapshot" )
     {
         renderSnapshots(QString::fromLocal8Bit(argv[2]));

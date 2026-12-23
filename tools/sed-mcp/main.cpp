@@ -303,6 +303,30 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
         const bool bare = templates && templates->type == Json::Type::String;
         if (!(bare ? path(request, "templateSource") : boundFile(request, "templateSource"))) return false;
     }
+    if (tool == "sed_fog_profile" && !path(request, "mergeFrom")) return false;
+    if (tool == "sed_coop_audit")
+    {
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+        if (request.find("episodePath") && !path(request, "episodePath")) return false;
+        const Json* templates = request.find("templateSource");
+        const bool bare = templates && templates->type == Json::Type::String;
+        if (!(bare ? path(request, "templateSource") : boundFile(request, "templateSource"))) return false;
+    }
+    if (tool == "sed_mp_flow_audit")
+    {
+        if (request.find("episodePath") && !path(request, "episodePath")) return false;
+        if (request.find("cogStringsPath") && !path(request, "cogStringsPath")) return false;
+        const Json* templates = request.find("templateSource");
+        const bool bare = templates && templates->type == Json::Type::String;
+        if (!(bare ? path(request, "templateSource") : boundFile(request, "templateSource"))) return false;
+    }
+    if (tool == "sed_openjkdf2_verify_plan")
+    {
+        if (!stringPaths(request, "episodeFiles")) return false;
+        if (request.find("startupDir") && !path(request, "startupDir")) return false;
+        if (request.find("fogJsonPath") && !path(request, "fogJsonPath")) return false;
+        if (request.find("jkgmDir") && !path(request, "jkgmDir")) return false;
+    }
     if (tool == "sed_template_provenance")
     {
         if (const Json* ts = request.find("templateSource"))
@@ -1918,11 +1942,15 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
             args.push_back(std::to_string(static_cast<long long>(storageOffset->number)));
         return runAgent("mots-bake-delta", args, isError);
     }
-    if (name == "sed_craft_audit" || name == "sed_player_view_audit" || name == "sed_ride_audit")
+    if (name == "sed_craft_audit" || name == "sed_player_view_audit" || name == "sed_ride_audit"
+        || name == "sed_coop_audit" || name == "sed_mp_flow_audit" || name == "sed_openjkdf2_verify_plan")
     {
-        const std::string command = name == "sed_craft_audit" ? "craft-audit"
-            : name == "sed_ride_audit"                        ? "ride-audit"
-                                                              : "player-view-audit";
+        std::string command = "craft-audit";
+        if (name == "sed_player_view_audit") command = "player-view-audit";
+        else if (name == "sed_ride_audit") command = "ride-audit";
+        else if (name == "sed_coop_audit") command = "coop-audit";
+        else if (name == "sed_mp_flow_audit") command = "mp-flow-audit";
+        else if (name == "sed_openjkdf2_verify_plan") command = "openjkdf2-verify-plan";
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
         if (!readOk()) { isError = true; return policyError; }
         const Json* request = findArg(normalizedArguments, "request");
@@ -1933,6 +1961,41 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
             return runAgent(command, { workspaceRelativeArg(path), "-" }, isError, request);
         }
         return runAgent(command, { workspaceRelativeArg(path) }, isError);
+    }
+    if (name == "sed_fog_check")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        std::string fog;
+        if (!requiredPathArg(arguments, "fog", fog)) { isError = true; return missingArg(name.c_str(), "fog"); }
+        if (!checkReadable(fog, policyError)) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request)
+            return runAgent("fog-check", { workspaceRelativeArg(path), workspaceRelativeArg(fog) }, isError);
+        if (!request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_fog_check 'request' must be an object"); }
+        return runAgent("fog-check", { workspaceRelativeArg(path), workspaceRelativeArg(fog), "-" }, isError, request);
+    }
+    if (name == "sed_fog_profile")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request) { isError = true; return missingArg(name.c_str(), "request"); }
+        if (!request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_fog_profile 'request' must be an object"); }
+        std::vector<std::string> args{ workspaceRelativeArg(path), "-" };
+        const Json* outArg = findArg(arguments, "output");
+        const Json* expectedArg = findArg(arguments, "expectedOutputSha256");
+        if (!outArg && !expectedArg)
+            return runAgent("fog-profile", args, isError, request);
+        std::string out, expected;
+        if (!requiredPathArg(arguments, "output", out) || !requiredPathArg(arguments, "expectedOutputSha256", expected))
+        { isError = true; return missingArg(name.c_str(), "output/expectedOutputSha256"); }
+        if (!writeOk(out)) { isError = true; return policyError; }
+        args.push_back(expected);
+        args.push_back(workspaceRelativeArg(out));
+        return runWrite(name, arguments, "fog-profile", args, isError, request);
     }
     if (name == "sed_uv_align_edge")
     {
@@ -2502,7 +2565,7 @@ Json toolCatalog()
         std::move(modelApply)));
     tools.array.push_back(tool("sed_discover", "Discover command, patch, dependency or package schemas, or inspect using the legacy path-only form.",
         schema({}, { "path", "topic" })));
-    tools.array.push_back(tool("sed_query", "Query saved level collections, JK/MotS thingCensus groups, thingModelSector extents, the renderBudget audit of frame and map capacity (runtimeProfile defaults to retail, also accepts openjkdf2-mots-fixes and jkweb), portalRoutes structural closures and progressionRoutes abilities, gates and softlocks.",
+    tools.array.push_back(tool("sed_query", "Query saved level collections, JK/MotS thingCensus groups, thingModelSector extents, the renderBudget audit of frame and map capacity (runtimeProfile defaults to retail, also accepts openjkdf2-mots-fixes and jkweb), the thingLights audit of which placed Things get one of the engine's 32 light places in a frame, portalRoutes structural closures and progressionRoutes abilities, gates and softlocks.",
         schema({ "path", "request" }, { "path", "request" })));
     tools.array.push_back(tool("sed_select", "Geometry-bound spatial selection (agent select).",
         schema({ "path", "request" }, { "path", "request" })));
@@ -2574,6 +2637,16 @@ Json toolCatalog()
     tools.array.push_back(tool("sed_player_view_audit", "Walk a JK or MotS level from its player starts and report what a player meets there: models they can see through or get inside, walls that do not stop them, pickups sharing a spot, stored model light lost with distance and, for MotS, light the original game shows differently (agent player-view-audit). Give the level's GOBs or resource folders in request; its fields are under sed_schema topic player-view-audit.",
         schema({ "path" }, { "path", "request" })));
     tools.array.push_back(tool("sed_ride_audit", "Check whether a level can be ridden with RED's swoop: openings, ground, faces that let players fall out, starts and parked bikes; with request.route {points|things|sectors, closed?} also ride the lap and report ledges, low ceilings, narrow places and missing ways (agent ride-audit). The request's fields are under sed_schema topic ride-audit.",
+        schema({ "path" }, { "path", "request" })));
+    tools.array.push_back(tool("sed_fog_check", "Read a fog.json the way the OpenJKDF2-MotS-Fixes engine reads it and check it against a JK or MotS level: what the engine drops without a message, sector entries past the level's last sector, the fog each sector gets, portals where fog changes, and the fog at chosen places (agent fog-check). 'fog' is the fog.json; request fields are under sed_schema topic fog-check.",
+        schema({ "path", "fog" }, { "path", "fog", "request" })));
+    tools.array.push_back(tool("sed_fog_profile", "Build a level's fog for the OpenJKDF2-MotS-Fixes engine from typed fields, sector lists or editor layers, into a new fog.json or merged into an existing one; plan without output, or publish a fresh .json with the reviewed expectedOutputSha256 (agent fog-profile). Request fields are under sed_schema topic fog-profile.",
+        schema({ "path", "request" }, { "path", "request", "output", "expectedOutputSha256", "operationId" })));
+    tools.array.push_back(tool("sed_coop_audit", "Audit a JK or MotS level against OpenJKDF2 Online SP Co-op rules (episode TYPE 1, NOEASY/NOMED/NOHARD hygiene, sithThing_AddSharedStarts 32p ring, jkCoop_FindSafeRespawnSpot 0.22u ring + 0.20u floor ray, boss HP scaling, quest/goal bins & MotS 120..140 collision, stranding softlocks, and friendly -1 kill hazards) (agent coop-audit).",
+        schema({ "path" }, { "path", "request" })));
+    tools.array.push_back(tool("sed_mp_flow_audit", "Audit a JK or MotS multiplayer map for 16-32 player JKWeb lobbies: distinct walkplayer starts & separation, exact N x N spawn-to-spawn raycast LOS matrix, portal-hop connectivity, pickup reachability & spatial parity, CTF route symmetry, and episode.jk HOST_TYPES + cogstrings.uni (agent mp-flow-audit).",
+        schema({ "path" }, { "path", "request" })));
+    tools.array.push_back(tool("sed_openjkdf2_verify_plan", "Emit deterministic sed-engine-capture-v1 shot manifests and paired OpenJKDF2 MCP 1.3.0 verification plans across --gfx-preset classic|modern|ultra|pathtrace with optional C++ receipt grading (agent openjkdf2-verify-plan).",
         schema({ "path" }, { "path", "request" })));
     tools.array.push_back(tool("sed_uv_align_edge", "Align surface UVs at 1:1 3D face-plane scale pinned to the lowest world-Z edge or an explicit vertex-pair edge (agent uv-align-edge).",
         schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));

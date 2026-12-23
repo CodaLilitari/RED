@@ -2,7 +2,18 @@
 
 ## Unreleased
 
-- **137 patch operations, 134 `red-agent` CLI commands and 132 `red-mcp` tools.**
+- **138 patch operations, 139 `red-agent` CLI commands and 137 `red-mcp` tools.**
+- **Thing light places.** The renderer keeps the lights of Things in a list of 32 a frame, and a lamp that comes
+  after the 32nd lights nothing. OpenJKDF2-MotS-Fixes and JKWeb raised the sector and Thing limits and kept this
+  one, so a large room full of lamps meets it first. The new `thingLights` collection of `query` (`sed_query`)
+  counts the places a level's Things ask for from each viewpoint, in the engine's order, and names the Things a
+  frame leaves without light. [Thing light places](docs/thing_light_budget.md)
+- **Level fog for the MotS-Fixes engine.** `fog-profile` (`sed_fog_profile`) writes a level's `misc\fog.json` for the
+  distance fog of OpenJKDF2-MotS-Fixes: haze, water and height zones, and other fog for sectors or a whole layer. It
+  refuses what that engine would clamp, drop or read differently. `fog-check` (`sed_fog_check`) reads an existing file
+  by the engine's rules and says what a level gets: the file ignored for one comma, a field skipped for its capitals,
+  a sector key dropped, fog that jumps at a doorway. 139 `red-agent` CLI commands and 137 `red-mcp` tools; no editor
+  menu yet. [Level fog](docs/level_fog.md)
 - **Unified target engine profiles, `STD3D_MAX_TEXTURES = 4096` profiler & 2D heatmap, and JKWeb/JKZone bundler.**
   - Added authoritative engine profile contracts for `retail-jk`, `retail-mots`, `openjkdf2-mots-fixes`, and `jkweb`
     wired into `craft-audit`, `audit-runtime-headroom`, `renderBudget`, `sky-panorama-op`, `package-plan` / `package-apply`,
@@ -15,8 +26,23 @@
     reserved retail episode names, `<= 31`-char basenames, `HOST_TYPES`, `misc/cogstrings.uni`, `MOD_RESOURCE_DIRS`,
     excluded extensions, `MAX_PATH=127`/`MAX_DEPTH=8`/`MAX_MOD_FILES=50,000`, `1 GiB`/`2 GiB` caps, target-aware
     `misc/fog.json` and `jkgm/` bundling/stripping, `1 MiB` deflate P2P transfer estimates, and SHA-256 fingerprints)
-    alongside writable/mergeable `models.dat` and 3-field `sabers.dat`. 134 `red-agent` CLI commands and 132 `red-mcp`
+    alongside writable/mergeable `models.dat` and 3-field `sabers.dat`. 139 `red-agent` CLI commands and 137 `red-mcp`
     tools. [Target engine profiles and JKWeb/JKZone bundling](docs/target_engine_profiles.md)
+- **Online SP Co-op audit, 32-player MP flow audit, and OpenJKDF2 MCP 1.3.0 verification bridge.**
+  - `coop-audit` (`sed_coop_audit`) audits JK/MotS levels against OpenJKDF2-MotS-Fixes `jkCoop` contracts
+    (`episode.jk TYPE 1`, `NOEASY/NOMED/NOHARD` Thing-flag hygiene, `sithThing_AddSharedStarts` 32-player ring,
+    `jkCoop_FindSafeRespawnSpot` 8-point `0.22u` ring + `0.20u` downward floor ray, `SITH_AF_BOSS` `+50%` HP tables,
+    quest bins `43..56`, goal bins `100..149` with MotS `120..140` weapon-bin collision detection, one-way door/lift/pit
+    stranding softlocks, and `-1` friendly-kill hazards), paired with opt-in safe patch op `repairCoopReadiness`.
+  - `mp-flow-audit` (`sed_mp_flow_audit`) audits 16–32 player JKWeb MP maps for distinct `walkplayer` clustering,
+    exact N×N spawn-to-spawn raycast LOS sightlines, portal-hop connectivity, pickup reachability/spatial parity,
+    CTF route symmetry, and `episode.jk HOST_TYPES` + `misc/cogstrings.uni`.
+  - `openjkdf2-verify-plan` (`sed_openjkdf2_verify_plan`), `tools/engine-capture/openjkdf2_mcp_bridge.py`, and
+    **Tools > Engine Capture…** (`--gfx-preset` selector + **Export MCP 1.3.0 shot pack…**) emit deterministic
+    `sed-engine-capture-v1` manifests and paired `classic`/`modern`/`ultra`/`pathtrace` verification plans and grade
+    `.ppm.json` / `meanLuma8` / `allBlack` / `RENDERPROBE_JKGM_UPLOAD` / SHA-256 receipts.
+  - Registry now exposes 138 patch operations, 139 `red-agent` CLI commands, and 137 `red-mcp` tools (`100%` CLI↔MCP
+    parity). [Co-op, MP flow, and OpenJKDF2 MCP verification](docs/coop_mp_and_mcp_verification.md)
 - **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
   a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
   share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original
@@ -56,6 +82,10 @@
   Scripts that check the sender, such as RED's swoops, used to turn them away there.
 - **Fix: building RED on a Mac.** The MotS lighting code read numbers with a function that Apple's C++ library does not
   have yet, so RED 0.11.0 did not compile there. It uses RED's own reader now.
+- **Fix: the render budget on long rows of rooms.** The `renderBudget` query followed each portal with a call of its
+  own, so a view through a long corridor ran out of stack and stopped `red-agent` without a report. In a Linux build
+  that happened past 200 rooms on a 1 MiB stack, the default size on Windows, and past 1,600 on Linux's own 8 MiB. The
+  chain of rooms is kept in a list now, and a 20,000-room view is counted on either.
 
 ## 0.11.0
 

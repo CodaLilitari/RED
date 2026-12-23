@@ -1,5 +1,6 @@
 #include "agent_query_details.hpp"
 
+#include "agent_thing_lights.hpp"
 #include "agent_workspace.hpp"
 #include "sed/level.hpp"
 #include "sed/level/arch_authoring.hpp"
@@ -1181,6 +1182,10 @@ std::optional<Json> queryRecordDetails(const sed::Level& level, const Json& requ
     if ( name == "renderBudget" )
     {
         return queryRenderBudget(level, request);
+    }
+    if ( name == "thingLights" )
+    {
+        return queryThingLights(level, request);
     }
     if ( name != "sectors" && name != "templates" && name != "cogs" && name != "architecture"
         && name != "architecturalVertices" && name != "thingContainment" )
