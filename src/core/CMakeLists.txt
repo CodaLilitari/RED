@@ -61,6 +61,8 @@ add_library(sed_core
   src/level/sector_carve_tools.cpp
   src/level/sealed_seams.cpp
   src/level/seam_conform.cpp
+  src/level/shared_openings.cpp
+  src/level/outdoor_windows.cpp
   src/level/recipes.cpp
   src/level/sector_import_export.cpp
   src/level/model_sector_clip.cpp
@@ -672,6 +674,21 @@ add_executable(sed_lumen_primitives_tests tests/level/lumen_primitives_tests.cpp
 target_link_libraries(sed_lumen_primitives_tests PRIVATE sed_core)
 add_test(NAME sed_lumen_primitives COMMAND sed_lumen_primitives_tests)
 set_tests_properties(sed_lumen_primitives PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_shared_openings_tests tests/level/shared_openings_tests.cpp)
+target_link_libraries(sed_shared_openings_tests PRIVATE sed_core)
+add_test(NAME sed_shared_openings COMMAND sed_shared_openings_tests)
+set_tests_properties(sed_shared_openings PROPERTIES LABELS "unit;level;jkl" TIMEOUT 60)
+
+add_executable(sed_outdoor_windows_tests tests/level/outdoor_windows_tests.cpp)
+target_link_libraries(sed_outdoor_windows_tests PRIVATE sed_core)
+add_test(NAME sed_outdoor_windows COMMAND sed_outdoor_windows_tests)
+set_tests_properties(sed_outdoor_windows PROPERTIES LABELS "unit;level" TIMEOUT 60)
+
+add_executable(sed_outdoor_light_tests tests/level/outdoor_light_tests.cpp)
+target_link_libraries(sed_outdoor_light_tests PRIVATE sed_core)
+add_test(NAME sed_outdoor_light COMMAND sed_outdoor_light_tests)
+set_tests_properties(sed_outdoor_light PROPERTIES LABELS "unit;level;lighting" TIMEOUT 60)
 
 add_executable(sed_craft_audit_tests tests/level/craft_audit_tests.cpp)
 target_link_libraries(sed_craft_audit_tests PRIVATE sed_core)

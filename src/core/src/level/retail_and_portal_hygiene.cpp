@@ -4,6 +4,7 @@
 #include "sed/assets/mat.hpp"
 #include "sed/level/cog_bindings.hpp"
 #include "sed/level/cog_wiring_overlay.hpp"
+#include "sed/level/shared_openings.hpp"
 #include "sed/text.hpp"
 #include "sed/values.hpp"
 
@@ -1129,6 +1130,8 @@ PortalSkyHygieneReport auditPortalAndSkyHygiene(
         }
     }
 
+    // Windows onto a far face elsewhere are no pair with it, and that face is a wall in its own room.
+    const StandaloneOpenings standalone(level);
     std::set<std::pair<std::pair<std::int32_t, std::int32_t>, std::pair<std::int32_t, std::int32_t>>> checkedPairs{};
 
     for ( std::size_t s = 0; s < level.sectors.size(); ++s )
@@ -1154,7 +1157,8 @@ PortalSkyHygieneReport auditPortalAndSkyHygiene(
                 }
                 else if ( skyBits != 0 )
                 {
-                    if ( surf.adjoin.has_value() || surf.geo == 0 || surf.light != 0 )
+                    const bool isWall = !surf.adjoin.has_value() || (surfaceIsClosedBack(surf) && standalone.contains(ref));
+                    if ( !isWall || surf.geo == 0 || surf.light != 0 )
                     {
                         report.findings.push_back({
                             .severity = PortalHygieneSeverity::Warning,
@@ -1178,7 +1182,8 @@ PortalSkyHygieneReport auditPortalAndSkyHygiene(
                 });
             }
 
-            if ( options.checkAsymmetricPortals && surf.adjoin.has_value() && isValidSurface(level, *surf.adjoin) )
+            if ( options.checkAsymmetricPortals && surf.adjoin.has_value() && isValidSurface(level, *surf.adjoin)
+                && !standalone.contains(ref) )
             {
                 const SurfaceRef mirrorRef = *surf.adjoin;
                 auto aKey = std::make_pair(ref.sector, ref.surface);
