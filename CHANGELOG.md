@@ -9,7 +9,7 @@
   [Player view audit](docs/player_view_audit.md)
 - **Fix: swoops for players who have died once.** In multiplayer, a joiner who had been killed could not mount a swoop
   again for the rest of the match, and a host who had been killed stood upright in his on everybody else's screen. The
-  scripts asked for the health of the other players, which the game leaves at 0 after a first death. Eight of the
+  scripts asked for the health of the other players, which the game leaves at 0 after a first death. Nine of the
   Demolition arena hazards, the boost gates among them, ignored such players for the same reason. All of them judge
   other players by their flags now. Delete the old scripts and copy the sets again to get them into a project.
   [Is another player alive?](docs/cog_templates.md#is-another-player-alive)

@@ -73,14 +73,49 @@ std::string argumentAt(const std::string& line, const std::size_t open)
     return line.substr(open + 1);
 }
 
-/** True when the script makes sure that `who` is the player on its own machine, or no player at all. */
-bool isLocalPlayerOrActor(const std::string& script, const std::string& line, const std::string& who)
+/** The part of the script that line `at` belongs to: from the label before it to the next one. */
+std::string partAround(const std::vector<std::string>& lines, const std::size_t at)
+{
+    const auto isLabel = [](const std::string& line)
+    {
+        const std::size_t colon = line.find(':');
+        return colon != std::string::npos && colon > 0
+            && std::all_of(line.begin(), line.begin() + static_cast<std::ptrdiff_t>(colon),
+                [](const unsigned char ch) { return std::isalnum(ch) != 0 || ch == '_'; });
+    };
+    std::size_t first = at;
+    while (first > 0 && !isLabel(lines[first])) --first;
+    std::string part;
+    for (std::size_t i = first; i < lines.size() && (i <= at || !isLabel(lines[i])); ++i) part += lines[i] + "\n";
+    return part;
+}
+
+/** How often the script sets `who`, in any part. */
+std::size_t timesSet(const std::string& script, const std::string& who)
+{
+    std::size_t count = 0;
+    for (std::size_t at = script.find("\n" + who + "="); at != std::string::npos; at = script.find("\n" + who + "=", at + 1))
+    {
+        if (script[at + who.size() + 2] != '=') ++count;
+    }
+    return count;
+}
+
+/**
+ * True when it is certain that `who` is the player on this machine, or no player at all: the same condition compares him
+ * with the local player, or the same part of the script returns for anybody else, or the script never sets `who` to
+ * anything but the local player. A look at another part proves nothing: `who` may be somebody else there.
+ */
+bool isLocalPlayerOrActor(const std::string& script, const std::string& part, const std::string& line, const std::string& who)
 {
     const std::string local = "getlocalplayerthing()";
-    const auto in = [](const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; };
+    const auto in = [](const std::string& text, const std::string& piece) { return text.find(piece) != std::string::npos; };
     return in(line, who + "==" + local) || in(line, who + "!=" + local)
-        || in(script, "(" + who + "!=" + local + ")return;") || in(script, "(" + local + "!=" + who + ")return;")
-        || in(script, "\n" + who + "=" + local + ";") || in(script, "(getthingtype(" + who + ")!=2)return;");
+        || in(part, "(" + who + "!=" + local + ")return;") || in(part, "(" + local + "!=" + who + ")return;")
+        || in(part, "(getthingtype(" + who + ")!=2)return;")
+        || (in(script, "\n" + who + "=" + local + ";") && timesSet(script, who) == 1)
+        // The ride scripts keep the ride of the local player alone in this one.
+        || who == "localrider";
 }
 
 void testOnlyTheLocalPlayersHealthCounts()
@@ -103,7 +138,7 @@ void testOnlyTheLocalPlayersHealthCounts()
                 {
                     ++asked;
                     const std::string who = argumentAt(lines[i], at + call.size() - 1);
-                    if (!isLocalPlayerOrActor(script, lines[i], who)) wrong += " " + std::to_string(i + 1) + " (" + who + ")";
+                    if (!isLocalPlayerOrActor(script, partAround(lines, i), lines[i], who)) wrong += " " + std::to_string(i + 1) + " (" + who + ")";
                 }
             }
             check(wrong.empty(),
