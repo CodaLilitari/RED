@@ -376,6 +376,11 @@ same retail profile. The profile determines the limits used for the sampled view
 The last count is the same for both, and for OpenJKDF2-MotS-Fixes. The `thingLights` collection checks it from the
 same viewpoints: see [Thing light places](thing_light_budget.md).
 
+JKWeb and OpenJKDF2-MotS-Fixes read their field of view setting as the height of the picture unless the player
+changes that, and the setting starts at 90 degrees. Their picture is then 106.3 degrees across on a 4:3 screen and
+121.3 on 16:9, wider than the default `fieldOfViewDegrees` of 90. Pass the wider number to trace what such a player
+sees. The traced canvas stays 4:3, so at 121.3 it also covers a strip above and below a 16:9 picture.
+
 `mapCapacity` reports placed Things, Thing slots including reserve, and total adjoin records. Check its
 `adjoinEntryBasis` to see whether the count came from the imported WORLD ADJOINS table or authored adjoining
 surfaces. A single connected pair usually contributes two directed adjoin records. A frame may see only a small

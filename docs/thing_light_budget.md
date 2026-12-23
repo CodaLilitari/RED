@@ -78,6 +78,11 @@ The viewpoints are the ones of `renderBudget`: the middle of every sector, or th
 `viewpoints` with a `position` and optionally a `sector`, `yawDegrees` and `pitchDegrees`. `yawSteps`,
 `pitchDegrees` and `fieldOfViewDegrees` mean the same as there. Rows are paged with `offset` and `limit`.
 
+The default view is the retail games': 90 degrees across. OpenJKDF2-MotS-Fixes and JKWeb read their field of view
+setting as the height of the picture unless the player changes that, so their picture is 106.3 degrees across on a
+4:3 screen and 121.3 on 16:9. Pass that as `fieldOfViewDegrees` for what such a player sees. A wider picture lists
+more sectors, and other lamps can be the ones left out.
+
 ## Reading a result
 
 - **Over 32 is a visible fault.** Move lamps apart, bake the light into the level with a static light instead, or
@@ -93,7 +98,8 @@ The viewpoints are the ones of `renderBudget`: the middle of every sector, or th
   light count means little. Check `renderBudget` first.
 - **Distances are computed, not read back.** For a level made elsewhere the adjoin distances are worked out the way
   RED writes them, which may differ in the second decimal from the file.
-- **Read from source.** The rules follow `sithRender.c` and `sithThing.c` of
+- **Read from source, then run.** The rules follow `sithRender.c` and `sithThing.c` of
   [OpenJKDF2-MotS-Fixes](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/6bf09821405ba0f30299050fa941e84c86d78669/src/Engine/sithRender.c#L4020-L4136)
-  and of JKWeb. Both are built on OpenJKDF2's reconstruction of JK.EXE. The rules were not measured in a running
-  game. See the [review](reviews/thing_light_budget.md).
+  and of JKWeb. Both are built on OpenJKDF2's reconstruction of JK.EXE. Rooms of 33 lamps were then run in
+  OpenJKDF2-MotS-Fixes, and the lamps that stayed dark were the ones the query names. The
+  [review](reviews/thing_light_budget.md) says which rules that run could show and which it could not.

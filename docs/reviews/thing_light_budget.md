@@ -52,7 +52,8 @@ The rules were read from the engine source and are pinned in the header:
 [the order of a sector's adjoins](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/6bf09821405ba0f30299050fa941e84c86d78669/src/World/sithWorld.c#L329-L346)
 and [the modern renderer's lights](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/6bf09821405ba0f30299050fa941e84c86d78669/src/Engine/sithRender.c#L1738-L1773).
 JKWeb at `5e3aa80` has the same limit and the same two walks. Unlike the level fog reader, this code could not be
-compiled apart from the engine and run beside RED's, so the agreement rests on reading.
+compiled apart from the engine and run beside RED's. The agreement rested on reading until levels were
+[run in the game](#in-the-game).
 
 Rules were then broken on purpose, one at a time:
 
@@ -74,10 +75,39 @@ parameters written before the type, a row with more than eight Things left out, 
 | CLI↔MCP parity test | `sed_query` gives the bytes of `query` for the collection |
 | The query on the repository's level fixtures | Runs; those levels hold no Thing lights |
 
+### In the game
+
+Five levels were built for the purpose and run in the Linux build of OpenJKDF2-MotS-Fixes at tag
+`mots-fixes-2026.12.20.2`, whose render and Thing sources are those of the revision above, with Jedi Knight 1.01
+data and Mesa's software OpenGL (llvmpipe). Each has a wall of 36 tiles and a lamp in front of most of them: a Thing
+with a `light` of 0.6 and no model, which reaches the middle of its own tile only. The engine's capture mode drew
+1024 by 768 from the query's viewpoint with a field of view of 90 degrees across, the query's default. The middle of
+a lit tile is drawn at 100 to 106 of 255, and of a tile without light under 3.
+
+| Level | The query says | Drawn |
+|---|---|---|
+| 33 lamps in one room, placed in a shuffled order | 33 places wanted. The lamp placed first gets none. | That lamp's tile is dark and no other lamp's, at three headings. |
+| 30 lamps, a lamp with `light=.6 thingflags=0x400`, one with `thingflags=0x400 light=.6`, and an actor with a headlight and no `light` | 32 places wanted, none short. The first of the two odd lamps is no light. | Its tile is dark. The other's and the actor's are lit. |
+| 31 lamps and an actor with a `light` and a headlight | 33 places wanted. The actor takes two, and the lamp placed first gets none. | The actor's tile is twice as bright, 206. That lamp's is dark. |
+| 33 lamps, each in a sector of its own behind a portal of the room, the portals in a shuffled order | 33 places wanted in 37 sectors. The lamp behind the room's last portal gets none. | That lamp's tile is dark and no other lamp's. |
+| The same with another order | The same, for another lamp. | The same. |
+
+The last two were also drawn at 26.3 degrees to either side, where 29 sectors are in view. The query then names a
+lamp in a sector out of view as the one left out. The pictures show every lamp in view lit, the one that was dark
+at heading 0 among them where it is in view. They cannot show the lamp out of view. All 11 pictures agree with the
+query in every tile they show.
+
+The run also measured the picture's width. In ordinary play at 1024 by 768 the engine's focal length was 386 pixels,
+which is 106 degrees across: its field of view of 90 is the height of the picture. The capture mode takes it as the
+width. The [contract](../thing_light_budget.md#the-report) and the render budget's guide now say so. For JKWeb, for
+Mysteries of the Sith and for other screen shapes it is read from `rdCamera_SetFOV` and the defaults in `jkPlayer.c`.
+
 ## Remaining risk and manual checks
 
-- **Nothing was measured in a game.** The check to make is a room with 33 lamps in view: one of them should light
-  nothing, and turning the camera should change which. It needs the game's own resources.
+- **The game showed the list's order in view, what takes a place and the headlight.** It did not show the order
+  among sectors out of view, the 2 JKU reach or the invisible Thing rule: a lamp left out there is itself out of
+  view. A lamp out of view whose light falls on a wall in view would show them. Mysteries of the Sith, JKWeb and a
+  graphics card's driver were not run.
 - The MSVC and Qt builds run in the repository's Windows CI only, not on the development machine.
 - JK.EXE and JKM.EXE were not read. The numbers are OpenJKDF2's reconstruction, as for the render budget.
 - The order within a sector holds at level start. A Thing that changes sector moves to the front of its new
