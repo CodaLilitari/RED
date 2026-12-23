@@ -1236,7 +1236,12 @@ why the windows share one far face and what the engine needs.
 ```
 
 The new room's number is the number of rooms before the operation. `unadjoinSurfaces` closes a window again and restores
-the wall's look. JK and MotS only. Levels built this way run in OpenJKDF2. The original executables were not tried.
+the wall's look. JK and MotS only. Levels built this way run in OpenJKDF2 and in Jedi Knight 1.01; Mysteries of the Sith's
+original executable was not tried ([its limits](knowledge/levels/outdoor_windows.md#limits-in-the-original-game)).
+
+As soon as a window looks into the outdoor room, a place on the road belongs to the road's room although the outdoor room
+holds it as well. `addThing`, `setThingPosition` and `select` take the small room there, and the outdoor room beside and
+above it. Open the windows before you place anything.
 
 ### Check whether a level can be ridden
 

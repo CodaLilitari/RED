@@ -203,6 +203,53 @@ void testBuildsAndOpens(const fs::path& root, const fs::path& road)
     check(undrawn == 0 && isValid(closed), "no hole is left");
 }
 
+/** Things and lights go on the road and beside it, although the road lies inside the outdoor room. */
+void testFurnishing(const fs::path& root, const fs::path& road)
+{
+    const auto open = root / "to-furnish.jkl";
+    (void)apply(root, road, open, R"({"op":"addOutdoorSector","min":[-50,-50,-50],"max":[50,50,50]},)"
+        R"({"op":"openOutdoorWindows","outdoorSector":3,"sectors":[0,1,2]},)"
+        R"({"op":"defineTemplate","name":"marker","parent":"none","values":{"type":"ghost"}})");
+    const auto level = sed::assets::loadFromJKL(open);
+    double middle[3]{};
+    const auto& corners = level.sectors.at(1).vertices;
+    for ( const auto& vertex : corners )
+    {
+        middle[0] += vertex.x / static_cast<double>(corners.size());
+        middle[1] += vertex.y / static_cast<double>(corners.size());
+        middle[2] += vertex.z / static_cast<double>(corners.size());
+    }
+    const auto place = [&](const double up)
+    { return "[" + std::to_string(middle[0]) + "," + std::to_string(middle[1]) + "," + std::to_string(middle[2] + up) + "]"; };
+    const auto thing = [&](const int sector, const double up)
+    {
+        return "{\"op\":\"addThing\",\"template\":\"marker\",\"name\":\"marker" + std::to_string(sector) + "\",\"sector\":"
+            + std::to_string(sector) + ",\"position\":" + place(up) + "}";
+    };
+    const auto count = static_cast<int>(level.things.size());
+    const auto furnished = root / "furnished.jkl";
+    (void)apply(root, open, furnished, thing(1, 0.0) + "," + thing(3, 20.0) + ",{\"op\":\"addLight\",\"position\":" + place(0.1)
+        + ",\"rgb\":[1,1,1],\"intensity\":1,\"range\":3}");
+    const auto result = sed::assets::loadFromJKL(furnished);
+    check(result.things.size() == level.things.size() + 2 && result.things.at(static_cast<std::size_t>(count)).sector == 1
+            && result.things.back().sector == 3 && isValid(furnished),
+        "a Thing on the road stands in the road's room, one above it outdoors");
+    const auto query = root / "containment.json";
+    std::ofstream(query, std::ios::binary) << R"({"collection":"thingContainment"})";
+    const auto rows = sed_agent::runCommand("query", { furnished.string(), query.string() });
+    const auto* items = rows.find("items");
+    check(items && !items->array.empty() && std::all_of(items->array.begin(), items->array.end(), [](const Json& row)
+        {
+            const auto* matches = row.find("assignedSectorMatches");
+            return matches && matches->type == Json::Type::Bool && matches->boolean;
+        }), "the containment query agrees with every Thing's room");
+    refuses(root, open, thing(3, 0.0), "entityPositionOutsideSector");
+    const auto moved = root / "moved.jkl";
+    (void)apply(root, furnished, moved, "{\"op\":\"setThingPosition\",\"thing\":" + std::to_string(count) + ",\"sector\":3,\"position\":"
+        + place(25.0) + "}");
+    check(sed::assets::loadFromJKL(moved).things.at(static_cast<std::size_t>(count)).sector == 3, "a Thing moves from the road outdoors");
+}
+
 void testRefusals(const fs::path& root, const fs::path& road)
 {
     const std::string outdoors = R"({"op":"addOutdoorSector","min":[-50,-50,-50],"max":[50,50,50]})";
@@ -243,6 +290,7 @@ int main()
     {
         const auto road = makeRoad(root);
         testBuildsAndOpens(root, road);
+        testFurnishing(root, road);
         testRefusals(root, road);
     }
     catch ( const sed_agent::AgentError& error )

@@ -7,7 +7,9 @@
 #include "sed/level/render_budget.hpp"
 #include "sed/level/sector_carve_tools.hpp"
 #include "sed/level/shared_openings.hpp"
+#include "sed/level/spatial_selection.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
@@ -257,6 +259,33 @@ std::size_t portalTestsAround(const Level& level, const std::int32_t room, const
     return tests;
 }
 
+/** Rooms overlap the outdoor room by design: where a room is, it is the answer to "which room is this". */
+void testPointsBelongToTheRoom()
+{
+    using sed::level::SpatialMatch;
+    Level level = makeRoad(3);
+    const auto shell = sed::level::levelAddOutdoorSector(level, shellOptions());
+    const auto roomAt = [&level](const sed::TVector& point) { return sed::level::selectSectorAtPoint(level, {}, point); };
+    check(roomAt({ 3.0, 1.0, 1.0 }).match == SpatialMatch::ambiguous, "a second room around the first is ambiguous while nothing looks into it");
+    std::vector<SurfaceRef> sides;
+    for ( std::size_t i = 0; i < level.sectors[0].surfaces.size(); ++i )
+    {
+        if ( std::abs(level.sectors[0].surfaces[i].normal.y) > 0.9 )
+        {
+            sides.push_back({ 0, static_cast<std::int32_t>(i) });
+        }
+    }
+    check(sed::level::levelOpenOutdoorWindows(level, shell.sector, sides).opened == 2, "selection fixture");
+    const auto inside = roomAt({ 3.0, 1.0, 1.0 });
+    check(inside.match == SpatialMatch::unique && inside.target.sector == 1 && inside.candidateCount == 1 && inside.token,
+        "a point on the road belongs to the road's room, with or without windows of its own");
+    const auto beside = roomAt({ 3.0, 5.0, 1.0 });
+    check(beside.match == SpatialMatch::unique && beside.target.sector == shell.sector, "a point beside the road belongs to the outdoor room");
+    const auto doorway = roomAt({ 2.0, 1.0, 1.0 });
+    check(doorway.match == SpatialMatch::ambiguous && doorway.candidateCount == 2, "a point between two rooms stays ambiguous");
+    check(roomAt({ 90.0, 1.0, 1.0 }).match == SpatialMatch::none, "a point outside everything belongs to no room");
+}
+
 void testSharingKeepsTheWalkShort()
 {
     // Three stretches of road beside each other, each open on both sides, as a winding track has.
@@ -316,6 +345,7 @@ int main()
     testOpensWindows();
     testWindowsCanBeClosedAgain();
     testRefusesBadWindows();
+    testPointsBelongToTheRoom();
     testSharingKeepsTheWalkShort();
     std::cout << "outdoor windows tests failures=" << g_failures << '\n';
     return g_failures == 0 ? 0 : 1;

@@ -4,7 +4,7 @@ An outdoor track, a street or a viaduct needs a wide view and small rooms at the
 so one big room holds the sky, the ground and the scenery, and the place where players move is a chain of small rooms
 inside the same space. This page explains how those small rooms look out, why they share one way back, and what goes
 wrong otherwise. The statements about the engine were read in the OpenJKDF2 source, which is reconstructed from the
-original game. Where the original game was not tried, the page says so.
+original game. What was tried in the original game itself, the page says.
 
 ## The arrangement
 
@@ -55,12 +55,16 @@ into it, and it stays convex.
 
 ## Limits in the original game
 
-The original game draws at most 128 rooms and 32 see-through faces in one view, and holds about 640 Things. OpenJKDF2
-raises all three. Windows without glass do not count as see-through faces. A glass pane in every window does, so a
-glazed tube a hundred rooms long is a job for the raised limits.
+The arrangement works in the original Jedi Knight 1.01. Eight race tracks with one shared back each load there and look
+right, in the software renderer. Its 3D-accelerated renderer and the original Mysteries of the Sith were not tried.
 
-A shared back has not been tried in the original executables. The loader and the walk described above are taken from
-reconstructed source, and levels built this way run in OpenJKDF2.
+- It draws at most 128 rooms and 32 see-through faces in one view, and holds about 640 Things. OpenJKDF2 raises all
+  three. Windows without glass do not count as see-through faces. A glass pane in every window does, so a glazed tube a
+  hundred rooms long is a job for the raised limits.
+- It sees 64 units far, half as far as OpenJKDF2. Horizon and hills beyond that never show, and a model used as a sky dome
+  has to stay within that distance of the player.
+- The software renderer does not sort scenery that has Thing flag `0x8` against other Things. Such a model can cover a
+  player who stands in front of it.
 
 ## Doing it in RED
 

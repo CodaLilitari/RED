@@ -101,7 +101,11 @@ struct SpatialSelection
     std::string diagnostic{};
 };
 
-/** Finds the sector whose closed volume contains an interior world point. */
+/**
+ * Finds the sector whose closed volume contains an interior world point. An
+ * outdoor room that others look into (`shared_openings.hpp`) overlaps them by
+ * design and is the answer only where no other sector is.
+ */
 SpatialSelection selectSectorAtPoint(
     const Level& level,
     const SelectionContext& context,
