@@ -100,7 +100,8 @@ if (((player == GetLocalPlayerThing()) && (GetThingHealth(player) <= 0)) || ((Ge
 ```
 
 `0x80202` stands for dead (`0x200`), about to be removed (`0x2`) and switched off (`0x80000`), as the players of empty
-places are. This is how Lily's Demolition vehicles do it.
+places are. This is how Lily's Demolition vehicles do it. The library's multiplayer scripts follow the rule, and
+`sed_cog_template_multiplayer_tests` checks it.
 
 A copy never overwrites a different file. To get a corrected script into a project that already has the old one, delete
 the old one first and copy the set again.

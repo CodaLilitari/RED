@@ -351,7 +351,7 @@ aim:
     look = VectorAdd(VectorScale(GetThingRVec(body),VectorX(wanted)),VectorAdd(VectorScale(GetThingLVec(body),VectorY(wanted)),VectorScale(GetThingUVec(body),VectorZ(wanted))));
     if ((phase == 1) && (target >= 0))
     {
-        if ((GetThingType(target) != 10) || (GetThingSignature(target) != targetSig) || (GetThingHealth(target) <= 0) || ((GetThingFlags(target) & 0x80202) != 0) || (GetPlayerNum(target) < 0))
+        if ((GetThingType(target) != 10) || (GetThingSignature(target) != targetSig) || ((target == GetLocalPlayerThing()) && (GetThingHealth(target) <= 0)) || ((GetThingFlags(target) & 0x80202) != 0) || (GetPlayerNum(target) < 0))
         { target = -1; phase = 0; SetTimer(7/hz); }
         else
         {
@@ -402,7 +402,7 @@ timer:
             candidate = GetPlayerThing(scan);
             if (candidate >= 0)
             {
-                if ((GetThingType(candidate)==10) && (GetThingHealth(candidate)>0) && ((GetThingFlags(candidate) & 0x80202)==0) && (GetPlayerNum(candidate)>=0))
+                if ((GetThingType(candidate)==10) && ((candidate!=GetLocalPlayerThing()) || (GetThingHealth(candidate)>0)) && ((GetThingFlags(candidate) & 0x80202)==0) && (GetPlayerNum(candidate)>=0))
                 {
                     delta = VectorSub(GetThingPos(candidate),GetThingPos(head));
                     forward = -VectorDot(delta,GetThingLVec(body));

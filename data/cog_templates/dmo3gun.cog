@@ -199,7 +199,8 @@ checktarget:
     if (target < 0) return;
     if (GetThingType(target) != 10) return;
     if (GetThingSignature(target) != targetSignature) return;
-    if (GetThingHealth(target) <= 0) return;
+    if ((target == GetLocalPlayerThing()) && (GetThingHealth(target) <= 0)) return;
+    if ((GetThingFlags(target) & 0x80202) != 0) return;
     valid = 1;
     return;
 
@@ -279,7 +280,8 @@ timer:
             candidate = GetPlayerThing(scan);
             if (candidate >= 0)
             {
-                if ((GetThingType(candidate) == 10) && (GetThingHealth(candidate) > 0))
+                if ((GetThingType(candidate) == 10) && ((GetThingFlags(candidate) & 0x80202) == 0) &&
+                    ((candidate != GetLocalPlayerThing()) || (GetThingHealth(candidate) > 0)))
                 {
                     if (VectorZ(GetThingPos(candidate)) > minTargetZ)
                     {

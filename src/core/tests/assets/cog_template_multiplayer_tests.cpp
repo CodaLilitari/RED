@@ -3,7 +3,9 @@
 #include "sed/assets/cog_runtime.hpp"
 #include "sed/assets/cog_template_library.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -39,6 +41,76 @@ std::string read(const std::filesystem::path& path)
     std::ostringstream s;
     s << in.rdbuf();
     return s.str();
+}
+
+/** The script's lines in lowercase, without comments and blanks. */
+std::vector<std::string> plainLines(const std::string& text)
+{
+    std::vector<std::string> out;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);)
+    {
+        line = line.substr(0, std::min(line.find('#'), line.find("//")));
+        std::string plain;
+        for (const unsigned char ch : line)
+        {
+            if (std::isspace(ch) == 0) plain += static_cast<char>(std::tolower(ch));
+        }
+        out.push_back(plain);
+    }
+    return out;
+}
+
+/** What the call that opens at `open` is asked about: the text up to its closing parenthesis. */
+std::string argumentAt(const std::string& line, const std::size_t open)
+{
+    int depth = 0;
+    for (std::size_t i = open; i < line.size(); ++i)
+    {
+        if (line[i] == '(') ++depth;
+        if (line[i] == ')' && --depth == 0) return line.substr(open + 1, i - open - 1);
+    }
+    return line.substr(open + 1);
+}
+
+/** True when the script makes sure that `who` is the player on its own machine, or no player at all. */
+bool isLocalPlayerOrActor(const std::string& script, const std::string& line, const std::string& who)
+{
+    const std::string local = "getlocalplayerthing()";
+    const auto in = [](const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; };
+    return in(line, who + "==" + local) || in(line, who + "!=" + local)
+        || in(script, "(" + who + "!=" + local + ")return;") || in(script, "(" + local + "!=" + who + ")return;")
+        || in(script, "\n" + who + "=" + local + ";") || in(script, "(getthingtype(" + who + ")!=2)return;");
+}
+
+void testOnlyTheLocalPlayersHealthCounts()
+{
+    const std::filesystem::path lib = library();
+    std::size_t asked = 0;
+    for (const CogTemplateSet& set : cogTemplateCatalog())
+    {
+        if (set.modes.find("multiplayer") == std::string::npos) continue;
+        for (const CogTemplateScript& file : set.scripts)
+        {
+            const std::vector<std::string> lines = plainLines(read(lib / file.file));
+            std::string script = "\n";
+            for (const std::string& line : lines) script += line + "\n";
+            std::string wrong;
+            for (std::size_t i = 0; i < lines.size(); ++i)
+            {
+                const std::string call = "getthinghealth(";
+                for (std::size_t at = lines[i].find(call); at != std::string::npos; at = lines[i].find(call, at + 1))
+                {
+                    ++asked;
+                    const std::string who = argumentAt(lines[i], at + call.size() - 1);
+                    if (!isLocalPlayerOrActor(script, lines[i], who)) wrong += " " + std::to_string(i + 1) + " (" + who + ")";
+                }
+            }
+            check(wrong.empty(),
+                ("COG templates: " + file.file + " asks another player for his health, which stays 0 after his first death, in line" + wrong).c_str());
+        }
+    }
+    check(asked > 20, "COG templates: the multiplayer scripts were searched for questions about health");
 }
 
 /**
@@ -181,6 +253,7 @@ void testFleetClaimsNeedALivingPlayer()
 
 void runCogTemplateMultiplayerTests()
 {
+    testOnlyTheLocalPlayersHealthCounts();
     testRidingAgainAfterARespawn();
     testFleetClaimsNeedALivingPlayer();
 }
