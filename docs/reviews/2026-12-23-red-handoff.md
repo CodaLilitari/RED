@@ -26,8 +26,8 @@ new main as it grew, and after every merge the files of `red/main` were compared
 - The last state, which holds all of the above, on Linux with software OpenGL: core, CLI and MCP tests 266 of 266,
   complete editor suite 432 of 432.
 - GitHub built every pull request on Windows and Linux. For a pull request, the Windows build of the editor runs two
-  editor tests, `sed_app_document_recovery` and `sed_app_ray_lighting_dialog`. **The complete Windows gate runs for
-  releases only and has not run on this state.**
+  editor tests, `sed_app_document_recovery` and `sed_app_ray_lighting_dialog`. **The complete Windows gate runs only
+  for branches named `release/...` and for version tags. It has not run on this state.**
 - What was run in a game stands in each feature's document and in the [gap register](../gap_register.md), D-19 to
   D-26.
 
@@ -48,7 +48,9 @@ new main as it grew, and after every merge the files of `red/main` were compared
 
 ## Next, in this order
 
-1. Run the complete Windows gate before the next release.
+1. Run the complete Windows gate before the next release. Pushing this state to a `release/...` branch starts it and
+   publishes nothing. The Windows job of the release workflow, which can be started by hand, is no replacement: it runs
+   the package and agent tests and four editor tests.
 2. Most of this round is CLI and MCP only. The editor still needs commands for outdoor windows and roads, races and the
    ride check, level fog, Thing lights, the co-op and budget checks, JKWeb bundles, texture bakes and PBR packs.
 3. Play what only static checks cover so far: online co-op, races with more than two players, and a bundle in JKWeb.
