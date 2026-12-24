@@ -2,6 +2,7 @@
 
 #include "sed/assets/resource_locator.hpp"
 #include "sed/level.hpp"
+#include "sed/level/engine_profile.hpp"
 #include "sed/level/level_health_metrics.hpp"
 
 #include <cstddef>
@@ -59,12 +60,15 @@ struct CraftAuditOptions
     std::optional<int> episodeType{};
     /** Maximum ranked light-interpolation-loss subdivision targets to return. */
     std::size_t maxLightTargets{ 10 };
+    /** Optional target engine profile; unset defaults to the retail profile matching `level.kind`. */
+    std::optional<EngineProfileId> engineProfile{};
 };
 
 struct CraftAuditReport
 {
     int craftScore{ 100 };
     std::string grade{ "lumen" }; // "lumen" | "solid" | "amateur-1997"
+    EngineProfileId effectiveEngineProfile{ EngineProfileId::RetailJk };
     bool multiplayer{ false };
     std::size_t errorCount{};
     std::size_t warningCount{};

@@ -39,6 +39,8 @@ Json dependencyRequestSchema();
 Json cogLinksRequestSchema();
 void validateCogLinksRequest(const Json& request);
 Json cogRunRequestSchema();
+Json engineBudgetRequestSchema();
+Json jkWebBundleRequestSchema();
 void validateDependencyRequest(const Json& request);
 void validateDependencyPath(std::string_view path);
 Json patchOperationSchema(const std::string& name);

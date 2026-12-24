@@ -12,6 +12,8 @@ comparisons, retail draw order, movement-space checks and quantitative level-cra
 [Player view audit](player_view_audit.md) checks a finished level from the places a player can reach.
 [Building a track that swoops can ride](knowledge/levels/swoop_tracks.md) leads through the road builder, the race
 scripts and the ride check.
+[Level fog](level_fog.md) writes and checks the `fog.json` that gives a level distance fog in OpenJKDF2-MotS-Fixes.
+[Thing light places](thing_light_budget.md) counts the Thing lights a frame asks for against the renderer's list of 32.
 
 [Product roadmap](product_roadmap.md) tracks approved work, implementation evidence, dependencies and acceptance gates.
 
@@ -19,6 +21,9 @@ scripts and the ride check.
 current-editor-view workflow and persistent native preview, including lighting publication and paired engine gates.
 
 [Portable campaign projects](portable_projects.md) describes the Project Cockpit, target profiles and multi-level package workflow.
+[Target engine profiles and JKWeb/JKZone bundling](target_engine_profiles.md) defines the unified `retail-jk` /
+`retail-mots` / `openjkdf2-mots-fixes` / `jkweb` limits, `STD3D_MAX_TEXTURES = 4096` profiler, 2D diagnostic heatmap,
+and episode/`-path` mod bundler.
 
 [Editor comparisons](editor_comparison.md) distinguishes the SED develop foundation, RED's additions, other Sith
 editors and tools for different engines, with pinned sources and explicit verification limits.

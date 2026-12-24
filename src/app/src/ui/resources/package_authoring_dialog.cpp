@@ -339,6 +339,10 @@ std::shared_ptr<Result> prepareFiles(Request request, const Guard guard)
                 + "\nEpisode title: " + text(reviewed.episodeTitle)
                 + "\nEpisode type: " + QString::number(reviewed.episodeType)
                 + "\nArchive format: " + text(reviewed.archiveExtension)
+                + "\nTarget engine profile: "
+                + (reviewed.engineProfile.has_value()
+                    ? text(level::engineProfileName(*reviewed.engineProfile))
+                    : QString("Retail (default)"))
                 + "\nMaximum nodes: " + number(reviewed.options.maxNodes)
                 + "\nMaximum edges: " + number(reviewed.options.maxEdges)
                 + "\nMaximum depth: " + number(reviewed.options.maxDepth)
@@ -476,6 +480,16 @@ public:
         form->addRow("Episode title", episode_);
         episodeType_ = spin("packageEpisodeType", std::numeric_limits<int>::min(), std::numeric_limits<int>::max(), 1);
         form->addRow("Episode type", episodeType_);
+        engineProfile_ = new QComboBox(packagePage);
+        engineProfile_->setObjectName("packageEngineProfile");
+        engineProfile_->addItems({
+            "Retail (default)",
+            "Retail JK (JK.EXE 1.01)",
+            "Retail MotS (JKM.EXE 1.0)",
+            "OpenJKDF2-MotS-Fixes (Desktop)",
+            "JKWeb / JKZone (WASM WebGL2)",
+        });
+        form->addRow("Target engine profile", engineProfile_);
         packageLayout->addLayout(form);
         archives_ = table("packageArchives", {"Source GOB / GOO", "Omit as stock"}, packageLayout);
         addRows(archives_, packageLayout, "packageArchive", kMaxArchives, true);
@@ -569,6 +583,8 @@ public:
         }
         QObject::connect(mode_, &QTabWidget::currentChanged, &dialog_, [this] { invalidate(); });
         QObject::connect(format_, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+            &dialog_, [this] { invalidate(); });
+        QObject::connect(engineProfile_, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
             &dialog_, [this] { invalidate(); });
         QObject::connect(allowMissing_, &QCheckBox::toggled, &dialog_, [this] { invalidate(); });
         for ( auto* value : {output_, reportPath_} )
@@ -883,6 +899,28 @@ private:
             package.archiveExtension = request.extension.toStdString();
             package.options = {static_cast<std::size_t>(nodes_->value()), static_cast<std::size_t>(edges_->value()),
                 static_cast<std::size_t>(depth_->value()), static_cast<std::size_t>(bytes_->value()), allowMissing_->isChecked()};
+            switch ( engineProfile_->currentIndex() )
+            {
+            case 1:
+                package.engineProfile = level::EngineProfileId::RetailJk;
+                break;
+            case 2:
+                package.engineProfile = level::EngineProfileId::RetailMots;
+                break;
+            case 3:
+                package.engineProfile = level::EngineProfileId::OpenJkdf2MotsFixes;
+                break;
+            case 4:
+                package.engineProfile = level::EngineProfileId::JkWeb;
+                break;
+            default:
+                package.engineProfile.reset();
+                break;
+            }
+            if ( package.engineProfile.has_value() && !output_->text().trimmed().isEmpty() )
+            {
+                package.outputBasename = QFileInfo(output_->text().trimmed()).completeBaseName().toUtf8().toStdString();
+            }
             for ( int row = 0; row < archives_->rowCount(); ++row )
             {
                 const auto* role = archives_->item(row, 1);
@@ -1030,7 +1068,7 @@ private:
     QLineEdit *level_{}, *levelName_{}, *episode_{}, *output_{}, *reportPath_{};
     QSpinBox *episodeType_{}, *nodes_{}, *edges_{}, *depth_{}, *bytes_{};
     QCheckBox* allowMissing_{};
-    QComboBox* format_{};
+    QComboBox *format_{}, *engineProfile_{};
     QPlainTextEdit* report_{};
     QLabel* status_{};
     QPushButton *prepare_{}, *create_{}, *export_{}, *cancel_{};

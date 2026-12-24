@@ -7,6 +7,7 @@
 #include "sed/assets/gob.hpp"
 #include "sed/assets/jkl.hpp"
 #include "sed/assets/obj_import.hpp"
+#include "sed/level/jkweb_bundle.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -564,6 +565,48 @@ PackagePlan planLevelPackage(const PackageRequest& request)
         }
     }
 
+    // Optional target engine profile packaging checks (omitted when unset to keep retail default behavior exact).
+    if ( request.engineProfile.has_value() )
+    {
+        const EngineProfileSpec& prof = engineProfileSpec(*request.engineProfile);
+        if ( !request.outputBasename.empty() )
+        {
+            std::string stem = request.outputBasename;
+            if ( endsWithCi(stem, ".gob") || endsWithCi(stem, ".goo") )
+            {
+                stem.resize(stem.size() - 4u);
+            }
+            if ( isReservedRetailEpisodeName(stem) )
+            {
+                addIssue(
+                    *request.engineProfile == EngineProfileId::JkWeb ? "error" : "warning",
+                    "ReservedRetailEpisodeName",
+                    request.outputBasename,
+                    "Episode basename '" + stem + "' collides with a reserved retail episode archive that JKWeb/JKMT never transfers.");
+            }
+            if ( *request.engineProfile == EngineProfileId::JkWeb && !isValidJkWebEpisodeBasename(stem) )
+            {
+                addIssue("error", "InvalidEpisodeBasename", request.outputBasename,
+                    "JKWeb episode basename must be 1..31 valid filename characters with no leading dot or '..'.");
+            }
+        }
+        if ( *request.engineProfile == EngineProfileId::JkWeb )
+        {
+            const ProjectType inferredGame = (request.archiveExtension == ".goo") ? ProjectType::MOTS : ProjectType::JKDF2;
+            if ( request.episodeType == 1 )
+            {
+                addIssue("warning", "EpisodeTypeSinglePlayerRequiresCoopToggle", request.levelFileName,
+                    "TYPE 1 single-player episodes require JKWeb's Experimental Co-op toggle to appear on Host screen.");
+            }
+            else if ( !isHostableEpisodeType(static_cast<int>(request.episodeType), inferredGame) )
+            {
+                addIssue("warning", "EpisodeTypeNotHostable", request.levelFileName,
+                    "episodeType " + std::to_string(request.episodeType) + " does not match JKWeb HOST_TYPES.");
+            }
+        }
+        (void)prof;
+    }
+
     sed::assets::EpisodeFile episode{};
     episode.name = request.episodeTitle;
     episode.type = static_cast<int>(request.episodeType);
@@ -649,6 +692,14 @@ PackagePlan planLevelPackage(const PackageRequest& request)
                 "The built package exceeds the package byte budget.");
             output.clear();
         }
+        else if ( request.engineProfile.has_value()
+            && *request.engineProfile == EngineProfileId::JkWeb
+            && output.size() > kJkWebMaxMapBytes )
+        {
+            addIssue("error", "PackageExceedsJkWebMapLimit", request.levelFileName,
+                "The built package exceeds JKWeb's 1 GiB MAX_MAP_BYTES ceiling.");
+            output.clear();
+        }
     }
     plan.canBuild = !hasError && !output.empty();
     if (plan.canBuild)
@@ -711,7 +762,7 @@ PackagePlan planLevelPackage(const PackageRequest& request)
         scopeJson.push_back(JVal::str(scope));
     }
 
-    const JVal manifest = JVal::obj({
+    std::vector<std::pair<std::string, JVal>> manifestFields = {
         { "archiveExtension", JVal::str(plan.archiveExtension) },
         { "canBuild", JVal::booleanValue(plan.canBuild) },
         { "edges", JVal::num(plan.edges) },
@@ -739,7 +790,16 @@ PackagePlan planLevelPackage(const PackageRequest& request)
         { "sourceArchives", JVal::arr(std::move(archiveJson)) },
         { "stockOmissions", JVal::arr(std::move(omissionJson)) },
         { "unverifiedScopes", JVal::arr(std::move(scopeJson)) },
-    });
+    };
+    if ( request.engineProfile.has_value() )
+    {
+        manifestFields.emplace_back("engineProfile", JVal::str(std::string(engineProfileName(*request.engineProfile))));
+    }
+    if ( !request.outputBasename.empty() )
+    {
+        manifestFields.emplace_back("outputBasename", JVal::str(request.outputBasename));
+    }
+    const JVal manifest = JVal::obj(std::move(manifestFields));
     std::string manifestText;
     dumpJson(manifest, manifestText);
     plan.manifestSha256 = shaOf(manifestText);

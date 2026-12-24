@@ -14,6 +14,7 @@
 #include "sed/geometry.hpp"
 #include "sed/image.hpp"
 #include "sed/level.hpp"
+#include "sed/level/engine_profile.hpp"
 #include "sed/render/software_snapshot.hpp"
 
 namespace sed::level
@@ -89,7 +90,8 @@ struct SkyPreviewRenderResult
  */
 [[nodiscard]] std::vector<SkyValidationIssue> levelValidateSkyConfiguration(
     const Level& level,
-    const assets::ResourceLocator* resources = nullptr);
+    const assets::ResourceLocator* resources = nullptr,
+    std::optional<EngineProfileId> engineProfile = std::nullopt);
 
 /**
  * Box-filters a source panorama RGBA8 image to `targetSize x targetSize` (e.g. 256x256) and

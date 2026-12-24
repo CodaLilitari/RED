@@ -340,6 +340,48 @@ void raceContracts()
     check(property(property(property(race, "properties"), "laps"), "default").number == 3.0, "the usual number of laps is given");
 }
 
+void levelFogContracts()
+{
+    const auto check_ = sed_agent::runCommand("schema", { "fog-check" });
+    fixture(check_, "{}", true, "a fog check needs no settings");
+    fixture(check_, R"({"schemaVersion":1,"inputSha256":")" + std::string(64, 'a')
+            + R"(","levelName":"canyon.jkl","probes":[{"sector":4,"z":1.5},{"position":[0,1,2],"underwater":true}],)"
+              R"("distances":[1,8,64],"limit":50})",
+        true, "every fog check setting is discoverable");
+    for ( const char* refused : { R"({"probes":[{}]})", R"({"probes":[{"sector":1,"position":[0,0,0]}]})",
+              R"({"probes":[{"sector":-1}]})", R"({"probes":[{"sector":1,"depth":2}]})", R"({"distances":[]})",
+              R"({"distances":[-1]})", R"({"limit":0})", R"({"levelName":"canyon"})", R"({"levelName":"jkl/canyon.jkl"})",
+              R"({"fog":{}})" } )
+    {
+        fixture(check_, refused, false, std::string("the fog check schema refuses ") + refused);
+    }
+
+    const auto profile = sed_agent::runCommand("schema", { "fog-profile" });
+    fixture(profile, R"({"fog":{}})", true, "a fog profile needs only the level's fog");
+    fixture(profile, R"({"schemaVersion":1,"inputSha256":")" + std::string(64, 'a')
+            + R"(","levelName":"canyon.jkl","fog":{"enabled":true,"mode":"linear","radial":false,"color":[176,190,214],)"
+              R"("start":-1.5,"end":40,"density":0.05,"maxOpacity":0.9,"skyFogFactor":0.35,"emissiveAttenuation":0.75,)"
+              R"("transitionSec":0.4},"underwater":{"color":[0.1,0.2,0.3],"end":3},)"
+              R"("heightZones":[{"maxZ":-4,"end":12},{"minZ":2,"maxZ":9,"mode":"exp2","density":0.1}],)"
+              R"("sectorGroups":[{"sectors":[2,3,4],"end":9},{"layer":"caves","enabled":false}],)"
+              R"("skyMaterials":["sky01.mat"],"excludeMaterials":["glass.MAT"],"mergeFrom":"misc/fog.json",)"
+              R"("mergeFromSha256":")" + std::string(64, 'b') + R"(","limit":10})",
+        true, "every fog profile setting is discoverable");
+    for ( const char* refused : { R"({})", R"({"fog":{"mode":"exp"}})", R"({"fog":{"color":[1,2]}})",
+              R"({"fog":{"color":[1,2,300]}})", R"({"fog":{"start":20000}})", R"({"fog":{"end":0}})",
+              R"({"fog":{"density":11}})", R"({"fog":{"maxOpacity":2}})", R"({"fog":{"colour":[1,2,3]}})",
+              R"({"fog":{},"heightZones":[{"end":3}]})", R"({"fog":{},"sectorGroups":[{"end":3}]})",
+              R"({"fog":{},"sectorGroups":[{"sectors":[1],"layer":"a","end":3}]})",
+              R"({"fog":{},"sectorGroups":[{"sectors":[],"end":3}]})", R"({"fog":{},"skyMaterials":["sky"]})",
+              R"({"fog":{},"skyMaterials":["mat/sky.mat"]})", R"({"fog":{},"underwater":{"sectors":{}}})",
+              R"({"fog":{},"levelName":"canyon.sed"})", R"({"fog":{},"extra":1})" } )
+    {
+        fixture(profile, refused, false, std::string("the fog profile schema refuses ") + refused);
+    }
+    const auto& limit = property(property(profile, "properties"), "limit");
+    check(limit.find("default") != nullptr && limit.find("default")->number == 20, "the fog profile limit gives its default");
+}
+
 void focusedContracts()
 {
     const auto receiver = sed_agent::runCommand("schema", { "shadowCuts" });
@@ -376,16 +418,28 @@ void focusedContracts()
             name + " has an exact operation discriminator");
         check(schema.find("additionalProperties") != nullptr, name + " explicitly documents unknown-field admission");
     }
-    check(operationNames.size() == 137 && operationNames.contains("makeMotsGeometryCopy")
+    check(operationNames.size() == 138 && operationNames.contains("makeMotsGeometryCopy")
             && operationNames.contains("setExtraBuffers") && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("buildFlowingWater")
             && operationNames.contains("scatterThings") && operationNames.contains("setSpotlight")
-            && operationNames.contains("remapAxis")
+            && operationNames.contains("remapAxis") && operationNames.contains("repairCoopReadiness")
             && operationNames.contains("buildArchitecturalRelief") && operationNames.contains("carveWallFixture")
             && operationNames.contains("addOutdoorSector") && operationNames.contains("openOutdoorWindows")
             && operationNames.contains("buildRoad") && operationNames.contains("swoopAssistant")
             && operationNames.contains("raceAssistant"),
-        "all 137 patch operations including remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops, outdoor windows, roads, races and the community parity ops are discoverable");
+        "all 138 patch operations including remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops, outdoor windows, roads, races, repairCoopReadiness and the community parity ops are discoverable");
+    fixture(sed_agent::runCommand("schema", { "repairCoopReadiness" }),
+        R"({"op":"repairCoopReadiness","tagLethalPits":true,"widenStart0Clearance":true,"minWalkableLedgeClearance":0.3,"lethalFallDamageThreshold":100})",
+        true, "repairCoopReadiness schema admits valid co-op auto-repair request");
+    fixture(sed_agent::runCommand("schema", { "coop-audit" }),
+        R"({"schemaVersion":1,"minWalkableLedgeClearance":0.3,"lethalFallDamageThreshold":100,"limit":50})",
+        true, "coop-audit focused schema admits valid request");
+    fixture(sed_agent::runCommand("schema", { "mp-flow-audit" }),
+        R"({"schemaVersion":1,"minRecommendedSpawns":8,"maxCtfHopAsymmetry":2,"limit":50})",
+        true, "mp-flow-audit focused schema admits valid request");
+    fixture(sed_agent::runCommand("schema", { "openjkdf2-verify-plan" }),
+        R"({"schemaVersion":1,"episode":"ep","map":"m.jkl","presets":["classic","modern"],"maxShots":6})",
+        true, "openjkdf2-verify-plan focused schema admits valid request");
     fixture(sed_agent::runCommand("schema", { "buildArchitecturalRelief" }),
         R"({"op":"buildArchitecturalRelief","sector":0,"surface":0,"mitreAngleDeg":11.25,"pilasters":true,"plinth":true,"cornice":true})",
         true, "buildArchitecturalRelief schema admits valid relief request");
@@ -1623,7 +1677,7 @@ void documentedCountContracts()
 
 int main()
 {
-    try { documentedCountContracts(); patternMatchingContracts(); focusedContracts(); nativeModelContracts(); conversionShaderContracts(); playerViewAuditContracts(); rideAuditContracts(); roadContracts(); raceContracts(); recoveredSourceContracts(); reviewedContracts(); invalidTopics(); cogLinksContracts(); dependencyContracts(); packageContracts(); matCreateContracts(); modelImportContracts(); archiveCreateContracts(); snapshotContracts(); overviewContracts(); }
+    try { documentedCountContracts(); patternMatchingContracts(); focusedContracts(); nativeModelContracts(); conversionShaderContracts(); playerViewAuditContracts(); levelFogContracts(); rideAuditContracts(); roadContracts(); raceContracts(); recoveredSourceContracts(); reviewedContracts(); invalidTopics(); cogLinksContracts(); dependencyContracts(); packageContracts(); matCreateContracts(); modelImportContracts(); archiveCreateContracts(); snapshotContracts(); overviewContracts(); }
     catch ( const std::exception& error ) { check(false, error.what()); }
     catch ( const sed_agent::AgentError& error ) { check(false, error.message); }
     std::cout << "failures=" << failures << '\n';

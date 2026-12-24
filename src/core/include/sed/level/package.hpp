@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 
+#include "sed/level/engine_profile.hpp"
+
 namespace sed::level
 {
 
@@ -59,6 +61,10 @@ struct PackageRequest
     std::vector<PackageArchiveInput> archives{};
     std::vector<PackageExtraResource> extraResources{};
     PackageOptions options{};
+    /** Optional target engine profile for profile-aware packaging validation (unset keeps retail defaults). */
+    std::optional<EngineProfileId> engineProfile{};
+    /** Optional archive output basename (without extension) validated against target profile naming rules. */
+    std::string outputBasename{};
     /** Optional primary resolver for original authored resource names, called with the
      * remaining byte budget. Missing results fall back to ordered archives.
      * The caller must provide a stable captured source and honor maxBytes.

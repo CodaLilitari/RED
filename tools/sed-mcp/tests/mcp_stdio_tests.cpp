@@ -120,6 +120,14 @@ Json cogRunRequestSchema()
 {
     return Json::makeObject();
 }
+Json engineBudgetRequestSchema()
+{
+    return Json::makeObject();
+}
+Json jkWebBundleRequestSchema()
+{
+    return Json::makeObject();
+}
 Json dependencyPathSchema()
 {
     return Json::makeObject();

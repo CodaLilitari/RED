@@ -38,9 +38,14 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <filesystem>
+#include <iomanip>
+#include <locale>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <vector>
 #ifdef Q_OS_WIN
@@ -58,6 +63,46 @@ constexpr qint64 kJsonLimit = 2 * 1024 * 1024;
 constexpr qint64 kReceiptLimit = 8 * 1024 * 1024;
 constexpr qint64 kGameplayRecipeLimit = 256 * 1024;
 constexpr int kFileLimit = 512;
+
+bool isValidOpenJkdf2GfxPreset(const QString& preset)
+{
+    return preset == "classic" || preset == "modern" || preset == "ultra" || preset == "pathtrace";
+}
+
+std::string formatCompactDouble(const double value)
+{
+    std::ostringstream oss;
+    oss.imbue(std::locale::classic());
+    const double clean = (std::abs(value) < 1e-12) ? 0.0 : value;
+    oss << std::setprecision(9) << clean;
+    return oss.str();
+}
+
+std::string formatSedEngineCaptureV1Local(
+    const int width,
+    const int height,
+    const int sector,
+    const int frame,
+    const int timeoutMs,
+    const std::array<double, 3>& pos,
+    const std::array<double, 3>& pyr,
+    const double fov,
+    const std::string& outputPpmPath)
+{
+    std::ostringstream oss;
+    oss.imbue(std::locale::classic());
+    oss << "sed-engine-capture-v1\n"
+        << width << ' ' << height << ' ' << sector << ' ' << frame << ' ' << timeoutMs << '\n'
+        << formatCompactDouble(pos[0]) << ' '
+        << formatCompactDouble(pos[1]) << ' '
+        << formatCompactDouble(pos[2]) << ' '
+        << formatCompactDouble(pyr[0]) << ' '
+        << formatCompactDouble(pyr[1]) << ' '
+        << formatCompactDouble(pyr[2]) << ' '
+        << formatCompactDouble(fov) << '\n'
+        << outputPpmPath << '\n';
+    return oss.str();
+}
 
 std::filesystem::path filePath(const QString& value)
 {
@@ -326,6 +371,7 @@ private:
     QString diagnostic(const ProcessState& state) const;
     void populate(const QJsonObject& request);
     void exportRequest();
+    void exportMcpShotPack();
     void run();
     void inspectReceipt(const QString& path);
     void showReceiptImage(int index);
@@ -341,8 +387,8 @@ private:
     QFutureWatcher<std::shared_ptr<Preparation>>* watcher_{};
     QFutureWatcher<std::shared_ptr<RecipeImport>>* recipeWatcher_{};
     QLineEdit *python_{}, *runner_{}, *episode_{}, *map_{}, *requestPath_{}, *output_{}, *receiptPath_{},
-        *episodeArchive_{}, *gameplayPath_{};
-    QComboBox *profile_{}, *backend_{}, *imageSelect_{};
+        *episodeArchive_{}, *gameplayPath_{}, *mcpPackPath_{};
+    QComboBox *profile_{}, *backend_{}, *gfxPreset_{}, *imageSelect_{};
     QSpinBox *width_{}, *height_{}, *sector_{}, *frame_{}, *engineTime_{}, *runnerTime_{}, *logBytes_{};
     std::array<QDoubleSpinBox*, 6> coordinates_{};
     QDoubleSpinBox* fov_{};
@@ -352,7 +398,7 @@ private:
     QPlainTextEdit *receipt_{}, *gameplayPreview_{};
     QLabel *status_{}, *image_{}, *gameplayIdentity_{}, *gameplayHint_{};
     QPushButton *prepare_{}, *run_{}, *cancel_{}, *import_{}, *export_{}, *required_{};
-    QPushButton *chooseArchive_{}, *loadGameplay_{}, *chooseGameplay_{};
+    QPushButton *chooseArchive_{}, *loadGameplay_{}, *chooseGameplay_{}, *exportMcpPack_{}, *chooseMcpPack_{};
     QJsonObject gameplay_{};
     QString gameplayFileSha256_{}, receiptDirectory_{}, receiptStatus_{};
     std::vector<ReceiptImage> receiptImages_{};
@@ -482,6 +528,22 @@ EngineCaptureDialog::Impl::Impl(EngineCaptureDialog& dialog, Context context)
     form->addRow("Total runner work budget (ms)", runnerTime_);
     logBytes_ = spin("captureLogBytes", 1024, 16 * 1024 * 1024, 1024 * 1024);
     form->addRow("Aggregate retained log bytes", logBytes_);
+    gfxPreset_ = new QComboBox(requestPage);
+    gfxPreset_->setObjectName("captureGfxPreset");
+    gfxPreset_->addItem("Classic (--gfx-preset classic)", "classic");
+    gfxPreset_->addItem("Modern (--gfx-preset modern)", "modern");
+    gfxPreset_->addItem("Ultra (--gfx-preset ultra)", "ultra");
+    gfxPreset_->addItem("Pathtrace (--gfx-preset pathtrace)", "pathtrace");
+    form->addRow("OpenJKDF2 graphics preset", gfxPreset_);
+    mcpPackPath_ = line("captureMcpPackPath");
+    mcpPackPath_->setPlaceholderText("New OpenJKDF2 MCP 1.3.0 shot-pack JSON path");
+    auto* mcpPackRow = new QHBoxLayout;
+    mcpPackRow->addWidget(mcpPackPath_);
+    chooseMcpPack_ = button("Choose…", "captureChooseMcpPack");
+    exportMcpPack_ = button("Export MCP 1.3.0 shot pack", "captureExportMcpPack");
+    mcpPackRow->addWidget(chooseMcpPack_);
+    mcpPackRow->addWidget(exportMcpPack_);
+    form->addRow("OpenJKDF2 MCP 1.3.0 shot pack", mcpPackRow);
     mots_ = new QCheckBox("MotS compatibility", requestPage);
     mots_->setObjectName("captureMots");
     mots_->setChecked(true);
@@ -599,6 +661,18 @@ EngineCaptureDialog::Impl::Impl(EngineCaptureDialog& dialog, Context context)
     QObject::connect(prepare_, &QPushButton::clicked, &dialog_, [this] { prepare(false); });
     QObject::connect(import_, &QPushButton::clicked, &dialog_, [this] { prepare(true); });
     QObject::connect(export_, &QPushButton::clicked, &dialog_, [this] { exportRequest(); });
+    QObject::connect(exportMcpPack_, &QPushButton::clicked, &dialog_, [this] { exportMcpShotPack(); });
+    QObject::connect(chooseMcpPack_, &QPushButton::clicked, &dialog_,
+        [this]
+        {
+            const QString selected = QFileDialog::getSaveFileName(&dialog_,
+                "Choose new OpenJKDF2 MCP 1.3.0 shot-pack JSON path",
+                context_.initialDirectory, "JSON (*.json)", nullptr, QFileDialog::DontConfirmOverwrite);
+            if ( !selected.isEmpty() )
+            {
+                mcpPackPath_->setText(selected);
+            }
+        });
     QObject::connect(run_, &QPushButton::clicked, &dialog_, [this] { run(); });
     QObject::connect(cancel_, &QPushButton::clicked, &dialog_, [this] { cancel(); });
     QObject::connect(close, &QDialogButtonBox::rejected, &dialog_, &QDialog::reject);
@@ -740,6 +814,8 @@ void EngineCaptureDialog::Impl::update()
     prepare_->setEnabled(!busy_ && !closed_);
     import_->setEnabled(!busy_ && !closed_);
     export_->setEnabled(!busy_ && !closed_ && prepared_ != nullptr);
+    exportMcpPack_->setEnabled(!busy_ && !closed_);
+    chooseMcpPack_->setEnabled(!busy_ && !closed_);
     run_->setEnabled(!busy_ && !closed_ && prepared_ != nullptr && canRun_);
     cancel_->setEnabled(busy_ && !closed_);
     required_->setEnabled(!busy_ && files_->rowCount() == 0);
@@ -1402,6 +1478,147 @@ void EngineCaptureDialog::Impl::exportRequest()
             std::as_bytes(std::span(prepared_->bytes.constData(), static_cast<std::size_t>(prepared_->bytes.size()))));
         staged.publishNew(filePath(requestPath_->text()));
         status_->setText("Created request: " + requestPath_->text());
+    }
+    catch ( const std::exception& error )
+    {
+        status_->setText(QString::fromUtf8(error.what()));
+    }
+}
+void EngineCaptureDialog::Impl::exportMcpShotPack()
+{
+    if ( busy_ || closed_ )
+    {
+        return;
+    }
+    try
+    {
+        const QString outPath = mcpPackPath_->text().trimmed();
+        if ( outPath.isEmpty() )
+        {
+            throw std::runtime_error("Choose a new OpenJKDF2 MCP 1.3.0 shot-pack JSON output path.");
+        }
+        const QString episodeName = episode_->text().trimmed();
+        const QString mapName = map_->text().trimmed();
+        if ( episodeName.isEmpty() || mapName.isEmpty() )
+        {
+            throw std::runtime_error("Episode and map names are required to export an OpenJKDF2 MCP 1.3.0 shot pack.");
+        }
+        const QString presetName = gfxPreset_->currentData().toString();
+        if ( !isValidOpenJkdf2GfxPreset(presetName) )
+        {
+            throw std::runtime_error("Selected graphics preset is unsupported.");
+        }
+
+        const std::string shotName = "dialog-shot-01";
+        const int shotSector = sector_->value();
+        const std::array<double, 3> shotPos{
+            coordinates_[0]->value(), coordinates_[1]->value(), coordinates_[2]->value()
+        };
+        const std::array<double, 3> shotPyr{
+            coordinates_[3]->value(), coordinates_[4]->value(), coordinates_[5]->value()
+        };
+        const double shotFov = fov_->value();
+        const int shotWidth = width_->value();
+        const int shotHeight = height_->value();
+        const int shotFrame = frame_->value();
+        const int shotTimeoutMs = std::clamp(engineTime_->value(), 1000, 60000);
+
+        QJsonArray episodeFiles;
+        QString fogJsonPath;
+        QString jkgmDir;
+        for ( int row = 0; row < files_->rowCount(); ++row )
+        {
+            const QString src = files_->item(row, 0) ? files_->item(row, 0)->text().trimmed() : QString{};
+            const QString dst = files_->item(row, 1) ? files_->item(row, 1)->text().trimmed() : QString{};
+            if ( src.isEmpty() ) continue;
+            const QString lowerDst = dst.toLower();
+            const QString lowerSrc = src.toLower();
+            if ( lowerSrc.endsWith(".gob") || lowerSrc.endsWith(".goo") )
+            {
+                episodeFiles.append(QFileInfo(src).absoluteFilePath());
+            }
+            else if ( lowerDst.endsWith("fog.json") || lowerSrc.endsWith("fog.json") )
+            {
+                fogJsonPath = QFileInfo(src).absoluteFilePath();
+            }
+            else if ( lowerDst.contains("jkgm/") && jkgmDir.isEmpty() )
+            {
+                jkgmDir = QFileInfo(src).absolutePath();
+            }
+        }
+
+        QJsonArray presetsArr;
+        auto addPreset = [&](const QString& pName)
+        {
+            const bool isClassic = (pName == "classic");
+            presetsArr.append(QJsonObject{
+                { "preset", pName },
+                { "cliFlag", "--gfx-preset " + pName },
+                { "envVarName", "OPENJKDF2_GFX_PRESET" },
+                { "envVarValue", pName },
+                { "bloom", !isClassic },
+                { "ssao", !isClassic },
+            });
+        };
+        if ( presetName != "classic" )
+        {
+            addPreset("classic");
+        }
+        addPreset(presetName);
+
+        const QJsonObject shotObj{
+            { "name", QString::fromStdString(shotName) },
+            { "source", QStringLiteral("dialog") },
+            { "sector", shotSector },
+            { "pos", QJsonArray{ shotPos[0], shotPos[1], shotPos[2] } },
+            { "pyr", QJsonArray{ shotPyr[0], shotPyr[1], shotPyr[2] } },
+            { "fov", shotFov },
+            { "width", shotWidth },
+            { "height", shotHeight },
+            { "frame", shotFrame },
+            { "timeoutMs", shotTimeoutMs },
+        };
+        const QJsonObject manifestObj{
+            { "name", QString::fromStdString(shotName) },
+            { "sedEngineCaptureV1", QString::fromStdString(
+                formatSedEngineCaptureV1Local(
+                    shotWidth, shotHeight, shotSector, shotFrame, shotTimeoutMs,
+                    shotPos, shotPyr, shotFov, shotName + ".ppm")) },
+        };
+
+        QJsonObject pack{
+            { "schemaVersion", 1 },
+            { "mcpProtocolTarget", "openjkdf2-mcp-1.3.0" },
+            { "captureFormat", "sed-engine-capture-v1" },
+            { "game", mots_->isChecked() ? "mots" : "jk" },
+            { "episode", episodeName },
+            { "map", mapName },
+            { "backend", profile_->currentData() == "linux" ? backend_->currentData().toString() : QStringLiteral("native") },
+            { "software", true },
+            { "noHud", true },
+            { "includeRenderProbe", true },
+            { "includeNetworkGraphicsRun", false },
+            { "selectedGfxPreset", presetName },
+            { "episodeFiles", episodeFiles },
+            { "presets", presetsArr },
+            { "shots", QJsonArray{ shotObj } },
+            { "manifests", QJsonArray{ manifestObj } },
+        };
+        if ( !fogJsonPath.isEmpty() )
+        {
+            pack["fogJsonPath"] = fogJsonPath;
+        }
+        if ( !jkgmDir.isEmpty() )
+        {
+            pack["jkgmDir"] = jkgmDir;
+        }
+
+        const QByteArray bytes = QJsonDocument(pack).toJson(QJsonDocument::Indented);
+        assets::detail::StagedAssetFile staged(filePath(outPath));
+        staged.writeAndClose(
+            std::as_bytes(std::span(bytes.constData(), static_cast<std::size_t>(bytes.size()))));
+        staged.publishNew(filePath(outPath));
+        status_->setText("Created OpenJKDF2 MCP 1.3.0 shot pack (" + presetName + "): " + outPath);
     }
     catch ( const std::exception& error )
     {
