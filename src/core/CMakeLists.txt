@@ -193,6 +193,9 @@ add_library(sed_core
   src/level/player_view_audit.cpp
   src/level/player_view_scene.cpp
   src/level/level_fog.cpp
+  src/level/coop_audit.cpp
+  src/level/mp_flow_audit.cpp
+  src/level/openjkdf2_verify.cpp
   src/level/spatial_audio_tools.cpp
   src/level/structural_diff.cpp
   src/render/floorplan_export.cpp
@@ -891,6 +894,33 @@ set_tests_properties(sed_level_fog PROPERTIES
   TIMEOUT 60
 )
 
+add_executable(sed_coop_audit_tests tests/level/coop_audit_tests.cpp)
+target_link_libraries(sed_coop_audit_tests PRIVATE sed_core)
+add_test(NAME sed_coop_audit COMMAND sed_coop_audit_tests)
+set_tests_properties(sed_coop_audit PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level;coop"
+  TIMEOUT 60
+)
+
+add_executable(sed_mp_flow_audit_tests tests/level/mp_flow_audit_tests.cpp)
+target_link_libraries(sed_mp_flow_audit_tests PRIVATE sed_core)
+add_test(NAME sed_mp_flow_audit COMMAND sed_mp_flow_audit_tests)
+set_tests_properties(sed_mp_flow_audit PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level;mp"
+  TIMEOUT 60
+)
+
+add_executable(sed_openjkdf2_verify_tests tests/level/openjkdf2_verify_tests.cpp)
+target_link_libraries(sed_openjkdf2_verify_tests PRIVATE sed_core)
+add_test(NAME sed_openjkdf2_verify COMMAND sed_openjkdf2_verify_tests)
+set_tests_properties(sed_openjkdf2_verify PROPERTIES
+  ENVIRONMENT "TMPDIR=${SED_CORE_TEST_TEMP_ROOT};TEMP=${SED_CORE_TEST_TEMP_ROOT};TMP=${SED_CORE_TEST_TEMP_ROOT}"
+  LABELS "unit;level;verify"
+  TIMEOUT 60
+)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
   set_source_files_properties(
     src/assets/model_articulation_tools.cpp
@@ -902,6 +932,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
     src/level/player_view_scene.cpp
     src/level/level_fog.cpp
     src/level/thing_light_budget.cpp
+    src/level/coop_audit.cpp
+    src/level/mp_flow_audit.cpp
+    src/level/openjkdf2_verify.cpp
     src/level/spatial_audio_tools.cpp
     src/level/structural_diff.cpp
     PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror"
@@ -913,6 +946,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
       sed_player_view_audit_tests
       sed_level_fog_tests
       sed_thing_light_budget_tests
+      sed_coop_audit_tests
+      sed_mp_flow_audit_tests
+      sed_openjkdf2_verify_tests
       sed_ai_pack_par_audio_diff_glb_tests)
     target_compile_options(${ai_pack_test_target} PRIVATE -Wall -Wextra -Werror)
   endforeach()

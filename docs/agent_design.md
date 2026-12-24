@@ -18,7 +18,7 @@ receipts have different schemas. The file-based agent keeps its existing native 
 
 ## Discover exact request shapes
 
-The shared agent implementation exposes 137 patch operations, 134 CLI commands and 132 named MCP tools.
+The shared agent implementation exposes 138 patch operations, 137 CLI commands and 135 named MCP tools.
 Run `red-agent schema` for the full inventory. Focused topics return standalone Draft 2020-12 JSON Schemas.
 
 ```text

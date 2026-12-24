@@ -6,6 +6,7 @@
 #include "agent_basic_operations.hpp"
 #include "agent_parity_operations.hpp"
 #include "agent_player_view.hpp"
+#include "agent_coop_mp_verify.hpp"
 #include "agent_level_fog.hpp"
 #include "agent_race_operations.hpp"
 #include "agent_ride_audit.hpp"
@@ -3138,6 +3139,11 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
         else if (name->str == "importTemplates")
         {
             applyImportTemplatesOp(level, op, request, i, templateReports);
+        }
+        else if ( name->str == "repairCoopReadiness" )
+        {
+            const auto repairOpts = parseRepairCoopReadinessOp(op);
+            (void)sed::level::repairCoopReadiness(level, repairOpts);
         }
         else
         {
@@ -9427,6 +9433,80 @@ Json cmdFogProfile(const std::vector<std::string>& args)
         out.set("output", Json::makeString(pathForDiagnostic(fs::path(args[3]))));
     }
     out.set("published", Json::makeBool(apply));
+    return out;
+}
+
+Json cmdCoopAudit(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 2 )
+        fail(kExitUsage, "coop-audit requires <level> [request.json|-]");
+    const Json request = args.size() == 2 ? readRequest(args[1]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "coop-audit request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "coopAuditUnsupportedGame",
+            "coop-audit supports Jedi Knight and Mysteries of the Sith levels only");
+
+    auto parsed = parseCoopAuditRequest(request);
+    const auto templates = loadOptionalTemplatesFromRequest(request);
+    bool hasResources = false;
+    const auto resources = buildOptionalResourceLocator(request, hasResources);
+    parsed.options.templates = &templates;
+    parsed.options.resources = hasResources ? &resources : nullptr;
+    Json out = coopAuditReportJson(sed::level::auditCoopReadiness(doc.level, parsed.options), parsed.limit);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("coop-audit"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    return out;
+}
+
+Json cmdMpFlowAudit(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 2 )
+        fail(kExitUsage, "mp-flow-audit requires <level> [request.json|-]");
+    const Json request = args.size() == 2 ? readRequest(args[1]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "mp-flow-audit request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "mpFlowUnsupportedGame",
+            "mp-flow-audit supports Jedi Knight and Mysteries of the Sith levels only");
+
+    auto parsed = parseMpFlowAuditRequest(request);
+    const auto templates = loadOptionalTemplatesFromRequest(request);
+    parsed.options.templates = &templates;
+    Json out = mpFlowAuditReportJson(sed::level::auditMpFlow(doc.level, parsed.options), parsed.limit);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("mp-flow-audit"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    return out;
+}
+
+Json cmdOpenJkdf2VerifyPlan(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 2 )
+        fail(kExitUsage, "openjkdf2-verify-plan requires <level> [request.json|-]");
+    const Json request = args.size() == 2 ? readRequest(args[1]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "openjkdf2-verify-plan request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "openjkdf2VerifyUnsupportedGame",
+            "openjkdf2-verify-plan supports Jedi Knight and Mysteries of the Sith levels only");
+
+    const auto parsed = parseOpenJkdf2VerifyRequest(request);
+    const auto plan = sed::level::buildOpenJkdf2VerifyPlan(doc.level, parsed.options);
+    Json out = openJkdf2VerifyPlanJson(plan, parsed);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("openjkdf2-verify-plan"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
     return out;
 }
 
@@ -16747,6 +16827,9 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "ride-audit") return cmdRideAudit(args);
     if (command == "fog-check") return cmdFogCheck(args);
     if (command == "fog-profile") return cmdFogProfile(args);
+    if (command == "coop-audit") return cmdCoopAudit(args);
+    if (command == "mp-flow-audit") return cmdMpFlowAudit(args);
+    if (command == "openjkdf2-verify-plan") return cmdOpenJkdf2VerifyPlan(args);
     if (command == "uv-align-edge") return cmdUvAlignEdge(args);
     if (command == "carve-polygon") return cmdCarvePolygon(args);
     if (command == "hollow-block") return cmdHollowBlock(args);

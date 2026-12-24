@@ -418,16 +418,28 @@ void focusedContracts()
             name + " has an exact operation discriminator");
         check(schema.find("additionalProperties") != nullptr, name + " explicitly documents unknown-field admission");
     }
-    check(operationNames.size() == 137 && operationNames.contains("makeMotsGeometryCopy")
+    check(operationNames.size() == 138 && operationNames.contains("makeMotsGeometryCopy")
             && operationNames.contains("setExtraBuffers") && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("buildFlowingWater")
             && operationNames.contains("scatterThings") && operationNames.contains("setSpotlight")
-            && operationNames.contains("remapAxis")
+            && operationNames.contains("remapAxis") && operationNames.contains("repairCoopReadiness")
             && operationNames.contains("buildArchitecturalRelief") && operationNames.contains("carveWallFixture")
             && operationNames.contains("addOutdoorSector") && operationNames.contains("openOutdoorWindows")
             && operationNames.contains("buildRoad") && operationNames.contains("swoopAssistant")
             && operationNames.contains("raceAssistant"),
-        "all 137 patch operations including remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops, outdoor windows, roads, races and the community parity ops are discoverable");
+        "all 138 patch operations including remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops, outdoor windows, roads, races, repairCoopReadiness and the community parity ops are discoverable");
+    fixture(sed_agent::runCommand("schema", { "repairCoopReadiness" }),
+        R"({"op":"repairCoopReadiness","tagLethalPits":true,"widenStart0Clearance":true,"minWalkableLedgeClearance":0.3,"lethalFallDamageThreshold":100})",
+        true, "repairCoopReadiness schema admits valid co-op auto-repair request");
+    fixture(sed_agent::runCommand("schema", { "coop-audit" }),
+        R"({"schemaVersion":1,"minWalkableLedgeClearance":0.3,"lethalFallDamageThreshold":100,"limit":50})",
+        true, "coop-audit focused schema admits valid request");
+    fixture(sed_agent::runCommand("schema", { "mp-flow-audit" }),
+        R"({"schemaVersion":1,"minRecommendedSpawns":8,"maxCtfHopAsymmetry":2,"limit":50})",
+        true, "mp-flow-audit focused schema admits valid request");
+    fixture(sed_agent::runCommand("schema", { "openjkdf2-verify-plan" }),
+        R"({"schemaVersion":1,"episode":"ep","map":"m.jkl","presets":["classic","modern"],"maxShots":6})",
+        true, "openjkdf2-verify-plan focused schema admits valid request");
     fixture(sed_agent::runCommand("schema", { "buildArchitecturalRelief" }),
         R"({"op":"buildArchitecturalRelief","sector":0,"surface":0,"mitreAngleDeg":11.25,"pilasters":true,"plinth":true,"cornice":true})",
         true, "buildArchitecturalRelief schema admits valid relief request");

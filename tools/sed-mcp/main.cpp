@@ -304,6 +304,29 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
         if (!(bare ? path(request, "templateSource") : boundFile(request, "templateSource"))) return false;
     }
     if (tool == "sed_fog_profile" && !path(request, "mergeFrom")) return false;
+    if (tool == "sed_coop_audit")
+    {
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+        if (request.find("episodePath") && !path(request, "episodePath")) return false;
+        const Json* templates = request.find("templateSource");
+        const bool bare = templates && templates->type == Json::Type::String;
+        if (!(bare ? path(request, "templateSource") : boundFile(request, "templateSource"))) return false;
+    }
+    if (tool == "sed_mp_flow_audit")
+    {
+        if (request.find("episodePath") && !path(request, "episodePath")) return false;
+        if (request.find("cogStringsPath") && !path(request, "cogStringsPath")) return false;
+        const Json* templates = request.find("templateSource");
+        const bool bare = templates && templates->type == Json::Type::String;
+        if (!(bare ? path(request, "templateSource") : boundFile(request, "templateSource"))) return false;
+    }
+    if (tool == "sed_openjkdf2_verify_plan")
+    {
+        if (!stringPaths(request, "episodeFiles")) return false;
+        if (request.find("startupDir") && !path(request, "startupDir")) return false;
+        if (request.find("fogJsonPath") && !path(request, "fogJsonPath")) return false;
+        if (request.find("jkgmDir") && !path(request, "jkgmDir")) return false;
+    }
     if (tool == "sed_template_provenance")
     {
         if (const Json* ts = request.find("templateSource"))
@@ -1894,11 +1917,15 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
             args.push_back(std::to_string(static_cast<long long>(storageOffset->number)));
         return runAgent("mots-bake-delta", args, isError);
     }
-    if (name == "sed_craft_audit" || name == "sed_player_view_audit" || name == "sed_ride_audit")
+    if (name == "sed_craft_audit" || name == "sed_player_view_audit" || name == "sed_ride_audit"
+        || name == "sed_coop_audit" || name == "sed_mp_flow_audit" || name == "sed_openjkdf2_verify_plan")
     {
-        const std::string command = name == "sed_craft_audit" ? "craft-audit"
-            : name == "sed_ride_audit"                        ? "ride-audit"
-                                                              : "player-view-audit";
+        std::string command = "craft-audit";
+        if (name == "sed_player_view_audit") command = "player-view-audit";
+        else if (name == "sed_ride_audit") command = "ride-audit";
+        else if (name == "sed_coop_audit") command = "coop-audit";
+        else if (name == "sed_mp_flow_audit") command = "mp-flow-audit";
+        else if (name == "sed_openjkdf2_verify_plan") command = "openjkdf2-verify-plan";
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
         if (!readOk()) { isError = true; return policyError; }
         const Json* request = findArg(normalizedArguments, "request");
@@ -2546,6 +2573,12 @@ Json toolCatalog()
         schema({ "path", "fog" }, { "path", "fog", "request" })));
     tools.array.push_back(tool("sed_fog_profile", "Build a level's fog for the OpenJKDF2-MotS-Fixes engine from typed fields, sector lists or editor layers, into a new fog.json or merged into an existing one; plan without output, or publish a fresh .json with the reviewed expectedOutputSha256 (agent fog-profile). Request fields are under sed_schema topic fog-profile.",
         schema({ "path", "request" }, { "path", "request", "output", "expectedOutputSha256", "operationId" })));
+    tools.array.push_back(tool("sed_coop_audit", "Audit a JK or MotS level against OpenJKDF2 Online SP Co-op rules (episode TYPE 1, NOEASY/NOMED/NOHARD hygiene, sithThing_AddSharedStarts 32p ring, jkCoop_FindSafeRespawnSpot 0.22u ring + 0.20u floor ray, boss HP scaling, quest/goal bins & MotS 120..140 collision, stranding softlocks, and friendly -1 kill hazards) (agent coop-audit).",
+        schema({ "path" }, { "path", "request" })));
+    tools.array.push_back(tool("sed_mp_flow_audit", "Audit a JK or MotS multiplayer map for 16-32 player JKWeb lobbies: distinct walkplayer starts & separation, exact N x N spawn-to-spawn raycast LOS matrix, portal-hop connectivity, pickup reachability & spatial parity, CTF route symmetry, and episode.jk HOST_TYPES + cogstrings.uni (agent mp-flow-audit).",
+        schema({ "path" }, { "path", "request" })));
+    tools.array.push_back(tool("sed_openjkdf2_verify_plan", "Emit deterministic sed-engine-capture-v1 shot manifests and paired OpenJKDF2 MCP 1.3.0 verification plans across --gfx-preset classic|modern|ultra|pathtrace with optional C++ receipt grading (agent openjkdf2-verify-plan).",
+        schema({ "path" }, { "path", "request" })));
     tools.array.push_back(tool("sed_uv_align_edge", "Align surface UVs at 1:1 3D face-plane scale pinned to the lowest world-Z edge or an explicit vertex-pair edge (agent uv-align-edge).",
         schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_carve_polygon", "Atomically carve a 3..24-sided convex prism/block across overlapping rooms, texturing exposed faces and nudging interior Things outside (agent carve-polygon).",

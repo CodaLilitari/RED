@@ -382,10 +382,11 @@ void testDiscovery()
     {
         operationNames.insert(operation.str.substr(0, operation.str.find('{')));
     }
-    check(operationNames.size() == 137 && operationNames.contains("panelSwitch")
+    check(operationNames.size() == 138 && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("scatterThings")
+            && operationNames.contains("repairCoopReadiness")
             && operationNames.contains("buildArchitecturalRelief") && operationNames.contains("carveWallFixture"),
-        "semantic-preview discovery includes the existing operations, panel switch, Lumen ops and community parity ops");
+        "semantic-preview discovery includes the existing operations, panel switch, Lumen ops, repairCoopReadiness and community parity ops");
     checkNumber(schema, "commandCount", static_cast<double>(property(schema, "commands").array.size()),
         "command count matches the enumerated inventory");
     std::set<std::string> inventory;
@@ -412,7 +413,8 @@ void testDiscovery()
             "merge-static-things", "audit-runtime-headroom", "prepare-dynamic-rgb", "compile-lighting-states",
             "mission-script-assistant", "retail-portal-hygiene",
             "model-articulation-op", "sky-panorama-op", "gameplay-sight-jump", "par-audio-op",
-            "level-structural-diff", "export-level-glb", "player-view-audit", "fog-check", "fog-profile" } )
+            "level-structural-diff", "export-level-glb", "player-view-audit", "fog-check", "fog-profile",
+            "coop-audit", "mp-flow-audit", "openjkdf2-verify-plan" } )
     {
         check(inventory.contains(name), std::string("command inventory includes ") + name);
     }

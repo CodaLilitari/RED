@@ -307,7 +307,8 @@ void campaignRoutes(const fs::path& outside)
 void catalogAndDiscovery()
 {
     const std::set<std::string> expected{
-        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_player_view_audit", "sed_ride_audit", "sed_fog_check", "sed_fog_profile", "sed_model_lint",
+        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_player_view_audit", "sed_ride_audit", "sed_fog_check", "sed_fog_profile",
+        "sed_coop_audit", "sed_mp_flow_audit", "sed_openjkdf2_verify_plan", "sed_model_lint",
         "sed_uv_align_edge", "sed_carve_polygon", "sed_hollow_block", "sed_split_oversized_faces",
         "sed_light_loss_cuts", "sed_cog_wiring_graph", "sed_template_provenance", "sed_mat_convert_16bit", "sed_export_floorplan",
         "sed_thing_resize", "sed_surface_stamp_decal", "sed_terrain_bake_atlas",
@@ -1639,6 +1640,46 @@ void communityParityRoutes()
             outsideOut.set("expectedOutputSha256", Json::makeString(stringField(cliFogPlan, "outputSha256")));
             check(stringField(call("sed_fog_profile", outsideOut, true), "code") == "outsideWorkspace",
                 "sed_fog_profile keeps its output inside the workspace");
+        }
+
+        // PR4 CLI <-> MCP byte-for-byte parity & workspace confinement (coop-audit, mp-flow-audit, openjkdf2-verify-plan)
+        const auto mcpCoop = call("sed_coop_audit", object(R"({"path":"level.jkl"})"));
+        const auto cliCoop = sed_agent::runCommand("coop-audit", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpCoop) == sed_agent::toJsonString(cliCoop)
+                && mcpCoop.find("sharedStarts") != nullptr && mcpCoop.find("respawnProbes") != nullptr,
+            "sed_coop_audit matches CLI coop-audit byte-for-byte");
+        {
+            Json outsideEp = Json::makeObject();
+            outsideEp.set("episodePath", Json::makeString((g_workspace.parent_path() / "outside.jk").string()));
+            check(stringField(call("sed_coop_audit", requestArgs("level.jkl", outsideEp), true), "code")
+                    == "outsideWorkspace",
+                "sed_coop_audit keeps episodePath inside the workspace");
+        }
+
+        const auto mcpMpFlow = call("sed_mp_flow_audit", object(R"({"path":"level.jkl"})"));
+        const auto cliMpFlow = sed_agent::runCommand("mp-flow-audit", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpMpFlow) == sed_agent::toJsonString(cliMpFlow)
+                && mcpMpFlow.find("losMatrix") != nullptr && mcpMpFlow.find("portalHopMatrix") != nullptr,
+            "sed_mp_flow_audit matches CLI mp-flow-audit byte-for-byte");
+        {
+            Json outsideCs = Json::makeObject();
+            outsideCs.set("cogStringsPath", Json::makeString((g_workspace.parent_path() / "outside.uni").string()));
+            check(stringField(call("sed_mp_flow_audit", requestArgs("level.jkl", outsideCs), true), "code")
+                    == "outsideWorkspace",
+                "sed_mp_flow_audit keeps cogStringsPath inside the workspace");
+        }
+
+        const auto mcpVerify = call("sed_openjkdf2_verify_plan", object(R"({"path":"level.jkl"})"));
+        const auto cliVerify = sed_agent::runCommand("openjkdf2-verify-plan", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpVerify) == sed_agent::toJsonString(cliVerify)
+                && mcpVerify.find("plan") != nullptr,
+            "sed_openjkdf2_verify_plan matches CLI openjkdf2-verify-plan byte-for-byte");
+        {
+            Json outsideFog = Json::makeObject();
+            outsideFog.set("fogJsonPath", Json::makeString((g_workspace.parent_path() / "fog.json").string()));
+            check(stringField(call("sed_openjkdf2_verify_plan", requestArgs("level.jkl", outsideFog), true), "code")
+                    == "outsideWorkspace",
+                "sed_openjkdf2_verify_plan keeps fogJsonPath inside the workspace");
         }
 
         // Batch A + Batch B CLI <-> MCP parity routes
