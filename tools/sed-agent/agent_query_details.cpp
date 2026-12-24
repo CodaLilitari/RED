@@ -5,6 +5,7 @@
 #include "sed/level.hpp"
 #include "sed/level/arch_authoring.hpp"
 #include "sed/level/render_budget.hpp"
+#include "sed/level/engine_profile.hpp"
 #include "sed/level/merge.hpp"
 #include "sed/level/geometry.hpp"
 #include "sed/level/spatial_selection.hpp"
@@ -839,10 +840,28 @@ Json queryRenderBudget(const sed::Level& level, const Json& request)
     const auto offset = integer(request, "offset", 0, 0);
     const auto limit = std::min<std::size_t>(200, integer(request, "limit", 1, 20));
     sed::level::RenderBudgetOptions options;
-    const bool jkWeb = queryTargetsJkWeb(request);
-    if ( jkWeb )
+    const auto* rawProfile = request.find("runtimeProfile");
+    std::optional<sed::level::EngineProfileId> parsedProfile{};
+    if ( rawProfile )
     {
-        options.capacity = sed::level::kJkWebFrameCapacity;
+        if ( rawProfile->type != Json::Type::String )
+        {
+            invalid("runtimeProfile on renderBudget must be retail, openjkdf2-mots-fixes, or jkweb");
+        }
+        parsedProfile = sed::level::parseEngineProfileId(rawProfile->str, level.kind);
+        if ( !parsedProfile.has_value() )
+        {
+            invalid("runtimeProfile on renderBudget must be retail, openjkdf2-mots-fixes, or jkweb");
+        }
+    }
+    const bool jkWeb = parsedProfile == sed::level::EngineProfileId::JkWeb;
+    const bool motsFixes = parsedProfile == sed::level::EngineProfileId::OpenJkdf2MotsFixes;
+    const bool modernProfile = jkWeb || motsFixes;
+    if ( modernProfile )
+    {
+        options.capacity = motsFixes
+            ? sed::level::kOpenJkdf2MotsFixesFrameCapacity
+            : sed::level::kJkWebFrameCapacity;
     }
     options.yawSteps = integer(request, "yawSteps", 1, 16);
     if ( options.yawSteps > 72 )
@@ -987,10 +1006,14 @@ Json queryRenderBudget(const sed::Level& level, const Json& request)
     }
     const auto describeProfile = [&](Json& out)
     {
-        out.set("runtimeProfile", Json::makeString(jkWeb ? "jkweb" : "retail"));
+        const std::string profileLabel = jkWeb
+            ? "jkweb"
+            : (motsFixes ? "openjkdf2-mots-fixes" : "retail");
+        out.set("runtimeProfile", Json::makeString(profileLabel));
         Json limits = Json::makeObject();
         limits.set("visibleSectors", number(static_cast<double>(options.capacity.visibleSectors)));
         limits.set("alphaSurfaces", number(static_cast<double>(options.capacity.alphaSurfaces)));
+        limits.set("batchTriangles", number(static_cast<double>(options.capacity.batchTriangles)));
         out.set("limits", std::move(limits));
 
         Json map = Json::makeObject();
@@ -1011,9 +1034,9 @@ Json queryRenderBudget(const sed::Level& level, const Json& request)
         }
         map.set("adjoinEntries", number(static_cast<double>(adjoins)));
         map.set("adjoinEntryBasis", Json::makeString(imported ? "imported-world-adjoins" : "authored-adjoined-surfaces"));
-        if ( jkWeb )
+        if ( modernProfile )
         {
-            // The JKWeb free-index stack is one-based. The pool allocation,
+            // The modern QOL free-index stack is one-based. The pool allocation,
             // backing array and index validator are distinct constraints.
             constexpr std::size_t storage = 32'000;
             map.set("thingIndexStorageEntries", number(storage));
@@ -1047,6 +1070,9 @@ Json queryRenderBudget(const sed::Level& level, const Json& request)
         item.set("alphaSurfaces", number(static_cast<double>(view.alphaSurfaces)));
         item.set("alphaYawDegrees", number(view.alphaHeading.yawDegrees));
         item.set("alphaPitchDegrees", number(view.alphaHeading.pitchDegrees));
+        item.set("worldTriangles", number(static_cast<double>(view.peakWorldTriangles)));
+        item.set("uniqueMaterials", number(static_cast<double>(view.peakUniqueMaterials)));
+        item.set("estimatedFlushSplits", number(static_cast<double>(view.estimatedFlushSplits)));
         item.set("overLimit", Json::makeBool(view.visibleSectors > options.capacity.visibleSectors
             || view.alphaSurfaces > options.capacity.alphaSurfaces));
         if ( !view.complete )
@@ -1084,14 +1110,20 @@ Json queryRenderBudget(const sed::Level& level, const Json& request)
     }
     camera.set("pitchDegrees", std::move(pitches));
     std::size_t maxAlpha = 0;
+    std::size_t maxTriangles = 0;
+    std::size_t maxUniqueMats = 0;
     for ( const auto& view : report.views )
     {
         maxAlpha = std::max(maxAlpha, view.alphaSurfaces);
+        maxTriangles = std::max(maxTriangles, view.peakWorldTriangles);
+        maxUniqueMats = std::max(maxUniqueMats, view.peakUniqueMaterials);
     }
     Json out = Json::makeObject();
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("query"));
-    out.set("scope", Json::makeString(jkWeb ? "jkweb-render-frame-capacity" : "retail-render-frame-capacity"));
+    out.set("scope", Json::makeString(
+        jkWeb ? "jkweb-render-frame-capacity"
+        : (motsFixes ? "openjkdf2-mots-fixes-render-frame-capacity" : "retail-render-frame-capacity")));
     describeProfile(out);
     out.set("camera", std::move(camera));
     out.set("viewpoints", number(static_cast<double>(report.viewpoints)));
@@ -1099,8 +1131,11 @@ Json queryRenderBudget(const sed::Level& level, const Json& request)
     out.set("complete", Json::makeBool(report.complete));
     out.set("maxVisibleSectors", number(report.views.empty() ? 0.0 : static_cast<double>(report.views.front().visibleSectors)));
     out.set("maxAlphaSurfaces", number(static_cast<double>(maxAlpha)));
+    out.set("maxWorldTriangles", number(static_cast<double>(maxTriangles)));
+    out.set("maxUniqueMaterials", number(static_cast<double>(maxUniqueMats)));
     out.set("overSectorLimit", number(static_cast<double>(report.overSectorLimit)));
     out.set("overAlphaLimit", number(static_cast<double>(report.overAlphaLimit)));
+    out.set("overBatchTriangleLimit", number(static_cast<double>(report.overBatchTriangleLimit)));
     out.set("total", number(static_cast<double>(report.views.size())));
     out.set("offset", number(static_cast<double>(offset)));
     const auto end = offset + items.array.size();
@@ -1119,11 +1154,17 @@ bool queryTargetsJkWeb(const Json& request)
     }
     const auto* collection = request.find("collection");
     if ( !collection || collection->type != Json::Type::String || collection->str != "renderBudget"
-        || profile->type != Json::Type::String || (profile->str != "retail" && profile->str != "jkweb") )
+        || profile->type != Json::Type::String )
     {
-        invalid("runtimeProfile on renderBudget must be retail or jkweb");
+        invalid("runtimeProfile on renderBudget must be retail, openjkdf2-mots-fixes, or jkweb");
     }
-    return profile->str == "jkweb";
+    const auto parsed = sed::level::parseEngineProfileId(profile->str);
+    if ( !parsed.has_value() )
+    {
+        invalid("runtimeProfile on renderBudget must be retail, openjkdf2-mots-fixes, or jkweb");
+    }
+    return *parsed == sed::level::EngineProfileId::JkWeb
+        || *parsed == sed::level::EngineProfileId::OpenJkdf2MotsFixes;
 }
 
 std::optional<Json> queryRecordDetails(const sed::Level& level, const Json& request)

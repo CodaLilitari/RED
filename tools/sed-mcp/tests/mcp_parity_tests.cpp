@@ -322,6 +322,7 @@ void catalogAndDiscovery()
         "sed_mission_script_assistant", "sed_retail_portal_hygiene",
         "sed_model_articulation_op", "sed_sky_panorama_op", "sed_gameplay_sight_jump", "sed_par_audio_op",
         "sed_level_structural_diff", "sed_export_level_glb",
+        "sed_engine_budget_audit", "sed_jkweb_bundle",
         "sed_lower_split_cogs", "sed_play_from_here", "sed_cog_trace_parse", "sed_model_dissolve",
         "sed_model_transplant_hierarchy", "sed_mat_recipe_compile", "sed_mat_batch_cmp", "sed_mat_fullbright", "sed_terrain_3do_tiles",
         "sed_cutscene_dialogue_script",
@@ -388,7 +389,9 @@ void catalogAndDiscovery()
              std::pair{ "campaign-check", "sed_campaign_check" }, std::pair{ "cmp-create", "sed_cmp_create" }, std::pair{ "cmp-master-create", "sed_cmp_master_create" },
              std::pair{ "archive-create", "sed_archive_create" }, std::pair{ "snapshot", "sed_snapshot" },
              std::pair{ "overview", "sed_overview" }, std::pair{ "jo-ja-plan", "sed_jo_ja_plan" },
-             std::pair{ "jo-ja-apply", "sed_jo_ja_apply" } } )
+             std::pair{ "jo-ja-apply", "sed_jo_ja_apply" },
+             std::pair{ "engine-budget-audit", "sed_engine_budget_audit" },
+             std::pair{ "jkweb-bundle", "sed_jkweb_bundle" } } )
     {
         Json argument = Json::makeObject(); argument.set("topic", Json::makeString(topic));
         const auto focused = call("sed_schema", argument);
@@ -2220,6 +2223,37 @@ void communityParityRoutes()
                 && mcpGlb.find("outputBytes")->number > 32
                 && fs::exists(g_workspace / "scene.glb"),
             "sed_export_level_glb exports self-contained binary glTF 2.0 (.glb)");
+
+        const auto mcpBudget = call("sed_engine_budget_audit", object(R"({
+            "path": "level.jkl",
+            "request": { "engineProfile": "jkweb", "heatmapWidth": 128, "heatmapHeight": 128 },
+            "output": "budget_heatmap.png"
+        })"));
+        check(mcpBudget.find("ok") && mcpBudget.find("ok")->boolean
+                && stringField(mcpBudget, "engineProfile") == "jkweb"
+                && fs::exists(g_workspace / "budget_heatmap.png"),
+            "sed_engine_budget_audit profiles target budgets and renders heatmap PNG");
+
+        writeFile(g_workspace / "bundle_res.gob", sed::assets::buildGobBytes({
+            { "mat/scaffold.mat", "MAT" },
+            { "misc/cmp/scaffold.cmp", "CMP" },
+        }));
+        const auto mcpBundle = call("sed_jkweb_bundle", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "mode": "episode",
+                "engineProfile": "jkweb",
+                "outputBasename": "mcp_arena",
+                "autoGenerateCogStrings": true,
+                "episode": { "episodeTitle": "MCP Arena", "episodeType": 2 },
+                "archives": ["bundle_res.gob"]
+            },
+            "output": "mcp_arena.gob"
+        })"));
+        check(mcpBundle.find("ok") && mcpBundle.find("ok")->boolean
+                && mcpBundle.find("canBuild")->boolean
+                && fs::exists(g_workspace / "mcp_arena.gob"),
+            "sed_jkweb_bundle validates and writes JKWeb episode GOB");
     }
 }
 } // namespace

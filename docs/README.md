@@ -21,6 +21,9 @@ scripts and the ride check.
 current-editor-view workflow and persistent native preview, including lighting publication and paired engine gates.
 
 [Portable campaign projects](portable_projects.md) describes the Project Cockpit, target profiles and multi-level package workflow.
+[Target engine profiles and JKWeb/JKZone bundling](target_engine_profiles.md) defines the unified `retail-jk` /
+`retail-mots` / `openjkdf2-mots-fixes` / `jkweb` limits, `STD3D_MAX_TEXTURES = 4096` profiler, 2D diagnostic heatmap,
+and episode/`-path` mod bundler.
 
 [Editor comparisons](editor_comparison.md) distinguishes the SED develop foundation, RED's additions, other Sith
 editors and tools for different engines, with pinned sources and explicit verification limits.

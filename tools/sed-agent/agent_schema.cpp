@@ -2,6 +2,7 @@
 #include "agent_map_requirements.hpp"
 #include "agent_player_view.hpp"
 #include "agent_coop_mp_verify.hpp"
+#include "agent_engine_bundle.hpp"
 #include "agent_level_fog.hpp"
 #include "agent_ride_audit.hpp"
 #include "agent_road_operations.hpp"
@@ -1391,7 +1392,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "help", "red-agent help", "List principal CLI invocation forms and exit codes." },
         { "schema", "red-agent schema [commands|patch|campaign-check|dependencies|cog-links|map-requirements|package-plan|package-apply|jo-ja-inspect|jo-ja-plan|jo-ja-apply|mat-create|cmp-create|model-native|model-native-inspect|model-import|archive-create|snapshot|overview|<operation>]", "Discover command names or standalone request/operation JSON Schemas without a level; no topic retains the legacy inventory." },
         { "inspect", "red-agent inspect <level> [--mots-pickups]", "Read identity and counts, or inspect candidate MotS Force pickup mappings." },
-        { "query", "red-agent query <level> <query.json|-> [--runtime-profile retail|jkweb]", "Read bounded record pages, JK/MotS thingCensus groups, thingModelSector extents, renderBudget frame and map capacity (retail by default, optional jkweb), thingLights places in the engine's 32-light frame list, structural portalRoutes or declared progressionRoutes from one saved revision." },
+        { "query", "red-agent query <level> <query.json|-> [--runtime-profile retail|openjkdf2-mots-fixes|jkweb]", "Read bounded record pages, JK/MotS thingCensus groups, thingModelSector extents, renderBudget frame and map capacity (retail by default, optional openjkdf2-mots-fixes or jkweb), thingLights places in the engine's 32-light frame list, structural portalRoutes or declared progressionRoutes from one saved revision." },
         { "select", "red-agent select <level> <select.json|->", "Resolve a spatial target or revision-bound selection token." },
         { "validate", "red-agent validate <level> [validate.json|-] [--strict]", "Inspect level structure and seams without changing the document. Supply resourceArchives to check COG bindings and compile placed JK/MotS scripts." },
         { "map-requirements", "red-agent map-requirements <level> <checks.json|->", "Check named authored-record counts against saved Workbench predicates." },
@@ -1525,7 +1526,9 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "gameplay-sight-jump", "red-agent gameplay-sight-jump <level> <request.json|->", "Evaluate retail sithAI sightlines (ai-sight), sphere-swept ballistic jump/Force-leap parabolas (jump-arc), Snell/TIR water optical rays (water-optical-ray), or static LEVELGEO 3DO ray blockers." },
         { "par-audio-op", "red-agent par-audio-op [level] <request.json|-> [new-output]", "Build Sith ASCII .par particle clouds (par-build), audit 3D sound coverage & underwater audio transitions (audit-sound-reach), or wire Doppler/underwater muffled red_spatial_sound.cog (spatial-sound-emitter)." },
         { "level-structural-diff", "red-agent level-structural-diff <before-level> <after-level> [request.json|-]", "Compute compaction-immune structural level diff matching sectors by persistent editor ID + 3D AABB/vertex IoU (>= 0.85)." },
-        { "export-level-glb", "red-agent export-level-glb <level> [request.json|-] <new-output.glb>", "Export a level to a self-contained binary glTF 2.0 (.glb) scene with Y-up conversion, deduplicated PNG textures, hardware-matched COLOR_0 lighting, 3DO hierarchies, and overview cameras." }
+        { "export-level-glb", "red-agent export-level-glb <level> [request.json|-] <new-output.glb>", "Export a level to a self-contained binary glTF 2.0 (.glb) scene with Y-up conversion, deduplicated PNG textures, hardware-matched COLOR_0 lighting, 3DO hierarchies, and overview cameras." },
+        { "engine-budget-audit", "red-agent engine-budget-audit <level> [request.json|-] [new-heatmap.png]", "Audit target engine budgets (retail / openjkdf2-mots-fixes / jkweb): STD3D_MAX_TEXTURES = 4096 mip slots, WebGL2/WASM VRAM + RAM, 8,192-tri GL flush splits, unique-MAT drawcalls, and optional top-down 2D diagnostic heatmap PNG." },
+        { "jkweb-bundle", "red-agent jkweb-bundle [level.jkl] <request.json|-> [new-output.gob|.goo]", "Validate and build JKWeb/JKZone or OpenJKDF2-MotS-Fixes episode archives (.gob/.goo) and -path mod packs (reserved retail names, HOST_TYPES, cogstrings.uni, MOD_RESOURCE_DIRS, fog.json/jkgm target handling, models.dat/sabers.dat merge, 1 MiB deflate P2P estimates)." }
     };
     return commands;
 }
@@ -2149,7 +2152,9 @@ Json packageRequestSchema()
         { "extraResources", array(std::move(extra)) },
         { "options", std::move(options) },
         { "episode", std::move(episode) },
-        { "archiveExtension", std::move(extension) }
+        { "archiveExtension", std::move(extension) },
+        { "engineProfile", described(enumeration({ "retail-jk", "retail-mots", "retail", "openjkdf2-mots-fixes", "openjkdf2", "mots-fixes", "jkweb" }), "Optional target engine profile for profile-aware packaging checks; omitted keeps retail defaults.") },
+        { "outputBasename", described(text(), "Optional intended archive basename (without extension) validated against target profile naming rules.") }
     }, { "episode" }, false);
     result.set("$schema", Json::makeString(std::string(kDialect)));
     result.set("title", Json::makeString("RED package plan/apply request"));
@@ -2666,6 +2671,14 @@ Json focusedSchema(const std::string& topic)
     if ( topic == "fog-profile" )
     {
         return levelFogProfileRequestSchema();
+    }
+    if ( topic == "engine-budget-audit" )
+    {
+        return engineBudgetRequestSchema();
+    }
+    if ( topic == "jkweb-bundle" )
+    {
+        return jkWebBundleRequestSchema();
     }
     if ( topic == "coop-audit" )
     {

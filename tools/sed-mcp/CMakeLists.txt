@@ -26,6 +26,7 @@ if(NOT TARGET sed_agent_domain)
     ../sed-agent/agent_edit_operations.cpp
     ../sed-agent/agent_parity_operations.cpp
     ../sed-agent/agent_coop_mp_verify.cpp
+    ../sed-agent/agent_engine_bundle.cpp
     ../sed-agent/agent_level_fog.cpp
     ../sed-agent/agent_player_view.cpp
     ../sed-agent/agent_race_operations.cpp

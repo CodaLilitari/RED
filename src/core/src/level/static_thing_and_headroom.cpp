@@ -368,6 +368,18 @@ RuntimeHeadroomReport auditRuntimeThingAndPoolHeadroom(
     const RuntimeHeadroomOptions& options)
 {
     RuntimeHeadroomReport report{};
+    const EngineProfileId effectiveProfile = options.engineProfile.value_or(
+        options.retailProfile ? defaultRetailProfileForLevel(level) : EngineProfileId::OpenJkdf2MotsFixes);
+    const EngineProfileSpec& profileSpec = engineProfileSpec(effectiveProfile);
+    const bool enforceRetail639 = options.engineProfile.has_value()
+        ? profileSpec.isRetail
+        : options.retailProfile;
+    const std::size_t effectiveSlotLimit = enforceRetail639
+        ? static_cast<std::size_t>(options.maxRetailSlots)
+        : profileSpec.maxWorldThings;
+
+    report.effectiveEngineProfile = effectiveProfile;
+    report.profileThingSlotLimit = effectiveSlotLimit;
     report.placedThingCount = level.things.size();
     report.exportedWorldThingsHeader = level.things.size() + static_cast<std::size_t>(level.exportBufferExtras.things);
 
@@ -420,14 +432,14 @@ RuntimeHeadroomReport auditRuntimeThingAndPoolHeadroom(
         }
     }
 
-    const std::size_t poolCeiling = options.retailProfile
+    const std::size_t poolCeiling = enforceRetail639
         ? std::min<std::size_t>(options.maxRetailSlots, report.exportedWorldThingsHeader)
-        : report.exportedWorldThingsHeader;
+        : std::min<std::size_t>(effectiveSlotLimit, report.exportedWorldThingsHeader);
     report.effectiveDynamicHeadroom = poolCeiling > report.maxActiveThings
         ? (poolCeiling - report.maxActiveThings)
         : 0u;
 
-    if ( options.retailProfile )
+    if ( enforceRetail639 )
     {
         if ( report.placedThingCount > options.maxRetailSlots )
         {
@@ -445,6 +457,29 @@ RuntimeHeadroomReport auditRuntimeThingAndPoolHeadroom(
                 .code = "world_things_header_exceeds_retail_639",
                 .message = "Exported 'World things' header (" + std::to_string(report.exportedWorldThingsHeader)
                     + ") exceeds retail 639 slot ceiling; clamp exportBufferExtras.things via levelClampRetailWorldThingsBuffer.",
+            });
+        }
+    }
+    else if ( options.engineProfile.has_value() )
+    {
+        if ( report.placedThingCount > effectiveSlotLimit )
+        {
+            report.findings.push_back({
+                .severity = HeadroomFindingSeverity::Error,
+                .code = "placed_things_exceed_profile_limit",
+                .message = "Placed Things (" + std::to_string(report.placedThingCount)
+                    + ") exceed " + std::string(profileSpec.name) + " limit ("
+                    + std::to_string(effectiveSlotLimit) + ").",
+            });
+        }
+        if ( report.exportedWorldThingsHeader > effectiveSlotLimit )
+        {
+            report.findings.push_back({
+                .severity = HeadroomFindingSeverity::Error,
+                .code = "world_things_header_exceeds_profile_limit",
+                .message = "Exported 'World things' header (" + std::to_string(report.exportedWorldThingsHeader)
+                    + ") exceeds " + std::string(profileSpec.name) + " ceiling ("
+                    + std::to_string(effectiveSlotLimit) + ").",
             });
         }
     }

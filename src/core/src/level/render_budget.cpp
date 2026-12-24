@@ -2,11 +2,14 @@
 
 #include "sed/level.hpp"
 #include "sed/level/geometry.hpp"
+#include "sed/text.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <string>
+#include <unordered_set>
 
 namespace sed::level
 {
@@ -269,21 +272,37 @@ RenderFrame traceRenderFrame(const Level& level, const std::int32_t cameraSector
         frame, std::vector<char>(level.sectors.size(), 0), std::vector<char>(level.sectors.size(), 0) };
     walk.walk(cameraSector, View{ 0.0, 0.0, camera.width, camera.height });
 
+    std::unordered_set<std::string> drawnMats{};
     for ( const std::int32_t index : frame.sectors )
     {
         const Sector& room = level.sectors[static_cast<std::size_t>(index)];
         for ( const Surface& surface : room.surfaces )
         {
-            if ( !surface.adjoin || surface.geo == 0 || surface.material.empty() || (surface.faceFlags & 2U) == 0
-                || !usable(room, surface) )
+            if ( !usable(room, surface) )
             {
                 continue;
             }
             const double distance = inwardNormal(room, surface)
                 .dot(eye - position(room.vertices[static_cast<std::size_t>(surface.vertices[0])]));
-            frame.alphaSurfaces += distance > 0.0 ? 1 : 0;
+            if ( distance <= 0.0 )
+            {
+                continue;
+            }
+            if ( surface.geo != 0 && !(surface.adjoin && surface.material.empty()) )
+            {
+                frame.worldTriangles += surface.vertices.size() - 2u;
+                if ( !surface.material.empty() && surface.material != "-" )
+                {
+                    drawnMats.insert(sed::text::lowerAscii(surface.material));
+                }
+            }
+            if ( surface.adjoin && surface.geo != 0 && !surface.material.empty() && (surface.faceFlags & 2U) != 0 )
+            {
+                ++frame.alphaSurfaces;
+            }
         }
     }
+    frame.uniqueMaterials = drawnMats.size();
     return frame;
 }
 
@@ -383,6 +402,15 @@ RenderBudgetReport auditRenderBudget(const Level& level, const std::span<const R
                 view.pitchDegrees = pitch;
                 view.sectorFrameWork = frame.work;
             }
+            if ( first || frame.worldTriangles > view.peakWorldTriangles )
+            {
+                view.peakWorldTriangles = frame.worldTriangles;
+                view.trianglesHeading = { yaw, pitch };
+            }
+            if ( first || frame.uniqueMaterials > view.peakUniqueMaterials )
+            {
+                view.peakUniqueMaterials = frame.uniqueMaterials;
+            }
             first = false;
         };
         if ( viewpoint.heading )
@@ -406,8 +434,13 @@ RenderBudgetReport auditRenderBudget(const Level& level, const std::span<const R
         }
         ++report.viewpoints;
         report.complete = report.complete && view.complete;
+        const std::size_t batchCap = std::max<std::size_t>(1u, options.capacity.batchTriangles);
+        view.estimatedFlushSplits = view.peakWorldTriangles == 0u
+            ? 0u
+            : (view.peakWorldTriangles + batchCap - 1u) / batchCap;
         report.overSectorLimit += view.visibleSectors > options.capacity.visibleSectors ? 1 : 0;
         report.overAlphaLimit += view.alphaSurfaces > options.capacity.alphaSurfaces ? 1 : 0;
+        report.overBatchTriangleLimit += view.peakWorldTriangles > options.capacity.batchTriangles ? 1 : 0;
         report.views.push_back(view);
     }
     std::stable_sort(report.views.begin(), report.views.end(), [](const RenderBudgetView& a, const RenderBudgetView& b)

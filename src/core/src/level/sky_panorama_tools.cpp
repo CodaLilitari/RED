@@ -569,8 +569,11 @@ SkyPreviewRenderResult renderSkyPreviewImage(
 
 std::vector<SkyValidationIssue> levelValidateSkyConfiguration(
     const Level& level,
-    const assets::ResourceLocator* resources)
+    const assets::ResourceLocator* resources,
+    const std::optional<EngineProfileId> engineProfile)
 {
+    const EngineProfileSpec& profile = engineProfileSpec(
+        engineProfile.value_or(defaultRetailProfileForLevel(level)));
     std::vector<SkyValidationIssue> issues;
     bool reportedInvalidHorizonHeader = false;
     std::unordered_set<std::string> checkedStretchMats;
@@ -665,14 +668,27 @@ std::vector<SkyValidationIssue> levelValidateSkyConfiguration(
                         const assets::MatPreviewCel cel = assets::MatFile::inspectPreviewCel(*bytes);
                         if (hasHorizon && cel.width > 0 && checkedStretchMats.insert(lowerMat).second)
                         {
-                            if (cel.width > 256)
+                            if (cel.width > profile.maxRecommendedSkyMatWidth)
                             {
                                 issues.push_back(SkyValidationIssue{
                                     .severity = SkyIssueSeverity::Warning,
                                     .code = "horizon_sky_width_stretch_hazard",
                                     .message = "Horizon sky MAT '" + surf.material + "' is "
-                                        + std::to_string(cel.width) + "px wide (> 256px); retail Direct3D/software "
-                                        "clamps/stretches panoramas relative to OpenJKDF2 GL.",
+                                        + std::to_string(cel.width) + "px wide (> "
+                                        + std::to_string(profile.maxRecommendedSkyMatWidth) + "px for "
+                                        + std::string(profile.name) + ").",
+                                    .surface = ref,
+                                    .material = surf.material,
+                                });
+                            }
+                            else if (profile.isModern && std::max(cel.width, cel.height) > 256 && cel.storedMipLevels > 1)
+                            {
+                                issues.push_back(SkyValidationIssue{
+                                    .severity = SkyIssueSeverity::Warning,
+                                    .code = "horizon_sky_oversized_extra_mips",
+                                    .message = "Oversized (>256px) horizon sky MAT '" + surf.material + "' has "
+                                        + std::to_string(cel.storedMipLevels)
+                                        + " mips; store 1 mip to avoid std3D_GetValidDimension UV shifts.",
                                     .surface = ref,
                                     .material = surf.material,
                                 });

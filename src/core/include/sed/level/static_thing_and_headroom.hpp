@@ -15,6 +15,7 @@
 #include "sed/assets/tpl.hpp"
 #include "sed/geometry.hpp"
 #include "sed/level.hpp"
+#include "sed/level/engine_profile.hpp"
 
 namespace sed::level
 {
@@ -46,10 +47,14 @@ struct RuntimeHeadroomOptions
     std::size_t minDynamicHeadroom{ 200u };
     /** Optional locator to count static COG `CreateThing*` / `FireProjectile` spawner verbs. */
     const assets::ResourceLocator* resources{ nullptr };
+    /** Optional target engine profile; unset retains legacy `retailProfile` / `maxRetailSlots` behavior. */
+    std::optional<EngineProfileId> engineProfile{};
 };
 
 struct RuntimeHeadroomReport
 {
+    EngineProfileId effectiveEngineProfile{ EngineProfileId::RetailJk };
+    std::size_t profileThingSlotLimit{ kRetailMaxWorldThingSlots };
     std::size_t placedThingCount{};
     std::size_t exportedWorldThingsHeader{};
     std::size_t activeEasy{};

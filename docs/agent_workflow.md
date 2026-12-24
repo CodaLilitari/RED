@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 138 patch operations and 137 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 138 patch operations and 139 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -20,6 +20,8 @@ red-agent schema player-view-audit
 red-agent schema ride-audit
 red-agent schema fog-profile
 red-agent schema fog-check
+red-agent schema engine-budget-audit
+red-agent schema jkweb-bundle
 red-agent schema coop-audit
 red-agent schema mp-flow-audit
 red-agent schema openjkdf2-verify-plan
@@ -359,7 +361,8 @@ in memory, leaving process stdin available for subsequent protocol messages. Its
 | Readback and diagnostics | `sed_query`, `sed_select`, `sed_diagnose`, `sed_workbench_query`, `sed_map_requirements`, `sed_arch_validate`, `sed_campaign_check` |
 | Level publication | `sed_plan`, `sed_apply`, `sed_new`, `sed_convert` |
 | JO/JA import and collision inspection | `sed_jo_ja_inspect`, `sed_jo_ja_plan`, `sed_jo_ja_apply` |
-| Archives and packages | `sed_archive`, `sed_archive_create`, `sed_dependencies`, `sed_package_plan`, `sed_package_apply` |
+| Archives and packages | `sed_archive`, `sed_archive_create`, `sed_dependencies`, `sed_package_plan`, `sed_package_apply`, `sed_jkweb_bundle` |
+| Budget profiling | `sed_engine_budget_audit` |
 | Observation | `sed_snapshot`, `sed_overview` |
 | COGs | `sed_cog_links`, `sed_bindings`, `sed_cog_check`, `sed_cog_compile`, `sed_cog_run`, `sed_assistant_check`, `sed_assistant_script` |
 | Prefab and DXF | `sed_prefab_capture`, `sed_export_dxf`, `sed_dxf_inspect`, `sed_dxf_import` |
@@ -1224,16 +1227,36 @@ adds no command or tool. See [Thing light places](thing_light_budget.md).
 
 ### Level fog
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 137 CLI commands, and 135 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 139 CLI commands, and 137 named MCP tools** (`100%`
 CLI↔MCP parity). `fog-profile` (`sed_fog_profile`) plans and then publishes the `misc\fog.json` that gives a JK or
 MotS level distance fog in the OpenJKDF2-MotS-Fixes engine, from a level's own fog and other fog for water, heights,
 sectors or a layer. `fog-check` (`sed_fog_check`) reads an existing file by that engine's rules and reports what the
 level gets, with the fog over distance at any place asked about. Both read the level and never run the game. See
 [Level fog](level_fog.md).
 
+### Target engine profiles, budget profiling, and JKWeb/JKZone bundling
+
+`red-agent` and `red-mcp` now expose **138 patch operations, 139 CLI commands, and 137 named MCP tools** (`100%`
+CLI↔MCP parity):
+
+- `engine-budget-audit` (`sed_engine_budget_audit`) audits `retail-jk`, `retail-mots`, `openjkdf2-mots-fixes`, and
+  `jkweb` budgets: exact `STD3D_MAX_TEXTURES = 4096` resident MAT mip slots (`sum(min(4, mipCount) * celCount)` across
+  world, 3DO, and sprite MATs), `>256px` multi-mip hazards, WebGL2 2× 16-bit→`GL_RGBA8` VRAM & double-buffered SHA-256
+  WASM RAM estimates, worst-case `8,192`-tri GL flush splits & unique-MAT drawcalls, and an optional deterministic
+  top-down 2D diagnostic heatmap PNG.
+- `jkweb-bundle` (`sed_jkweb_bundle`) validates and packages JKWeb/JKZone or OpenJKDF2-MotS-Fixes episode archives
+  (`.gob`/`.goo`) and `-path` mod packs against `maps.js`/`mods.js`/`library.js` rules (rejecting all 10 reserved retail
+  episode names, enforcing `<= 31`-char basenames, `HOST_TYPES`, `misc/cogstrings.uni`, `MOD_RESOURCE_DIRS`, excluded
+  extensions, `MAX_PATH = 127`, `MAX_DEPTH = 8`, `MAX_MOD_FILES = 50,000`, `1 GiB`/`2 GiB` caps, target-aware
+  `misc/fog.json` and `jkgm/` bundling/stripping, deterministic multi-mod `models.dat`/`sabers.dat` merge, and `1 MiB`
+  deflate P2P transfer estimates).
+- Optional `engineProfile` is also accepted by `craft-audit`, `audit-runtime-headroom`, `package-plan` / `package-apply`,
+  `sky-panorama-op` (`op: "validate"`), and `query renderBudget` (`runtimeProfile: "openjkdf2-mots-fixes"`). See
+  [Target engine profiles and JKWeb/JKZone bundling](target_engine_profiles.md).
+
 ### Online SP Co-op audit, 32-player MP flow and OpenJKDF2 MCP 1.3.0 verification
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 137 CLI commands, and 135 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 139 CLI commands, and 137 named MCP tools** (`100%`
 CLI↔MCP parity):
 
 - `coop-audit` (`sed_coop_audit`) checks JK/MotS levels against OpenJKDF2-MotS-Fixes Online SP Co-op contracts
@@ -1252,7 +1275,7 @@ CLI↔MCP parity):
 
 ### Player view audit
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 137 CLI commands, and 135 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 139 CLI commands, and 137 named MCP tools** (`100%`
 CLI↔MCP parity). `player-view-audit` (`sed_player_view_audit`) walks a JK or MotS level from its player starts and
 reports what a player meets there: models they can see through or get inside, walls that do not stop them, pickups on
 one spot and stored light that is lost with distance. Run it after `validate` and before packaging, with the level's

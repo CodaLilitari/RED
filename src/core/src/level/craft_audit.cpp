@@ -233,6 +233,9 @@ CraftAuditReport levelRunCraftAudit(
     const CraftAuditOptions& options)
 {
     CraftAuditReport report{};
+    const EngineProfileId profileId = options.engineProfile.value_or(defaultRetailProfileForLevel(level));
+    const EngineProfileSpec& profile = engineProfileSpec(profileId);
+    report.effectiveEngineProfile = profileId;
     report.health = levelComputeHealthMetrics(level);
     report.spareMaterialSlots = level.exportBufferExtras.materials;
     if ( options.mode == CraftAuditMode::Multiplayer )
@@ -315,6 +318,7 @@ CraftAuditReport levelRunCraftAudit(
     std::vector<SurfaceRef> doubleTintSurfs;
     std::vector<SurfaceRef> skyExtraMipSurfs;
     std::vector<SurfaceRef> overRetailMipSurfs;
+    std::vector<SurfaceRef> oversizedMultiMipSurfs;
     std::vector<std::int32_t> lowAmbient025Sectors;
     std::vector<std::int32_t> lowAmbient030Sectors;
 
@@ -326,6 +330,7 @@ CraftAuditReport levelRunCraftAudit(
     std::vector<TpuSample> tpuSamples;
     std::unordered_set<std::string> skyMatsSeen;
     std::unordered_set<std::string> overRetailMipsSeen;
+    std::unordered_set<std::string> oversizedMultiMipsSeen;
 
     double minPlayableAmb = 1.0;
     double steepestNz = 1.0;
@@ -441,6 +446,13 @@ CraftAuditReport levelRunCraftAudit(
                         {
                             ++report.matsOverRetailMipLimit;
                             overRetailMipSurfs.push_back(ref);
+                        }
+                    }
+                    if ( profile.isModern && std::max(ma.width, ma.height) > 256 && ma.storedMips > 1 )
+                    {
+                        if ( oversizedMultiMipsSeen.insert(matLower).second )
+                        {
+                            oversizedMultiMipSurfs.push_back(ref);
                         }
                     }
 
@@ -988,10 +1000,27 @@ CraftAuditReport levelRunCraftAudit(
     }
     if ( report.matsOverRetailMipLimit > 0 )
     {
-        addFinding("mat-over-retail-mip-limit", CraftFindingSeverity::Error, "materials",
-            "matsOverRetailMipLimit", static_cast<double>(report.matsOverRetailMipLimit), "0 (<= 4 mips for retail JK.EXE)",
-            "MATs declare >4 mip levels, which overflows JK.EXE 1.01's 4-slot heap texture record.",
-            15, overRetailMipSurfs);
+        if ( profile.isRetail )
+        {
+            addFinding("mat-over-retail-mip-limit", CraftFindingSeverity::Error, "materials",
+                "matsOverRetailMipLimit", static_cast<double>(report.matsOverRetailMipLimit), "0 (<= 4 mips for retail JK.EXE)",
+                "MATs declare >4 mip levels, which overflows JK.EXE 1.01's 4-slot heap texture record.",
+                15, overRetailMipSurfs);
+        }
+        else
+        {
+            addFinding("mat-extra-resident-mips", CraftFindingSeverity::Advisory, "materials",
+                "matsOverRetailMipLimit", static_cast<double>(report.matsOverRetailMipLimit), "<= 4 resident mips",
+                "MATs declare >4 disk mip levels; OpenJKDF2/JKWeb keep only 4 resident mips per cel.",
+                0, overRetailMipSurfs);
+        }
+    }
+    if ( profile.isModern && !oversizedMultiMipSurfs.empty() )
+    {
+        addFinding("oversized-mat-extra-mips", CraftFindingSeverity::Warning, "materials",
+            "oversizedMultiMipMaterials", static_cast<double>(oversizedMultiMipSurfs.size()), "0 (>256px MATs must store 1 mip)",
+            "Oversized (>256px) MATs store >1 mip level; author oversized MATs with 1 mip and a 256-unit UV domain (std3D_GetValidDimension).",
+            4, oversizedMultiMipSurfs);
     }
 
     // 4. Geometry & engine safety
@@ -1068,17 +1097,34 @@ CraftAuditReport levelRunCraftAudit(
         }
         if ( report.spareMaterialSlots < 32u )
         {
-            addFinding("mp-spare-material-slots", CraftFindingSeverity::Warning, "multiplayer",
-                "spareMaterialSlots", static_cast<double>(report.spareMaterialSlots), ">= 32",
-                "Fewer than 32 spare material slots (exportBufferExtras.materials); retail MP players/sabers/projectiles require dynamic material headroom.",
-                6);
+            if ( profile.isRetail )
+            {
+                addFinding("mp-spare-material-slots", CraftFindingSeverity::Warning, "multiplayer",
+                    "spareMaterialSlots", static_cast<double>(report.spareMaterialSlots), ">= 32",
+                    "Fewer than 32 spare material slots (exportBufferExtras.materials); retail MP players/sabers/projectiles require dynamic material headroom.",
+                    6);
+            }
+            else
+            {
+                addFinding("mp-spare-material-slots", CraftFindingSeverity::Advisory, "multiplayer",
+                    "spareMaterialSlots", static_cast<double>(report.spareMaterialSlots), ">= 32 (advisory on modern engines)",
+                    "Fewer than 32 spare material slots in JKL header; modern engines expand dynamically up to 32,767 IDs.",
+                    0);
+            }
         }
-        if ( report.episodeTypeChecked && (report.episodeType & 2) == 0 )
+        if ( report.episodeTypeChecked )
         {
-            addFinding("mp-episode-not-type-2", CraftFindingSeverity::Error, "multiplayer",
-                "episodeType", static_cast<double>(report.episodeType), "TYPE 2 (multiplayer bit 0x2 set)",
-                "episode.jk declares single-player TYPE without MP flag bit 2; multiplayer levels will not appear in JK MP lobby.",
-                12);
+            const int hostMask = profile.isRetail
+                ? 2
+                : (level.kind == ProjectType::MOTS ? (2 | 4 | 8 | 16) : (2 | 4 | 8));
+            if ( (report.episodeType & hostMask) == 0 )
+            {
+                addFinding("mp-episode-not-type-2", CraftFindingSeverity::Error, "multiplayer",
+                    "episodeType", static_cast<double>(report.episodeType),
+                    profile.isRetail ? "TYPE 2 (multiplayer bit 0x2 set)" : "HOST_TYPES bitmask (2|4|8 JK1; 2|4|8|16 MotS)",
+                    "episode.jk declares single-player TYPE without MP flag bits; multiplayer levels will not appear in MP lobby.",
+                    12);
+            }
         }
     }
 

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **138 patch operations, 137 `red-agent` CLI commands and 135 `red-mcp` tools.**
+- **138 patch operations, 139 `red-agent` CLI commands and 137 `red-mcp` tools.**
 - **Thing light places.** The renderer keeps the lights of Things in a list of 32 a frame, and a lamp that comes
   after the 32nd lights nothing. OpenJKDF2-MotS-Fixes and JKWeb raised the sector and Thing limits and kept this
   one, so a large room full of lamps meets it first. The new `thingLights` collection of `query` (`sed_query`)
@@ -12,8 +12,22 @@
   distance fog of OpenJKDF2-MotS-Fixes: haze, water and height zones, and other fog for sectors or a whole layer. It
   refuses what that engine would clamp, drop or read differently. `fog-check` (`sed_fog_check`) reads an existing file
   by the engine's rules and says what a level gets: the file ignored for one comma, a field skipped for its capitals,
-  a sector key dropped, fog that jumps at a doorway. 137 `red-agent` CLI commands and 135 `red-mcp` tools; no editor
+  a sector key dropped, fog that jumps at a doorway. 139 `red-agent` CLI commands and 137 `red-mcp` tools; no editor
   menu yet. [Level fog](docs/level_fog.md)
+- **Unified target engine profiles, `STD3D_MAX_TEXTURES = 4096` profiler & 2D heatmap, and JKWeb/JKZone bundler.**
+  - Added authoritative engine profile contracts for `retail-jk`, `retail-mots`, `openjkdf2-mots-fixes`, and `jkweb`
+    wired into `craft-audit`, `audit-runtime-headroom`, `renderBudget`, `sky-panorama-op`, `package-plan` / `package-apply`,
+    and **Tools > Archive and Package Authoring** while keeping retail defaults backward-compatible.
+  - Added `engine-budget-audit` (`sed_engine_budget_audit`) to profile exact resident GPU texture cache slots
+    (`sum(min(4, mipCount) * celCount)` vs `4,096`), `>256px` multi-mip hazards, WebGL2 `2×` 16-bit→`GL_RGBA8` VRAM &
+    double-buffered SHA-256 WASM RAM estimates, worst-case `8,192`-tri flush splits & unique-MAT drawcalls, and
+    deterministic top-down 2D diagnostic heatmap PNG export.
+  - Added `jkweb-bundle` (`sed_jkweb_bundle`) for episode `.gob`/`.goo` and `-path` mod pack validation/bundling (all 10
+    reserved retail episode names, `<= 31`-char basenames, `HOST_TYPES`, `misc/cogstrings.uni`, `MOD_RESOURCE_DIRS`,
+    excluded extensions, `MAX_PATH=127`/`MAX_DEPTH=8`/`MAX_MOD_FILES=50,000`, `1 GiB`/`2 GiB` caps, target-aware
+    `misc/fog.json` and `jkgm/` bundling/stripping, `1 MiB` deflate P2P transfer estimates, and SHA-256 fingerprints)
+    alongside writable/mergeable `models.dat` and 3-field `sabers.dat`. 139 `red-agent` CLI commands and 137 `red-mcp`
+    tools. [Target engine profiles and JKWeb/JKZone bundling](docs/target_engine_profiles.md)
 - **Online SP Co-op audit, 32-player MP flow audit, and OpenJKDF2 MCP 1.3.0 verification bridge.**
   - `coop-audit` (`sed_coop_audit`) audits JK/MotS levels against OpenJKDF2-MotS-Fixes `jkCoop` contracts
     (`episode.jk TYPE 1`, `NOEASY/NOMED/NOHARD` Thing-flag hygiene, `sithThing_AddSharedStarts` 32-player ring,
@@ -27,7 +41,7 @@
     **Tools > Engine Capture…** (`--gfx-preset` selector + **Export MCP 1.3.0 shot pack…**) emit deterministic
     `sed-engine-capture-v1` manifests and paired `classic`/`modern`/`ultra`/`pathtrace` verification plans and grade
     `.ppm.json` / `meanLuma8` / `allBlack` / `RENDERPROBE_JKGM_UPLOAD` / SHA-256 receipts.
-  - Registry now exposes 138 patch operations, 137 `red-agent` CLI commands, and 135 `red-mcp` tools (`100%` CLI↔MCP
+  - Registry now exposes 138 patch operations, 139 `red-agent` CLI commands, and 137 `red-mcp` tools (`100%` CLI↔MCP
     parity). [Co-op, MP flow, and OpenJKDF2 MCP verification](docs/coop_mp_and_mcp_verification.md)
 - **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
   a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
