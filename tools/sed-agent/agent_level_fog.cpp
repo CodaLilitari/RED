@@ -590,6 +590,22 @@ std::string levelFogNameForPath(const std::string_view levelFileName)
     return lowerAscii(name) + ".jkl";
 }
 
+LevelFogPatch levelFogPatchFromJson(const Json& object, const std::string& where)
+{
+    return patchOf(objectField(object, where), {}, where);
+}
+
+Json levelFogNumber(const float value)
+{
+    return real(value);
+}
+
+Json levelFogFindingsJson(const std::vector<LevelFogFinding>& findings, bool& truncated)
+{
+    Totals totals{};
+    return diagnosticsJson(findings, totals, truncated);
+}
+
 Json levelFogCheckJson(const sed::Level& level, const std::string_view levelFileName, const std::string_view fogText,
     const Json& request)
 {

@@ -1,16 +1,20 @@
 # Image-to-MAT authoring
 
-**Tools > Material Authoring** creates an indexed 8-bit MAT (opaque or color-keyed) or an opaque RGB565 16-bit MAT from 1–16 PNG or
-baseline/extended-sequential JPEG images. The portable `buildIndexedMat` and `buildRgb565Mat` implementations
-also serve `red-agent mat-create` and the MCP `sed_mat_create` route. Indexed output remains the default.
+**Tools > Material Authoring** creates an indexed 8-bit MAT (opaque or color-keyed), an opaque RGB565 16-bit MAT, or a
+1-bit alpha-cutout ARGB1555 16-bit MAT from 1–16 PNG or baseline/extended-sequential JPEG images. The portable
+`buildIndexedMat`, `buildRgb565Mat`, and `buildArgb1555Mat` implementations also serve `red-agent mat-create` and the
+MCP `sed_mat_create` route. Indexed output remains the default.
 
 ## Designer workflow
 
 1. Add image paths or use **Browse images**. Move cels up/down to set animation order; Remove deletes a list entry.
 2. Choose the output format. For **Indexed 8-bit**, use the captured project CMP or browse to an explicit CMP
-   palette. **RGB565 16-bit** needs no palette and disables the palette, dither and palette-index controls.
-3. Optionally resize every cel to a common width and height, each a power of two from 8 through 1024. Without resize,
-   sources must already have compatible MAT dimensions.
+   palette. **RGB565 16-bit** and **ARGB1555 16-bit cutout** need no palette and disable the palette, dither and
+   palette-index controls (ARGB1555 keeps **Guard edges** enabled for cutout border seams).
+3. Optionally resize every cel to a common width and height, each a power of two from 8 through 2048. Without resize,
+   sources must already have compatible MAT dimensions. Oversized dimensions (`> 256` px) default to 1 stored mip so
+   OpenJKDF2 `std3D_GetValidDimension` preserves the 256-unit UV domain (see
+   [Modern Graphics authoring](modern_graphics_authoring.md)).
 4. Select 1–4 mipmaps. Indexed output additionally offers dithering, the inclusive allowed palette-index range
    and whether to reserve index zero. For foliage, grilles or other cutouts, select **Use source alpha for cutout**.
    Enable **Left**, **Right**, **Top** or **Bottom** only where a repeating texture edge needs a transparent seam.
@@ -50,9 +54,12 @@ runtime check (the unchanged CLI reports a nonempty malformed digest as a hash c
 A schema match does not prove file readability, image validity, source identity, fresh-output availability or
 engine compatibility. The output path and MCP `operationId` are wrapper arguments, not request fields.
 
-`red-agent mat-create <request.json|-> <new-output.mat>` accepts `format: "indexed8"` (also the default) or
-`format: "rgb565"`. Existing indexed requests and their receipt fields remain unchanged. Both formats use captured
-image entries, optional `resize: [width, height]`, and `mipmaps` from 1 through 4. For example:
+`red-agent mat-create <request.json|-> <new-output.mat>` accepts `format: "indexed8"` (also the default),
+`format: "rgb565"`, or `format: "argb1555"`. Existing indexed requests and their receipt fields remain unchanged. All
+formats use captured image entries, optional `resize: [width, height]` (`8..2048` powers of two), `mipmaps` from 1
+through 4, and optional `allowOversizedMipChain` (default `false`, clamping `>256` px MATs to 1 stored mip with a
+256-unit UV domain advisory). ARGB1555 additionally accepts `alphaThreshold` (`1..255`, default `128`) and
+`guardEdges`. For example:
 
 ```json
 {

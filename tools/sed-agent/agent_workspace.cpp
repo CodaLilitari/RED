@@ -9,6 +9,7 @@
 #include "agent_coop_mp_verify.hpp"
 #include "agent_engine_bundle.hpp"
 #include "agent_level_fog.hpp"
+#include "agent_modern_gfx.hpp"
 #include "agent_race_operations.hpp"
 #include "agent_ride_audit.hpp"
 #include "agent_road_operations.hpp"
@@ -5651,7 +5652,10 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
                                         const bool staticThings,
                                         const sed::render::SnapshotLighting lighting,
                                         const bool drawPlayerStarts, const bool indexed,
-                                        const sed::render::UvDiagnosticMode uvDiagnosticMode = sed::render::UvDiagnosticMode::none)
+                                        const sed::render::UvDiagnosticMode uvDiagnosticMode = sed::render::UvDiagnosticMode::none,
+                                        const std::optional<sed::level::LevelFogEntry>& levelFog = std::nullopt,
+                                        const std::int32_t levelFogSector = -1,
+                                        const bool levelFogUnderwater = false)
 {
     if (indexed)
     {
@@ -5662,6 +5666,9 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
         options.lighting = lighting;
         options.cullBackFaces = cullBackFaces;
         options.fullbright = fullbright;
+        options.levelFog = levelFog;
+        options.levelFogSector = levelFogSector;
+        options.levelFogUnderwater = levelFogUnderwater;
         return renderIndexedSnapshot(doc, set, std::move(options));
     }
     std::optional<sed::assets::CmpPalette> palette{};
@@ -5775,6 +5782,9 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
     options.lighting = lighting;
     options.uvDiagnostic = (uvDiagnosticMode != sed::render::UvDiagnosticMode::none);
     options.uvDiagnosticMode = uvDiagnosticMode;
+    options.levelFog = levelFog;
+    options.levelFogSector = levelFogSector;
+    options.levelFogUnderwater = levelFogUnderwater;
     SnapshotRenderOutcome outcome{};
     if ( lighting == sed::render::SnapshotLighting::baked )
     {
@@ -6375,12 +6385,18 @@ Json cmdSnapshot(const std::vector<std::string>& args)
         catch (const std::runtime_error& e) { fail(kExitInput, std::string("snapshot: ") + e.what()); }
     }
 
+    std::int32_t fogSector = -1;
+    bool fogUnderwater = false;
+    std::string fogLevelKey{};
+    const auto levelFog = resolveSnapshotFogOption(
+        request, doc.level, fs::path(args[0]), camera.position, fogSector, fogUnderwater, fogLevelKey);
+
     SnapshotRenderOutcome rendered;
     try
     {
         rendered = renderSnapshotPng(doc, set, camera, static_cast<int>(width),
                                      static_cast<int>(height), fullbright, cullBackFaces, staticThings, lighting,
-                                     drawPlayerStarts, indexed, uvDiagMode);
+                                     drawPlayerStarts, indexed, uvDiagMode, levelFog, fogSector, fogUnderwater);
     }
     catch (const std::invalid_argument& e) { fail(kExitUsage, std::string("snapshot: ") + e.what()); }
     catch (const std::runtime_error& e) { fail(kExitInput, std::string("snapshot: ") + e.what()); }
@@ -6417,6 +6433,16 @@ Json cmdSnapshot(const std::vector<std::string>& args)
     if (!indexed || !fullbright) out.set("lighting", Json::makeString(snapshotLightingName(lighting)));
     if ( !indexed && lighting == sed::render::SnapshotLighting::baked )
         out.set("colormapTints", std::move(rendered.colormapTints));
+    if ( levelFog )
+    {
+        const auto evaluatedFog = sed::level::evaluateLevelFog(
+            *levelFog, fogSector, fogUnderwater, static_cast<float>(camera.position.z));
+        out.set("fogApplied", Json::makeBool(true));
+        out.set("fogLevelKey", Json::makeString(fogLevelKey));
+        out.set("fogMode", Json::makeString(std::string(sed::level::levelFogModeName(evaluatedFog.mode))));
+        out.set("fogSector", Json::makeNumber(fogSector));
+        out.set("fogUnderwater", Json::makeBool(fogUnderwater));
+    }
     return out;
 }
 
@@ -13340,15 +13366,15 @@ std::optional<std::pair<std::int32_t, std::int32_t>> imageHeaderSize(const std::
     return std::nullopt;
 }
 
-// A texture side a MAT cel can have: a power of two from 8 to 1024.
+// A texture side a MAT cel can have: a power of two from 8 to 2048.
 bool isMatCelSide(const std::int32_t side)
 {
-    return side >= 8 && side <= 1024 && std::has_single_bit(static_cast<std::uint32_t>(side));
+    return side >= 8 && side <= sed::assets::kMaxMatDimension
+        && std::has_single_bit(static_cast<std::uint32_t>(side));
 }
 
 // mat-create: PNG or JPEG cels + a CMP palette -> an 8-bit indexed texture MAT with
-// mipmaps, or explicit opaque RGB565 without a CMP. The mapping and dithering are RED's;
-// the receipt reports the colour error so a reviewer can judge the result.
+// mipmaps, opaque RGB565, or 1-bit alpha-cutout ARGB1555 without a CMP.
 Json cmdMatCreate(const std::vector<std::string>& args)
 {
     if (args.size() != 2)
@@ -13360,7 +13386,8 @@ Json cmdMatCreate(const std::vector<std::string>& args)
         (void)value;
         if (key != "schemaVersion" && key != "cels" && key != "palette" && key != "mipmaps" && key != "format"
             && key != "dither" && key != "reserveIndexZero" && key != "colorKey" && key != "guardEdges"
-            && key != "resize" && key != "paint" && key != "neutralGreys")
+            && key != "resize" && key != "paint" && key != "neutralGreys"
+            && key != "alphaThreshold" && key != "allowOversizedMipChain")
             fail(kExitUsage, "Unknown field '" + key + "' in mat-create request");
     }
     if (const Json* v = request.find("schemaVersion"))
@@ -13371,14 +13398,18 @@ Json cmdMatCreate(const std::vector<std::string>& args)
         fail(kExitUsage, "mat-create requires 'cels': 1..16 PNG or JPEG files {path, sha256}");
     }
     bool rgb565 = false;
+    bool argb1555 = false;
     if ( const Json* format = request.find("format") )
     {
-        if ( format->type != Json::Type::String || (format->str != "indexed8" && format->str != "rgb565") )
+        if ( format->type != Json::Type::String
+             || (format->str != "indexed8" && format->str != "rgb565" && format->str != "argb1555") )
         {
-            fail(kExitUsage, "'format' must be indexed8 or rgb565");
+            fail(kExitUsage, "'format' must be indexed8, rgb565 or argb1555");
         }
         rgb565 = format->str == "rgb565";
+        argb1555 = format->str == "argb1555";
     }
+    const bool trueColor16 = rgb565 || argb1555;
     bool neutralGreys = false;
     if ( const Json* neutral = request.find("neutralGreys") )
     {
@@ -13392,16 +13423,42 @@ Json cmdMatCreate(const std::vector<std::string>& args)
         }
         neutralGreys = neutral->boolean;
     }
+    std::uint8_t alphaThreshold = 128u;
+    if ( const Json* at = request.find("alphaThreshold") )
+    {
+        if ( at->type != Json::Type::Number || !at->isInteger() || at->number < 1.0 || at->number > 255.0 )
+        {
+            fail(kExitUsage, "'alphaThreshold' must be an integer from 1 to 255");
+        }
+        if ( !argb1555 )
+        {
+            fail(kExitUsage, "'alphaThreshold' is only supported for argb1555");
+        }
+        alphaThreshold = static_cast<std::uint8_t>(at->number);
+    }
+    bool allowOversizedMipChain = false;
+    if ( const Json* aom = request.find("allowOversizedMipChain") )
+    {
+        if ( aom->type != Json::Type::Bool )
+        {
+            fail(kExitUsage, "'allowOversizedMipChain' must be a boolean");
+        }
+        allowOversizedMipChain = aom->boolean;
+    }
     std::optional<BoundFile> paletteFile;
     std::optional<sed::assets::CmpPalette> palette;
-    if ( rgb565 )
+    if ( trueColor16 )
     {
-        for ( const auto* key : { "palette", "dither", "reserveIndexZero", "colorKey", "guardEdges" } )
+        for ( const auto* key : { "palette", "dither", "reserveIndexZero", "colorKey" } )
         {
             if ( request.find(key) )
             {
                 fail(kExitUsage, std::string("'") + key + "' is only supported for indexed8");
             }
+        }
+        if ( rgb565 && request.find("guardEdges") )
+        {
+            fail(kExitUsage, "'guardEdges' is only supported for indexed8 (with colorKey) or argb1555");
         }
     }
     else
@@ -13415,6 +13472,7 @@ Json cmdMatCreate(const std::vector<std::string>& args)
     }
 
     sed::assets::IndexedMatOptions options;
+    options.allowOversizedMipChain = allowOversizedMipChain;
     if (const Json* v = request.find("mipmaps"))
     {
         if (v->type != Json::Type::Number || v->number != std::floor(v->number) || v->number < 1 || v->number > 4)
@@ -13439,8 +13497,8 @@ Json cmdMatCreate(const std::vector<std::string>& args)
     const Json* guards = request.find("guardEdges");
     if ( guards )
     {
-        if ( !options.colorKey || guards->type != Json::Type::Array || guards->array.size() > 4 )
-            fail(kExitUsage, "'guardEdges' requires colorKey true and an array of up to four unique edges");
+        if ( (!argb1555 && !options.colorKey) || guards->type != Json::Type::Array || guards->array.size() > 4 )
+            fail(kExitUsage, "'guardEdges' requires colorKey true (or format argb1555) and an array of up to four unique edges");
         for ( const auto& edge : guards->array )
         {
             bool* chosen = nullptr;
@@ -13456,15 +13514,15 @@ Json cmdMatCreate(const std::vector<std::string>& args)
         }
     }
     // resize: scale every cel to a MAT size with an area filter, so a large
-    // source (a 4096x4096 model texture) can become a 256x256 MAT.
+    // source (a 4096x4096 model texture) can become a 256x256..2048x2048 MAT.
     std::optional<std::pair<std::int32_t, std::int32_t>> resize;
     if (const Json* v = request.find("resize"))
     {
         const auto side = [v](const std::size_t i) {
             const Json* n = v->type == Json::Type::Array && v->array.size() == 2 ? &v->array[i] : nullptr;
             if (!n || n->type != Json::Type::Number || n->number != std::floor(n->number) || n->number < 0
-                || n->number > 1024 || !isMatCelSide(static_cast<std::int32_t>(n->number)))
-                fail(kExitUsage, "'resize' must be [width, height], each a power of two from 8 to 1024 (a MAT cel size)");
+                || n->number > sed::assets::kMaxMatDimension || !isMatCelSide(static_cast<std::int32_t>(n->number)))
+                fail(kExitUsage, "'resize' must be [width, height], each a power of two from 8 to 2048 (a MAT cel size)");
             return static_cast<std::int32_t>(n->number);
         };
         resize = std::make_pair(side(0), side(1));
@@ -13564,7 +13622,7 @@ Json cmdMatCreate(const std::vector<std::string>& args)
             size && !resize && (!isMatCelSide(size->first) || !isMatCelSide(size->second)))
             failCoded(kExitRefusal, "matCreateRefused", "matCreateRefused: " + cel.path.string() + " is "
                 + std::to_string(size->first) + "x" + std::to_string(size->second)
-                + "; a MAT cel must be a power of two from 8 to 1024 each way - add 'resize': [width, height] "
+                + "; a MAT cel must be a power of two from 8 to 2048 each way - add 'resize': [width, height] "
                   "(for example [256, 256]) to scale the cels with an area filter");
         sed::assets::RgbaImage image;
         try
@@ -13588,7 +13646,7 @@ Json cmdMatCreate(const std::vector<std::string>& args)
         {
             try
             {
-                image = sed::assets::resizeRgbaArea(image, resize->first, resize->second, options.colorKey);
+                image = sed::assets::resizeRgbaArea(image, resize->first, resize->second, options.colorKey || argb1555);
             }
             catch (const std::invalid_argument& e)
             {
@@ -13605,8 +13663,27 @@ Json cmdMatCreate(const std::vector<std::string>& args)
     sed::assets::IndexedMatResult built;
     try
     {
-        built = rgb565 ? sed::assets::buildRgb565Mat(images, { options.mipmaps, neutralGreys })
-                       : sed::assets::buildIndexedMat(images, *palette, options);
+        if ( rgb565 )
+        {
+            sed::assets::Rgb565MatOptions rgbOpts{};
+            rgbOpts.mipmaps = options.mipmaps;
+            rgbOpts.neutralGreys = neutralGreys;
+            rgbOpts.allowOversizedMipChain = allowOversizedMipChain;
+            built = sed::assets::buildRgb565Mat(images, rgbOpts);
+        }
+        else if ( argb1555 )
+        {
+            sed::assets::Argb1555MatOptions argbOpts{};
+            argbOpts.mipmaps = options.mipmaps;
+            argbOpts.alphaThreshold = alphaThreshold;
+            argbOpts.guardEdges = options.guardEdges;
+            argbOpts.allowOversizedMipChain = allowOversizedMipChain;
+            built = sed::assets::buildArgb1555Mat(images, argbOpts);
+        }
+        else
+        {
+            built = sed::assets::buildIndexedMat(images, *palette, options);
+        }
     }
     catch (const std::invalid_argument& e)
     {
@@ -13620,10 +13697,14 @@ Json cmdMatCreate(const std::vector<std::string>& args)
         const auto check = sed::assets::MatFile::parse(std::move(raw), palette ? &*palette : nullptr);
         if (check.celCount() != built.report.cels)
             fail(kExitInput, "mat-create readback cel count differs");
-        if ( check.hasColorKey() != options.colorKey ) fail(kExitInput, "mat-create readback color key differs");
+        if ( check.hasColorKey() != (options.colorKey || argb1555) ) fail(kExitInput, "mat-create readback color key differs");
         if ( rgb565 && (!check.isTrueColor() || check.bitsPerPixel() != 16) )
         {
             fail(kExitInput, "mat-create readback is not RGB565");
+        }
+        if ( argb1555 && (!check.isTrueColor() || check.bitsPerPixel() != 16 || check.colorInfo().alphaBPP != 1) )
+        {
+            fail(kExitInput, "mat-create readback is not ARGB1555");
         }
     }
     catch (const std::exception& e)
@@ -13677,6 +13758,15 @@ Json cmdMatCreate(const std::vector<std::string>& args)
                 "as the nearest value that decodes neutral."));
         }
     }
+    else if ( argb1555 )
+    {
+        out.set("format", Json::makeString("argb1555"));
+        out.set("bitsPerPixel", Json::makeNumber(16));
+        out.set("colorKey", Json::makeBool(true));
+        out.set("alphaThreshold", Json::makeNumber(alphaThreshold));
+        out.set("transparentTexels", Json::makeNumber(static_cast<double>(built.report.transparentTexels)));
+        if ( guards ) out.set("guardEdges", *guards);
+    }
     else
     {
         out.set("dither", Json::makeBool(options.dither));
@@ -13685,6 +13775,14 @@ Json cmdMatCreate(const std::vector<std::string>& args)
             out.set("colorKey", Json::makeBool(true));
             if ( guards ) out.set("guardEdges", *guards);
         }
+    }
+    if ( built.report.oversizedDimension )
+    {
+        out.set("oversizedDimension", Json::makeBool(true));
+        Json uvDom = Json::makeArray();
+        uvDom.array = { Json::makeNumber(built.report.uvDomainWidth), Json::makeNumber(built.report.uvDomainHeight) };
+        out.set("uvDomain", std::move(uvDom));
+        out.set("uvDomainAdvisory", Json::makeString(built.report.uvDomainAdvisory));
     }
     if (paintJson)
     {
@@ -14382,7 +14480,7 @@ Json cmdModelImport(const std::vector<std::string>& args)
         if (width && height
             && (!isMatCelSide(static_cast<std::int32_t>(width->number))
                 || !isMatCelSide(static_cast<std::int32_t>(height->number))))
-            row.set("note", Json::makeString("a MAT cel must be a power of two from 8 to 1024 each way: give mat-create "
+            row.set("note", Json::makeString("a MAT cel must be a power of two from 8 to 2048 each way: give mat-create "
                 "'resize': [w, h] (for example [256, 256]) to scale this image with an area filter"));
         out.set("baseColor", std::move(row));
     }
@@ -15959,7 +16057,7 @@ Json cmdSchema(const std::vector<std::string>& args)
         ops.array.push_back(Json::makeString(std::string(operation.legacyDescriptor)));
     }
     out.set("operationCount", Json::makeNumber(static_cast<double>(ops.array.size())));
-    out.set("focusedSchema", Json::makeString("schema commands | schema patch | schema campaign-check | schema map-requirements | schema cog-links | schema dependencies | schema package-plan | schema package-apply | schema jo-ja-inspect | schema jo-ja-plan | schema jo-ja-apply | schema mat-create | schema cmp-create | schema model-import | schema model-native | schema model-native-inspect | schema archive-create | schema snapshot | schema overview | schema engine-budget-audit | schema jkweb-bundle | schema <operation>"));
+    out.set("focusedSchema", Json::makeString("schema commands | schema patch | schema campaign-check | schema map-requirements | schema cog-links | schema dependencies | schema package-plan | schema package-apply | schema jo-ja-inspect | schema jo-ja-plan | schema jo-ja-apply | schema mat-create | schema cmp-create | schema model-import | schema model-native | schema model-native-inspect | schema archive-create | schema snapshot | schema overview | schema engine-budget-audit | schema jkweb-bundle | schema fog-author | schema jkgm-pbr | schema <operation>"));
     out.set("operations", std::move(ops));
     Json patchFields = Json::makeArray();
     for (const char* f : { "schemaVersion", "inputSha256", "sourceRevision", "operations",
@@ -17145,6 +17243,8 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "mat-inspect") return cmdMatInspect(args);
     if (command == "mat-export-png") return cmdMatExportPng(args);
     if (command == "mat-create") return cmdMatCreate(args);
+    if (command == "fog-author") return cmdFogAuthor(args);
+    if (command == "jkgm-pbr") return cmdJkgmPbr(args);
     if (command == "cmp-create") return cmdCmpCreate(args);
     if (command == "cmp-master-create") return cmdCmpMasterCreate(args);
     if (command == "archive-create") return cmdArchiveCreate(args);

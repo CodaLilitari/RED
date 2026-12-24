@@ -4523,7 +4523,7 @@ int main(int argc, char** argv)
         }
         writeFile(req, "{\"format\":\"rgb888\",\"cels\":[{}]}");
         check(runAgent({ "mat-create", req.string(), (root / "unknown-format.mat").string() }, "", out, root) == 2
-                && contains(out, "indexed8 or rgb565"), "mat-create refuses unknown format before reads");
+                && contains(out, "indexed8, rgb565 or argb1555"), "mat-create refuses unknown format before reads");
         writeFile(req, "{\"format\":\"rgb565\",\"cels\":[{\"path\":\"" + jsonPath(png)
             + "\",\"sha256\":\"" + std::string(64, '0') + "\"}]}");
         check(runAgent({ "mat-create", req.string(), (root / "stale-rgb.mat").string() }, "", out, root) == 4,

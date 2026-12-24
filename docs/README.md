@@ -44,8 +44,10 @@ completed inspection does not prove runtime closure.
 
 See [headless validation](headless_validation.md) for strict raw JKL framing and bounded seam diagnostics,
 [bake output limits](bake_output_limits.md) for optional world-lighting policies and post-bake reports, and
-[model lighting](model_lighting.md) for source-preserving 3DO lighting and import-normal controls, and
-[material authoring](material_authoring.md) for ordinary image-to-MAT controls and publication limits.
+[model lighting](model_lighting.md) for source-preserving 3DO lighting and import-normal controls,
+[material authoring](material_authoring.md) for ordinary image-to-MAT controls and publication limits, and
+[Modern Graphics authoring](modern_graphics_authoring.md) for OpenJKDF2 per-level depth fog (`misc/fog.json`), JKGM PBR
+sidecars, 16-bit ARGB1555 cutouts, and high-res (`512²–2048²`) MAT UV domain rules.
 
 [Quake RGB lightmap conversion](quake_lightmap_workflow.md) takes an imported model-scene episode through
 source chart baking, native material compilation and verified paired JK/MotS packages.

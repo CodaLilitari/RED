@@ -186,6 +186,26 @@ LevelFogState evaluateLevelFog(const LevelFogEntry& entry, std::int32_t sector, 
 /** How much of a surface's colour the fog replaces at `distance` world units: 0 is none, 1 is all. */
 float levelFogFactor(const LevelFogState& state, float distance) noexcept;
 
+/** How the engine's classic renderer fogs a surface. */
+enum class LevelFogSurface : std::uint8_t
+{
+    /// By its distance from the camera.
+    Normal,
+    /// By `skyFogFactor`, at any distance.
+    Sky,
+    /// Not at all.
+    Exempt,
+};
+
+/** The kind of a surface that uses the MAT `material`. `skySurface` is true for the level's own sky surfaces.
+ *
+ * `excludeMaterials` wins over `skyMaterials` and over the surface's sky flag.
+ */
+LevelFogSurface levelFogSurface(const LevelFogEntry& entry, std::string_view material, bool skySurface);
+
+/** `levelFogFactor` for a surface of the given kind. */
+float levelFogFactor(const LevelFogState& state, float distance, LevelFogSurface surface) noexcept;
+
 /** The nearest distance at which the fog reaches `factor`, or nothing when it never does. */
 std::optional<float> levelFogDistanceForFactor(const LevelFogState& state, float factor) noexcept;
 
@@ -302,5 +322,11 @@ struct LevelFogWrite
  */
 LevelFogWrite writeLevelFogDocument(std::string_view levelKey, const LevelFogEntry& entry,
     std::string_view existingText = {});
+
+/** Writes a `fog.json` that holds exactly `levels`, such as the ones `readLevelFogDocument` keeps of a file.
+ *
+ * Refuses entries the engine would not read back unchanged.
+ */
+LevelFogWrite writeLevelFogDocument(const std::map<std::string, LevelFogEntry>& levels);
 
 } // namespace sed::level

@@ -326,7 +326,7 @@ void runAssetWriterTests()
         RgbaImage malformed = image;
         malformed.rgba.pop_back();
         check(refuses({ malformed }), "RGB565 write: incomplete RGBA input refused");
-        for ( const int width : { 0, 4, 12, 2048 } )
+        for ( const int width : { 0, 4, 12, 4096 } )
         {
             malformed = image;
             malformed.width = width;

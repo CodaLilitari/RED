@@ -6,12 +6,15 @@ beside it, `misc\fog.json`, that names the level by its JKL file name.
 
 The engine says nothing about what it cannot use. A field spelt in the wrong capitals is skipped. A sector key it
 cannot read is dropped with its fog. One comma too many and the whole file is ignored, and the level plays clear.
-RED has two commands for this file:
+RED has three commands for this file:
 
 - `fog-profile` (`sed_fog_profile`) writes a level's fog from a request and refuses what the engine would clamp, drop
   or read differently.
 - `fog-check` (`sed_fog_check`) reads an existing file by the engine's rules and reports what the game will do with
   it for one level.
+- `fog-author` (`sed_fog_author`) makes a first version from one of five presets and answers what fog one place
+  gets. `snapshot` draws a file's fog into its picture. Both are described with the
+  [Modern Graphics tools](modern_graphics_authoring.md#1-per-level-depth-fog-miscfogjson-schemaversion-1).
 
 ```text
 red-agent fog-profile level.jkl request.json
@@ -21,7 +24,8 @@ red-agent schema fog-profile
 red-agent schema fog-check
 ```
 
-Both read the level and change nothing in it. Neither runs the game, so `runtimeVerified` is always `false`.
+`fog-profile` and `fog-check` read the level and change nothing in it. Neither runs the game, so `runtimeVerified` is
+always `false`.
 
 ## Which games show it
 
@@ -264,8 +268,8 @@ windows, portals where fog switches on or off come before the others, and then t
 
 ## Reading a result
 
-- **No error is not a picture.** The check reads the file as the engine does. It does not render. Look at the level
-  in the engine with fog on and with fog off.
+- **No error is not a picture.** The check reads the file as the engine does. It does not render. A `snapshot` with
+  `fogJson` gives a first impression. Look at the level in the engine with fog on and with fog off.
 - **Sky.** Sky surfaces and `skyMaterials` take `skyFogFactor` and no fog by distance. With a factor of 0, far walls
   fade to the fog colour and stand out against a clear sky (`fogSkyUnfogged`).
 - **A sector is judged at the height of its middle** and a portal at the height of its own. A height zone can still

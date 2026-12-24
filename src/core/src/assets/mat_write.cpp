@@ -141,29 +141,62 @@ struct MatDimensions
     int width{};
     int height{};
     int mipmaps{};
+    bool oversized{};
+    bool clampedOversizedMip{};
 };
 
-MatDimensions matDimensions(const std::vector<RgbaImage>& cels, const std::int32_t requestedMipmaps)
+MatDimensions matDimensions(
+    const std::vector<RgbaImage>& cels,
+    const std::int32_t requestedMipmaps,
+    const bool allowOversizedMipChain)
 {
     // The engine keeps 16 texinfos per material (retail overflows its
     // arrays beyond that; OpenJKDF2 drops the material).
-    if (cels.empty() || cels.size() > 16)
+    if ( cels.empty() || cels.size() > 16 )
+    {
         throw std::invalid_argument("MAT: give 1 to 16 cel images");
+    }
     const int w = cels.front().width;
     const int h = cels.front().height;
-    const auto pow2 = [](const int v) { return v >= 8 && v <= 1024 && std::has_single_bit(static_cast<unsigned>(v)); };
-    if (!pow2(w) || !pow2(h))
-        throw std::invalid_argument("MAT: width and height must be powers of two from 8 to 1024 (got "
-            + std::to_string(w) + "x" + std::to_string(h) + ")");
-    for (const RgbaImage& cel : cels)
+    const auto pow2 = [](const int v)
     {
-        if (cel.width != w || cel.height != h)
+        return v >= 8 && v <= kMaxMatDimension && std::has_single_bit(static_cast<unsigned>(v));
+    };
+    if ( !pow2(w) || !pow2(h) )
+    {
+        throw std::invalid_argument("MAT: width and height must be powers of two from 8 to 2048 (got "
+            + std::to_string(w) + "x" + std::to_string(h) + ")");
+    }
+    for ( const RgbaImage& cel : cels )
+    {
+        if ( cel.width != w || cel.height != h )
+        {
             throw std::invalid_argument("MAT: every cel must have the same size");
-        if (cel.rgba.size() != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u)
+        }
+        if ( cel.rgba.size() != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u )
+        {
             throw std::invalid_argument("MAT: cel pixel data does not match its size");
+        }
     }
     const int maxMips = std::bit_width(static_cast<unsigned>(std::min(w, h))) - 3; // smallest level 8 px
-    return { w, h, std::clamp(requestedMipmaps, 1, std::max(1, std::min(maxMips, 4))) };
+    int clampedMips = std::clamp(requestedMipmaps, 1, std::max(1, std::min(maxMips, 4)));
+    const bool oversized = std::max(w, h) > kStd3DValidDimensionClamp;
+    bool clampedOversized = false;
+    if ( oversized && !allowOversizedMipChain && clampedMips > 1 )
+    {
+        clampedMips = 1;
+        clampedOversized = true;
+    }
+    return { w, h, clampedMips, oversized, clampedOversized };
+}
+
+void fillUvDomainMetadata(IndexedMatReport& report, const MatDimensions& dims)
+{
+    report.oversizedDimension = dims.oversized;
+    report.uvDomainWidth = std::min(dims.width, kStd3DValidDimensionClamp);
+    report.uvDomainHeight = std::min(dims.height, kStd3DValidDimensionClamp);
+    report.uvDomainAdvisory = matOversizedDimensionAdvisory(
+        dims.width, dims.height, dims.mipmaps, dims.clampedOversizedMip);
 }
 
 std::vector<std::uint8_t> mapToPaletteSplit(
@@ -257,7 +290,10 @@ IndexedMatResult buildIndexedMatImpl(
     const IndexedMatOptions& options)
 {
     (void)palette;
-    const auto [w, h, mips] = matDimensions(cels, options.mipmaps);
+    const MatDimensions dims = matDimensions(cels, options.mipmaps, options.allowOversizedMipChain);
+    const int w = dims.width;
+    const int h = dims.height;
+    const int mips = dims.mipmaps;
     if ( !options.colorKey && options.guardEdges.any() )
     {
         throw std::invalid_argument("MAT: transparent guard edges require color keying");
@@ -280,6 +316,7 @@ IndexedMatResult buildIndexedMatImpl(
     std::array<bool, 256> used{};
     double errorSum = 0.0;
     std::size_t errorCount = 0;
+    std::size_t transparentCount = 0;
     std::vector<int> solid;
     for ( std::size_t ci = 0; ci < cels.size(); ++ci )
     {
@@ -321,7 +358,11 @@ IndexedMatResult buildIndexedMatImpl(
                 std::size_t fbCount = 0;
                 for ( std::size_t i = 0; i < level.size(); ++i )
                 {
-                    if ( !visible.empty() && !visible[i] ) continue;
+                    if ( !visible.empty() && !visible[i] )
+                    {
+                        ++transparentCount;
+                        continue;
+                    }
                     mean.r += level[i].r;
                     mean.g += level[i].g;
                     mean.b += level[i].b;
@@ -375,6 +416,8 @@ IndexedMatResult buildIndexedMatImpl(
     result.report.cels = static_cast<std::int32_t>(cels.size());
     result.report.coloursUsed = static_cast<std::int32_t>(std::count(used.begin(), used.end(), true));
     result.report.meanError = errorCount ? errorSum / static_cast<double>(errorCount) : 0.0;
+    result.report.transparentTexels = transparentCount;
+    fillUvDomainMetadata(result.report, dims);
     return result;
 }
 
@@ -423,7 +466,10 @@ IndexedMatResult buildIndexedMatSplitFullbright(
 
 Rgb565MatResult buildRgb565Mat(const std::vector<RgbaImage>& cels, const Rgb565MatOptions& options)
 {
-    const auto [width, height, mipmaps] = matDimensions(cels, options.mipmaps);
+    const MatDimensions dims = matDimensions(cels, options.mipmaps, options.allowOversizedMipChain);
+    const int width = dims.width;
+    const int height = dims.height;
+    const int mipmaps = dims.mipmaps;
     Rgb565MatResult result;
     std::string& out = result.bytes;
     std::size_t pixelsPerCel{};
@@ -543,7 +589,153 @@ Rgb565MatResult buildRgb565Mat(const std::vector<RgbaImage>& cels, const Rgb565M
     result.report.meanError = errorSum / static_cast<double>(cels.size()
         * static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
     result.report.tintedGreys = static_cast<std::int32_t>(tintedSeen.count());
+    fillUvDomainMetadata(result.report, dims);
     return result;
+}
+
+Argb1555MatResult buildArgb1555Mat(const std::vector<RgbaImage>& cels, const Argb1555MatOptions& options)
+{
+    const MatDimensions dims = matDimensions(cels, options.mipmaps, options.allowOversizedMipChain);
+    const int width = dims.width;
+    const int height = dims.height;
+    const int mipmaps = dims.mipmaps;
+
+    Argb1555MatResult result{};
+    std::string& out = result.bytes;
+    std::size_t pixelsPerCel{};
+    for ( int mip = 0; mip < mipmaps; ++mip )
+    {
+        pixelsPerCel += static_cast<std::size_t>(width >> mip) * static_cast<std::size_t>(height >> mip);
+    }
+    out.reserve(76u + cels.size() * (40u + 24u + 2u * pixelsPerCel));
+    out += "MAT ";
+    putI32(out, 0x32);
+    putI32(out, 2);
+    putI32(out, static_cast<std::int32_t>(cels.size()));
+    putI32(out, static_cast<std::int32_t>(cels.size()));
+    // ColorInfo: RGBA (mode=2, non-zero is16bit), 16 bpp, R5 G5 B5 A1 (shifts 10, 5, 0, 15; shr 3, 3, 3, 7).
+    for ( const std::int32_t word : { 2, 16, 5, 5, 5, 10, 5, 0, 3, 3, 3, 1, 15, 7 } )
+    {
+        putI32(out, word);
+    }
+    for ( std::size_t cel = 0u; cel < cels.size(); ++cel )
+    {
+        putI32(out, 8);
+        putI32(out, 0);
+        for ( int i = 0; i < 4; ++i )
+        {
+            putI32(out, 0x3F800000);
+        }
+        putI32(out, 0);
+        putI32(out, 0);
+        putI32(out, static_cast<std::int32_t>(0xBFF78482u));
+        putI32(out, static_cast<std::int32_t>(cel));
+    }
+
+    std::bitset<65536> used{};
+    double errorSum = 0.0;
+    std::size_t visibleCount = 0u;
+    std::size_t transparentCount = 0u;
+    const auto decode5 = [](const unsigned value) noexcept
+    {
+        return static_cast<int>((value * 255u + 15u) / 31u);
+    };
+    const auto quantize5 = [](const std::uint8_t value) noexcept
+    {
+        return static_cast<unsigned>(std::clamp(std::lround(static_cast<float>(value) * 31.0f / 255.0f), 0L, 31L));
+    };
+
+    for ( const RgbaImage& cel : cels )
+    {
+        putI32(out, width);
+        putI32(out, height);
+        putI32(out, 1); // alpha_en & 1 -> ARGB1555 1-bit alpha cutout in OpenJKDF2
+        putI32(out, 0);
+        putI32(out, 0);
+        putI32(out, mipmaps);
+
+        int levelWidth = width;
+        int levelHeight = height;
+        for ( int mip = 0; mip < mipmaps; ++mip )
+        {
+            const RgbaImage scaled = (mip == 0)
+                ? RgbaImage{}
+                : resizeRgbaArea(cel, levelWidth, levelHeight, true);
+            const RgbaImage& src = (mip == 0) ? cel : scaled;
+            const auto& edge = options.guardEdges;
+
+            for ( int y = 0; y < levelHeight; ++y )
+            {
+                for ( int x = 0; x < levelWidth; ++x )
+                {
+                    const std::size_t p = (static_cast<std::size_t>(y) * static_cast<std::size_t>(levelWidth)
+                        + static_cast<std::size_t>(x)) * 4u;
+                    const bool guard = (edge.left && x == 0) || (edge.right && x == levelWidth - 1)
+                        || (edge.top && y == 0) || (edge.bottom && y == levelHeight - 1);
+                    const bool opaque = !guard && src.rgba[p + 3u] >= options.alphaThreshold;
+                    std::uint16_t packed = 0x0000u;
+                    if ( opaque )
+                    {
+                        const unsigned r5 = quantize5(src.rgba[p + 0u]);
+                        const unsigned g5 = quantize5(src.rgba[p + 1u]);
+                        const unsigned b5 = quantize5(src.rgba[p + 2u]);
+                        packed = static_cast<std::uint16_t>(0x8000u | (r5 << 10u) | (g5 << 5u) | b5);
+                        if ( mip == 0 )
+                        {
+                            errorSum += (std::abs(static_cast<double>(src.rgba[p + 0u]) - static_cast<double>(decode5(r5)))
+                                + std::abs(static_cast<double>(src.rgba[p + 1u]) - static_cast<double>(decode5(g5)))
+                                + std::abs(static_cast<double>(src.rgba[p + 2u]) - static_cast<double>(decode5(b5)))) / 3.0;
+                            ++visibleCount;
+                        }
+                    }
+                    else if ( mip == 0 )
+                    {
+                        ++transparentCount;
+                    }
+                    out.push_back(static_cast<char>(packed & 0xFFu));
+                    out.push_back(static_cast<char>((packed >> 8u) & 0xFFu));
+                    used.set(packed);
+                }
+            }
+            if ( mip + 1 < mipmaps )
+            {
+                levelWidth /= 2;
+                levelHeight /= 2;
+            }
+        }
+    }
+
+    result.report.width = width;
+    result.report.height = height;
+    result.report.mipmaps = mipmaps;
+    result.report.cels = static_cast<std::int32_t>(cels.size());
+    result.report.coloursUsed = static_cast<std::int32_t>(used.count());
+    result.report.meanError = visibleCount > 0u ? (errorSum / static_cast<double>(visibleCount)) : 0.0;
+    result.report.transparentTexels = transparentCount;
+    fillUvDomainMetadata(result.report, dims);
+    return result;
+}
+
+std::string matOversizedDimensionAdvisory(
+    const std::int32_t width,
+    const std::int32_t height,
+    const std::int32_t storedMipmaps,
+    const bool clampedToSingleMip)
+{
+    if ( std::max(width, height) <= kStd3DValidDimensionClamp )
+    {
+        return {};
+    }
+    const std::string dimsStr = std::to_string(width) + "x" + std::to_string(height);
+    if ( clampedToSingleMip || storedMipmaps <= 1 )
+    {
+        return "Oversized MAT (" + dimsStr + "): OpenJKDF2 std3D_GetValidDimension clamps 3DO UV normalization to "
+            "256 units; stored 1 mip level so UV scaling stays stable across distance transitions (author UVs in a "
+            "256-unit domain).";
+    }
+    return "Oversized MAT (" + dimsStr + ") with " + std::to_string(storedMipmaps)
+        + " stored mip levels: OpenJKDF2 std3D_GetValidDimension clamps 3DO UV normalization to min(dim, 256) >> mip, "
+          "which shifts UV mapping across mip switches. Prefer 1 stored mip and a 256-unit UV domain.";
 }
 
 namespace

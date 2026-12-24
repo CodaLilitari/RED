@@ -11,6 +11,7 @@
 #include "agent_campaign.hpp"
 #include "agent_model_lighting.hpp"
 #include "agent_model_native.hpp"
+#include "agent_modern_gfx.hpp"
 #include "utf8_path.hpp"
 #include "windows_arguments.hpp"
 #include "agent_lightmap_bake.hpp"
@@ -342,6 +343,19 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
         if (request.find("cmpPath") && !path(request, "cmpPath")) return false;
         if (request.find("levelCmpPath") && !path(request, "levelCmpPath")) return false;
     }
+    if (tool == "sed_fog_author")
+    {
+        if (request.find("levelPath") && !path(request, "levelPath")) return false;
+        if (request.find("fogPath") && !path(request, "fogPath")) return false;
+    }
+    if (tool == "sed_jkgm_pbr")
+    {
+        if (request.find("metadataPath") && !path(request, "metadataPath")) return false;
+        if (request.find("packDir") && !path(request, "packDir")) return false;
+        if (request.find("matPath") && !path(request, "matPath")) return false;
+        if (request.find("cmpPath") && !path(request, "cmpPath")) return false;
+        if (request.find("levelPath") && !path(request, "levelPath")) return false;
+    }
     if (tool == "sed_thing_resize")
     {
         if (const Json* ts = request.find("templateSource"))
@@ -530,7 +544,16 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
     }
     if (patch || tool == "sed_snapshot" || tool == "sed_overview" || tool == "sed_bindings"
         || tool == "sed_diagnose" || tool == "sed_item_placement_check")
+    {
         if (!fileArray(request, "resourceArchives") || !boundFile(request, "templateSource")) return false;
+        if (tool == "sed_snapshot")
+        {
+            if (const Json* fj = request.find("fogJson"); fj && fj->type == Json::Type::String)
+            {
+                if (!path(request, "fogJson")) return false;
+            }
+        }
+    }
     if (patch)
     {
         auto operations = request.object.find("operations");
@@ -2164,6 +2187,22 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         }
         return runAgent("mat-convert-16bit", { "-" }, isError, request);
     }
+    if (name == "sed_fog_author" || name == "sed_jkgm_pbr")
+    {
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", name + " requires a 'request' object"); }
+        const std::string command = (name == "sed_fog_author") ? "fog-author" : "jkgm-pbr";
+        const Json* outArg = findArg(arguments, "output");
+        if (outArg)
+        {
+            if (outArg->type != Json::Type::String || outArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", name + " 'output' must be a non-empty path string"); }
+            if (!writeOk(outArg->str)) { isError = true; return policyError; }
+            return runWrite(name, arguments, command, { "-", workspaceRelativeArg(outArg->str) }, isError, request);
+        }
+        return runAgent(command, { "-" }, isError, request);
+    }
     if (name == "sed_export_floorplan")
     {
         if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
@@ -2926,8 +2965,16 @@ Json toolCatalog()
         schema({ "path", "output" }, { "path", "output", "cel", "palette", "operationId" })));
     auto matCreate = schema({ "request", "output" }, { "request", "output", "operationId" });
     matCreate.object.at("properties").set("request", sed_agent::matCreateRequestSchema());
-    tools.array.push_back(tool("sed_mat_create", "Create an indexed8 MAT with a CMP and optional color key, or an opaque RGB565 MAT, from captured image cels (agent mat-create).",
+    tools.array.push_back(tool("sed_mat_create", "Create an indexed8 MAT with a CMP and optional color key, an opaque RGB565 MAT, or a 1-bit alpha-cutout ARGB1555 MAT (up to 2048x2048) from captured image cels (agent mat-create).",
         std::move(matCreate)));
+    auto fogAuthor = schema({ "request" }, { "request", "output", "operationId" });
+    fogAuthor.object.at("properties").set("request", sed_agent::fogAuthorRequestSchema());
+    tools.array.push_back(tool("sed_fog_author", "Validate, scaffold, and evaluate OpenJKDF2-MotS-Fixes per-level depth fog (misc/fog.json, schemaVersion 1) with optional create-only JSON publication (agent fog-author).",
+        std::move(fogAuthor)));
+    auto jkgmPbr = schema({ "request" }, { "request", "output", "operationId" });
+    jkgmPbr.object.at("properties").set("request", sed_agent::jkgmPbrRequestSchema());
+    tools.array.push_back(tool("sed_jkgm_pbr", "Validate JKGM PBR metadata.json and OpenGL +Y normal maps, compute exact jkgm.cpp replaces_signatures MD5s, audit levels for Modern Graphics Phases 1-3, and scaffold 8-bit MAT+CMP PBR PNG packs (agent jkgm-pbr).",
+        std::move(jkgmPbr)));
     auto cmpCreate = schema({ "request", "output" }, { "request", "output", "operationId" });
     cmpCreate.object.at("properties").set("request", sed_agent::cmpCreateRequestSchema());
     tools.array.push_back(tool("sed_cmp_create", "Create a fresh tinted colormap from a captured master CMP and an RGB tint (agent cmp-create).",

@@ -18450,6 +18450,10 @@ void runThingUtilityTests()
         check(sed::ui::viewport::viewportFogRenderOptionAvailable(ProjectType::IJIM), "viewport.fog option available for IJIM");
         check(!sed::ui::viewport::viewportFogRenderOptionAvailable(ProjectType::JKDF2), "viewport.fog option hidden for JKDF2");
         check(!sed::ui::viewport::viewportFogRenderOptionAvailable(ProjectType::MOTS), "viewport.fog option hidden for MOTS");
+        check(sed::ui::viewport::viewportFogRenderOptionAvailable(ProjectType::JKDF2, true),
+            "viewport.fog option available for JKDF2 with level fog config");
+        check(sed::ui::viewport::viewportFogRenderOptionAvailable(ProjectType::MOTS, true),
+            "viewport.fog option available for MOTS with level fog config");
         fog.enabled = false;
         check(!sed::render::shouldRenderIjimFog(ProjectType::IJIM, fog, true, FF_IJIM_FogEnabled), "render_lighting.ijimFog rejects header disabled");
         fog.enabled = true;

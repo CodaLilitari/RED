@@ -110,6 +110,14 @@ Json overviewRequestSchema()
 {
     return Json::makeObject();
 }
+Json fogAuthorRequestSchema()
+{
+    return Json::makeObject();
+}
+Json jkgmPbrRequestSchema()
+{
+    return Json::makeObject();
+}
 Json dependencyRequestSchema()
 {
     return Json::makeObject();

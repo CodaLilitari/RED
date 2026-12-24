@@ -336,7 +336,8 @@ void catalogAndDiscovery()
         "sed_mat_export_png", "sed_mat_create", "sed_cmp_create", "sed_cmp_master_create", "sed_model_import", "sed_terrain_3do", "sed_model_lighting_inspect",
         "sed_model_lighting_plan", "sed_model_lighting_apply", "sed_model_native_inspect", "sed_model_native_plan", "sed_model_native_apply", "sed_model_collision_compare", "sed_key_inspect", "sed_key_plan", "sed_key_apply",
         "sed_jo_ja_inspect", "sed_jo_ja_plan", "sed_jo_ja_apply",
-        "sed_launch_plan", "sed_native_inspect", "sed_outcome"
+        "sed_launch_plan", "sed_native_inspect", "sed_outcome",
+        "sed_fog_author", "sed_jkgm_pbr"
     };
     const auto catalog = toolCatalog();
     std::set<std::string> actual;
@@ -357,7 +358,8 @@ void catalogAndDiscovery()
     check(preview && preview->isObject() && stringField(*preview, "coverage") == "level-model-v1",
         "MCP discovery advertises the shared semantic preview scope");
     for ( const char* topic : { "commands", "patch", "setVertexPosition", "bakeThingArchitecture", "bake-lightmap-mat", "arch-bake", "package-plan", "package-apply", "mat-create", "cmp-create", "cmp-master-create",
-             "model-import", "archive-create", "snapshot", "overview", "buildStairs", "buildSwitchbackStairs" } )
+             "model-import", "archive-create", "snapshot", "overview", "buildStairs", "buildSwitchbackStairs",
+             "fog-author", "jkgm-pbr" } )
     {
         Json argument = Json::makeObject(); argument.set("topic", Json::makeString(topic));
         const auto discovered = call("sed_schema", argument);
@@ -392,7 +394,8 @@ void catalogAndDiscovery()
              std::pair{ "overview", "sed_overview" }, std::pair{ "jo-ja-plan", "sed_jo_ja_plan" },
              std::pair{ "jo-ja-apply", "sed_jo_ja_apply" },
              std::pair{ "engine-budget-audit", "sed_engine_budget_audit" },
-             std::pair{ "jkweb-bundle", "sed_jkweb_bundle" } } )
+             std::pair{ "jkweb-bundle", "sed_jkweb_bundle" },
+             std::pair{ "fog-author", "sed_fog_author" }, std::pair{ "jkgm-pbr", "sed_jkgm_pbr" } } )
     {
         Json argument = Json::makeObject(); argument.set("topic", Json::makeString(topic));
         const auto focused = call("sed_schema", argument);
@@ -2362,6 +2365,54 @@ void communityParityRoutes()
                     && fs::exists(g_workspace / "jk_ext_arch_baked.jkl"),
                 "sed_arch_bake bakes JKDF2 extended-RGB ARCHLIGHTING via ray-gi-v1");
         }
+
+        const auto mcpFog = call("sed_fog_author", object(R"({
+            "request": { "action": "scaffold", "levelPath": "level.jkl", "preset": "mist" },
+            "output": "misc/fog.json"
+        })"));
+        check(mcpFog.find("ok") && mcpFog.find("ok")->boolean
+                && mcpFog.find("valid") && mcpFog.find("valid")->boolean
+                && fs::exists(g_workspace / "misc/fog.json"),
+            "sed_fog_author scaffolds and writes misc/fog.json inside workspace");
+
+        const auto mcpFogVal = call("sed_fog_author", object(R"({
+            "request": { "action": "validate", "fogPath": "misc/fog.json", "levelPath": "level.jkl" }
+        })"));
+        check(mcpFogVal.find("ok") && mcpFogVal.find("ok")->boolean
+                && mcpFogVal.find("valid") && mcpFogVal.find("valid")->boolean,
+            "sed_fog_author validates written misc/fog.json");
+
+        const auto mcpJkgmAudit = call("sed_jkgm_pbr", object(R"({
+            "request": { "action": "audit-level", "levelPath": "level.jkl" }
+        })"));
+        check(mcpJkgmAudit.find("ok") && mcpJkgmAudit.find("ok")->boolean
+                && mcpJkgmAudit.find("atlasBudget") != nullptr
+                && mcpJkgmAudit.find("lightBudget") != nullptr,
+            "sed_jkgm_pbr audits level modern graphics budgets");
+
+        // Non-scaffold jkgm-pbr refuses output arg; scaffold refuses absolute textureSubdir & traversal stem
+        const auto mcpJkgmBadOut = call("sed_jkgm_pbr", object(R"({
+            "request": { "action": "audit-level", "levelPath": "level.jkl" },
+            "output": "should_not_accept"
+        })"), true);
+        check(mcpJkgmBadOut.find("exitCode") && mcpJkgmBadOut.find("exitCode")->number == 2.0,
+            "sed_jkgm_pbr audit-level rejects unexpected output argument");
+
+        const fs::path mcpEsc = g_workspace.parent_path() / "outside" / "jkgm_escape";
+        const auto mcpJkgmAbsSub = call("sed_jkgm_pbr", object(
+            R"({"request":{"action":"scaffold","matPath":"sky_resampled.mat","textureSubdir":")"
+            + mcpEsc.generic_string() + R"("},"output":"jkgm_sandbox"})"), true);
+        check(mcpJkgmAbsSub.find("exitCode") && mcpJkgmAbsSub.find("exitCode")->number == 2.0
+                && !fs::exists(mcpEsc),
+            "sed_jkgm_pbr scaffold refuses absolute textureSubdir and writes nothing outside workspace");
+
+        const auto mcpJkgmTravStem = call("sed_jkgm_pbr", object(R"({
+            "request": { "action": "scaffold", "matPath": "sky_resampled.mat", "stem": "../../../outside_stem" },
+            "output": "jkgm_sandbox"
+        })"), true);
+        check(mcpJkgmTravStem.find("exitCode") && mcpJkgmTravStem.find("exitCode")->number == 2.0
+                && !fs::exists(g_workspace.parent_path() / "outside_stem_albedo.png"),
+            "sed_jkgm_pbr scaffold refuses traversal stem and preserves MCP workspace sandbox");
     }
 }
 } // namespace

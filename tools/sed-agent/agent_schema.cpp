@@ -1,6 +1,7 @@
 #include "agent_lightmap_bake.hpp"
 #include "agent_model_native.hpp"
 #include "agent_map_requirements.hpp"
+#include "agent_modern_gfx.hpp"
 #include "agent_player_view.hpp"
 #include "agent_coop_mp_verify.hpp"
 #include "agent_engine_bundle.hpp"
@@ -1392,7 +1393,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
 {
     static const std::vector<AgentCommandDescriptor> commands{
         { "help", "red-agent help", "List principal CLI invocation forms and exit codes." },
-        { "schema", "red-agent schema [commands|patch|campaign-check|dependencies|cog-links|map-requirements|package-plan|package-apply|jo-ja-inspect|jo-ja-plan|jo-ja-apply|mat-create|cmp-create|model-native|model-native-inspect|model-import|archive-create|snapshot|overview|<operation>]", "Discover command names or standalone request/operation JSON Schemas without a level; no topic retains the legacy inventory." },
+        { "schema", "red-agent schema [commands|patch|campaign-check|dependencies|cog-links|map-requirements|package-plan|package-apply|jo-ja-inspect|jo-ja-plan|jo-ja-apply|mat-create|cmp-create|model-native|model-native-inspect|model-import|archive-create|snapshot|overview|fog-author|jkgm-pbr|<operation>]", "Discover command names or standalone request/operation JSON Schemas without a level; no topic retains the legacy inventory." },
         { "inspect", "red-agent inspect <level> [--mots-pickups]", "Read identity and counts, or inspect candidate MotS Force pickup mappings." },
         { "query", "red-agent query <level> <query.json|-> [--runtime-profile retail|openjkdf2-mots-fixes|jkweb]", "Read bounded record pages, JK/MotS thingCensus groups, thingModelSector extents, renderBudget frame and map capacity (retail by default, optional openjkdf2-mots-fixes or jkweb), thingLights places in the engine's 32-light frame list, structural portalRoutes or declared progressionRoutes from one saved revision." },
         { "select", "red-agent select <level> <select.json|->", "Resolve a spatial target or revision-bound selection token." },
@@ -1438,7 +1439,9 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "cog-run", "red-agent cog-run <request.json|->", "Run compiled COGs on a simulated clock against a stand-in world built from a level: activate, enter, cross, damage and message events in, a timed log of messages, verbs, prints and arrivals out, with the things that moved. Over a hundred common verbs are simulated; the rest are logged as not simulated. Nothing is written." },
         { "mat-inspect", "red-agent mat-inspect <file.mat>", "Inspect MAT format, cels and mipmap metadata, with a notice for a mip chain the retail engine cannot hold." },
         { "mat-export-png", "red-agent mat-export-png <file.mat> <new-output.png> [cel] [palette.cmp]", "Decode one MAT cel to PNG using an optional palette." },
-        { "mat-create", "red-agent mat-create <request.json|-> <new-output.mat>", "Create a MAT from 1 to 16 captured PNG/JPEG cels: indexed8 with optional color key and CMP, or opaque rgb565." },
+        { "mat-create", "red-agent mat-create <request.json|-> <new-output.mat>", "Create a MAT up to 2048x2048 from 1 to 16 captured PNG/JPEG cels: indexed8 with optional color key and CMP, opaque rgb565, or 1-bit alpha-cutout argb1555." },
+        { "fog-author", "red-agent fog-author <request.json|-> [new-output.json]", "Validate, level-aware scaffold, and evaluate OpenJKDF2-MotS-Fixes per-level depth fog (misc/fog.json, schemaVersion 1)." },
+        { "jkgm-pbr", "red-agent jkgm-pbr <request.json|-> [output-dir]", "Validate JKGM PBR metadata.json + OpenGL +Y normal maps, compute exact jkgm.cpp replaces_signatures MD5s, audit levels for Modern Graphics Phases 1-3, and scaffold 8-bit MAT+CMP PBR PNG packs." },
         { "cmp-create", "red-agent cmp-create <request.json|-> <new-output.cmp>", "Create a tinted colormap from a captured master CMP and an RGB tint, for a sector's colormap in both renderers." },
         { "campaign-check", "red-agent campaign-check <request.json|->", "Check declared campaign handoffs and compare source receipts with a previous audit." },
         { "cmp-master-create", "red-agent cmp-master-create <request.json|-> <new-output.cmp>", "Create a level master colormap with new colours in the per-level palette slots, light and transparency tables made by the stock rules, every other entry kept." },
@@ -1576,7 +1579,7 @@ Json matCreateRequestSchema()
         { "name", described(Json::makeObject(), "Legacy ignored metadata; any JSON value remains accepted.") }
     }, { "path", "sha256" });
     const sed::assets::IndexedMatOptions defaults;
-    Json format = enumeration({ "indexed8", "rgb565" });
+    Json format = enumeration({ "indexed8", "rgb565", "argb1555" });
     format.set("default", Json::makeString("indexed8"));
     Json mipmaps = numeric(1, 4, true);
     mipmaps.set("default", Json::makeNumber(defaults.mipmaps));
@@ -1586,18 +1589,24 @@ Json matCreateRequestSchema()
     reserveIndexZero.set("default", Json::makeBool(!defaults.allowed[0]));
     Json guardEdges = array(enumeration({ "left", "right", "top", "bottom" }), 0, 4);
     guardEdges.set("uniqueItems", Json::makeBool(true));
-    Json side = parseJson(R"({"type":"integer","enum":[8,16,32,64,128,256,512,1024]})");
+    Json side = parseJson(R"({"type":"integer","enum":[8,16,32,64,128,256,512,1024,2048]})");
+    Json alphaThreshold = numeric(1, 255, true);
+    alphaThreshold.set("default", Json::makeNumber(128));
+    Json allowOversized = type("boolean");
+    allowOversized.set("default", Json::makeBool(false));
     Json result = object({
         { "schemaVersion", parseJson(R"({"type":"integer","const":1})") },
         { "cels", described(array(file, 1, 16), "Ordered captured PNG or baseline/extended-sequential JPEG images.") },
         { "format", std::move(format) },
-        { "palette", described(file, "Captured CMP palette, required for indexed8 (including omitted format) and forbidden for rgb565.") },
+        { "palette", described(file, "Captured CMP palette, required for indexed8 (including omitted format) and forbidden for rgb565/argb1555.") },
         { "mipmaps", std::move(mipmaps) },
         { "dither", described(std::move(dither), "Indexed8 only; Floyd-Steinberg error diffusion.") },
         { "reserveIndexZero", described(std::move(reserveIndexZero), "Indexed8 only; reserving palette index zero does not create transparency.") },
         { "colorKey", described(type("boolean"), "Indexed8 only. Use palette index zero for source alpha below 128; default false.") },
-        { "guardEdges", described(std::move(guardEdges), "With colorKey true, clear one texel along each chosen edge of every stored mip.") },
-        { "resize", described(tuple(std::move(side), 2), "Optional common output width and height; area-filter each cel before MAT conversion.") },
+        { "alphaThreshold", described(std::move(alphaThreshold), "ARGB1555 only. Source alpha strictly below alphaThreshold becomes transparent; default 128.") },
+        { "guardEdges", described(std::move(guardEdges), "With indexed8 colorKey true or format argb1555, clear one texel along each chosen edge of every stored mip.") },
+        { "allowOversizedMipChain", described(std::move(allowOversized), "Oversized MATs (max(width, height) > 256) default to 1 stored mip to satisfy OpenJKDF2 std3D_GetValidDimension 256-unit UV normalization; set true to keep requested mips with an advisory.") },
+        { "resize", described(tuple(std::move(side), 2), "Optional common output width and height (8..2048 power of two); area-filter each cel before MAT conversion.") },
         { "neutralGreys", described([] { Json n = type("boolean"); n.set("default", Json::makeBool(false)); return n; }(),
             "RGB565 only. Store every neutral source grey (R = G = B) as the nearest value that decodes neutral; "
             "independent rounding stores grey 87 as (90, 85, 90).") },
@@ -1617,24 +1626,32 @@ Json matCreateRequestSchema()
              "colour over its ellipse weighted strength*(1-d^2)^2; each fill sets its texels. Make the 16-bit MAT and an 8-bit "
              "twin of one name from the same request.") }
     }, { "cels" });
-    Json formatRule = condition(hasProperty("format", constant("rgb565")),
-        absent({ "palette", "dither", "reserveIndexZero", "colorKey", "guardEdges" }));
+    Json formatRule = condition(hasProperty("format", enumeration({ "rgb565", "argb1555" })),
+        absent({ "palette", "dither", "reserveIndexZero", "colorKey" }));
     formatRule.set("else", required({ "palette" }));
     allOf(result, std::move(formatRule));
+    allOf(result, condition(hasProperty("format", constant("rgb565")), absent({ "guardEdges", "alphaThreshold" })));
     allOf(result, condition(required({ "neutralGreys" }), hasProperty("format", constant("rgb565"))));
-    allOf(result, condition(required({ "guardEdges" }), hasProperty("colorKey", parseJson(R"({"const":true})"))));
+    allOf(result, condition(required({ "alphaThreshold" }), hasProperty("format", constant("argb1555"))));
+    Json guardAllowed = choice("anyOf", {
+        hasProperty("format", constant("argb1555")),
+        hasProperty("colorKey", parseJson(R"({"const":true})"))
+    });
+    allOf(result, condition(required({ "guardEdges" }), std::move(guardAllowed)));
     result.set("$schema", Json::makeString(std::string(kDialect)));
     result.set("title", Json::makeString("RED MAT creation request"));
     result.set("description", Json::makeString(
-        "Shared mat-create and sed_mat_create request for a new indexed8 or opaque RGB565 MAT. "
+        "Shared mat-create and sed_mat_create request for a new indexed8, opaque RGB565, or 1-bit alpha-cutout ARGB1555 MAT. "
         "schemaVersion remains optional; omitted format selects indexed8. Root and captured-file unknown fields "
-        "are refused. RGB565 refuses indexed options by presence, even false or null. "
-        "Alpha is ignored unless colorKey is true. Output path and optional MCP operationId are outside this request."));
+        "are refused. RGB565/ARGB1555 refuse indexed options by presence, even false or null. "
+        "Oversized MATs (512..2048px) default to 1 stored mip for std3D_GetValidDimension 256-unit UV stability. "
+        "Output path and optional MCP operationId are outside this request."));
     result.set("x-runtimeConstraints", Json::makeString(
         "The CLI caps request JSON at 1 MiB, each captured cel at 64 MiB and CMP input at 1 MiB; "
         "the GUI has separate admission budgets. File readability, actual source hash equality, supported image "
         "decoding and compatible cel dimensions are runtime checks. Without resize, all cels must already share "
-        "power-of-two dimensions from 8 through 1024. Actual mip count is clamped by the smallest 8-pixel side. "
+        "power-of-two dimensions from 8 through 2048. Oversized MATs (> 256px) default to 1 stored mip unless "
+        "allowOversizedMipChain is true. Actual mip count is clamped by the smallest 8-pixel side. "
         "The CLI currently reports a nonempty malformed digest as a runtime hash conflict, not a schema error. "
         "CLI paths retain ordinary filesystem semantics; MCP admits sources only inside its workspace or "
         "declared resource roots and restricts output to its workspace. The destination must be a fresh .mat; "
@@ -2000,7 +2017,12 @@ Json snapshotRequestSchema()
         { "renderProfile", renderProfileSchema() },
         { "thingMode", thingModeSchema() },
         { "playerStarts", playerStartsSchema() },
-        { "resourceArchives", archives() }
+        { "resourceArchives", archives() },
+        { "fogJson", described(choice("oneOf", { text(1), type("object") }),
+            "Optional OpenJKDF2-MotS-Fixes misc/fog.json path or inline document object to composite per-pixel depth fog over the software snapshot.") },
+        { "fogLevelKey", described(text(1), "Optional JKL basename key inside fogJson.levels (defaults to level basename or sole entry).") },
+        { "fogSector", described(numeric(-1, 2147483647, true), "Optional camera sector ID override for fogJson sector rules (defaults to containing sector).") },
+        { "fogUnderwater", described(type("boolean"), "Optional underwater override for fogJson evaluation (defaults to camera sector SECF_Underwater flag).") }
     }, { "width", "height" }, false);
     allOf(result, bakedRefusesFullbright());
     allOf(result, indexedProfileRules());
@@ -2715,6 +2737,14 @@ Json focusedSchema(const std::string& topic)
     if ( topic == "mat-create" )
     {
         return matCreateRequestSchema();
+    }
+    if ( topic == "fog-author" )
+    {
+        return fogAuthorRequestSchema();
+    }
+    if ( topic == "jkgm-pbr" )
+    {
+        return jkgmPbrRequestSchema();
     }
     if ( topic == "cmp-create" )
     {

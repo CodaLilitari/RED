@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 138 patch operations and 141 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 138 patch operations and 143 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -35,6 +35,8 @@ red-agent schema jo-ja-plan
 red-agent schema archive-create
 red-agent schema snapshot
 red-agent schema overview
+red-agent schema fog-author
+red-agent schema jkgm-pbr
 ```
 
 Each focused response is a standalone Draft 2020-12 JSON Schema. `commands` validates a command name and includes
@@ -43,8 +45,10 @@ exact positional usage and descriptions in `x-commands`; it does not claim a bod
 operation's required fields, nested objects, alternatives and bounds. `dependencies` returns the shared dependency
 request schema, also exposed as `dependencyRequestSchema` in the no-topic inventory. `package-plan` and
 `package-apply` return the same package request schema, including the legacy aliases, optional fields and effective
-option defaults. `mat-create` describes indexed8/RGB565 requests, captured files and format-conditional fields;
-see [material authoring](material_authoring.md#agent-and-mcp-requests) and
+option defaults. `mat-create` describes indexed8/RGB565/ARGB1555 requests (up to `2048×2048` with `std3D_GetValidDimension` 1-mip
+advisory), captured files and format-conditional fields; `fog-author` and `jkgm-pbr` describe OpenJKDF2 Modern Graphics
+per-level `misc/fog.json` and JKGM PBR sidecar requests; see [material authoring](material_authoring.md#agent-and-mcp-requests),
+[Modern Graphics authoring](modern_graphics_authoring.md), and
 [package request discovery](package_authoring.md#cli-and-mcp-request-discovery). `model-import` describes the
 OBJ/GLB request (captured source, material mappings with exactly one of `size` or `matFile`, placement and normal
 options, defaults), and `archive-create` the ordered captured entries and the entry-name rule; see
@@ -1228,7 +1232,7 @@ adds no command or tool. See [Thing light places](thing_light_budget.md).
 
 ### Level fog
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 141 CLI commands, and 139 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 143 CLI commands, and 141 named MCP tools** (`100%`
 CLI↔MCP parity). `fog-profile` (`sed_fog_profile`) plans and then publishes the `misc\fog.json` that gives a JK or
 MotS level distance fog in the OpenJKDF2-MotS-Fixes engine, from a level's own fog and other fog for water, heights,
 sectors or a layer. `fog-check` (`sed_fog_check`) reads an existing file by that engine's rules and reports what the
@@ -1237,7 +1241,7 @@ level gets, with the fog over distance at any place asked about. Both read the l
 
 ### Target engine profiles, budget profiling, and JKWeb/JKZone bundling
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 141 CLI commands, and 139 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 143 CLI commands, and 141 named MCP tools** (`100%`
 CLI↔MCP parity):
 
 - `engine-budget-audit` (`sed_engine_budget_audit`) audits `retail-jk`, `retail-mots`, `openjkdf2-mots-fixes`, and
@@ -1257,7 +1261,7 @@ CLI↔MCP parity):
 
 ### Online SP Co-op audit, 32-player MP flow and OpenJKDF2 MCP 1.3.0 verification
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 141 CLI commands, and 139 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 143 CLI commands, and 141 named MCP tools** (`100%`
 CLI↔MCP parity):
 
 - `coop-audit` (`sed_coop_audit`) checks JK/MotS levels against OpenJKDF2-MotS-Fixes Online SP Co-op contracts
@@ -1276,7 +1280,7 @@ CLI↔MCP parity):
 
 ### JKDF2 extended RGB / ARCHLIGHTING & per-surface lightmap-to-MAT baking (`LIGHT-03`)
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 141 CLI commands, and 139 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 143 CLI commands, and 141 named MCP tools** (`100%`
 CLI↔MCP parity):
 
 - `bake-lightmap-mat` (`sed_bake_lightmap_mat`) plans, applies, or losslessly restores (`--restore` via `sbak`)
@@ -1289,10 +1293,20 @@ CLI↔MCP parity):
   placed static 3DO meshes onto world geometry, and honors `extendedRgbLightingForJk` for JKDF2 RGB output.
   See [Lightmap-to-MAT baking](lightmap_mat_baking.md).
 
+### Modern Graphics authoring (`fog-author`, `jkgm-pbr`, ARGB1555 & high-res MATs)
+
+`red-agent` and `red-mcp` now expose **138 patch operations, 143 CLI commands, and 141 named MCP tools** (`100%`
+CLI↔MCP parity). `fog-author` (`sed_fog_author`) validates, scaffolds, and evaluates OpenJKDF2-MotS-Fixes
+`misc/fog.json` (`schemaVersion: 1`) profiles and `snapshot` (`sed_snapshot`) previews them via `fogJson`.
+`jkgm-pbr` (`sed_jkgm_pbr`) validates `jkgm/materials/<pack>/metadata.json` and OpenGL `+Y` normal maps, computes
+exact `jkgm.cpp` `replaces_signatures` MD5s, audits levels against `std3D_sceneInferPbrDefaults` and Vulkan/GL caps,
+and scaffolds 8-bit MAT+CMP pairs into PBR PNG packs with row-0 fullbright emissive extraction. `mat-create`
+(`sed_mat_create`) adds `format: "argb1555"` 1-bit cutouts and `8..2048` px support with `std3D_GetValidDimension`
+1-mip UV domain advisories. See [Modern Graphics authoring](modern_graphics_authoring.md).
+
 ### Player view audit
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 141 CLI commands, and 139 named MCP tools** (`100%`
-CLI↔MCP parity). `player-view-audit` (`sed_player_view_audit`) walks a JK or MotS level from its player starts and
+`player-view-audit` (`sed_player_view_audit`) walks a JK or MotS level from its player starts and
 reports what a player meets there: models they can see through or get inside, walls that do not stop them, pickups on
 one spot and stored light that is lost with distance. Run it after `validate` and before packaging, with the level's
 archives in `gobs`. See [Player view audit](player_view_audit.md).

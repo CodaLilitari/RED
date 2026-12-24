@@ -1879,6 +1879,27 @@ LevelFogWrite refuseWrite(std::string code, std::string message)
     return out;
 }
 
+// The text of a whole file. The engine must read back exactly what was asked for, which `asWritten` decides.
+template <typename AsWritten>
+LevelFogWrite writeRoot(const Node& root, const AsWritten& asWritten)
+{
+    LevelFogWrite out{};
+    writeNode(out.text, root, 0);
+    out.text.push_back('\n');
+    if ( out.text.size() > kLevelFogMaxFileBytes )
+    {
+        return refuseWrite("fogFileTooLarge", "the file would be larger than 4 MiB; the engine would ignore it");
+    }
+    const LevelFogDocument read = readLevelFogDocument(out.text);
+    if ( !read.loads || !asWritten(read) )
+    {
+        return refuseWrite("fogWriteMismatch",
+            "the engine would not read this fog back as written; the entry holds a value it cannot keep");
+    }
+    out.ok = true;
+    return out;
+}
+
 LevelFogBuild refuseBuild(std::string code, std::string message)
 {
     LevelFogBuild out{};
@@ -2148,6 +2169,27 @@ float levelFogFactor(const LevelFogState& state, const float distance) noexcept
         factor = 1.0f - std::exp(-(depth * depth));
     }
     return std::min(factor, state.maxOpacity);
+}
+
+LevelFogSurface levelFogSurface(const LevelFogEntry& entry, const std::string_view material, const bool skySurface)
+{
+    const std::string name = baseNameLower(material);
+    if ( std::binary_search(entry.excludeMaterials.begin(), entry.excludeMaterials.end(), name) )
+    {
+        return LevelFogSurface::Exempt;
+    }
+    return skySurface || std::binary_search(entry.skyMaterials.begin(), entry.skyMaterials.end(), name)
+        ? LevelFogSurface::Sky
+        : LevelFogSurface::Normal;
+}
+
+float levelFogFactor(const LevelFogState& state, const float distance, const LevelFogSurface surface) noexcept
+{
+    if ( !state.enabled || surface == LevelFogSurface::Exempt )
+    {
+        return 0.0f;
+    }
+    return surface == LevelFogSurface::Sky ? state.skyFogFactor : levelFogFactor(state, distance);
 }
 
 std::optional<float> levelFogDistanceForFactor(const LevelFogState& state, const float factor) noexcept
@@ -2809,24 +2851,26 @@ LevelFogWrite writeLevelFogDocument(const std::string_view levelKey, const Level
             member(*levels, key, entryNode(entry));
         }
     }
-    LevelFogWrite out{};
-    writeNode(out.text, root, 0);
-    out.text.push_back('\n');
-    if ( out.text.size() > kLevelFogMaxFileBytes )
+    LevelFogWrite out = writeRoot(root, [&](const LevelFogDocument& read)
     {
-        return refuseWrite("fogFileTooLarge", "the file would be larger than 4 MiB; the engine would ignore it");
-    }
-    // The engine must read back exactly what was asked for.
-    const LevelFogDocument check = readLevelFogDocument(out.text);
-    const auto found = check.levels.find(key);
-    if ( !check.loads || found == check.levels.end() || !(found->second == entry) )
-    {
-        return refuseWrite("fogWriteMismatch",
-            "the engine would not read this fog back as written; the entry holds a value it cannot keep");
-    }
-    out.ok = true;
-    out.replaced = replaced;
+        const auto found = read.levels.find(key);
+        return found != read.levels.end() && found->second == entry;
+    });
+    out.replaced = out.ok && replaced;
     return out;
+}
+
+LevelFogWrite writeLevelFogDocument(const std::map<std::string, LevelFogEntry>& levels)
+{
+    Node root = makeObject();
+    member(root, "schemaVersion", makeNumber("1"));
+    Node entries = makeObject();
+    for ( const auto& [key, entry] : levels )
+    {
+        member(entries, key, entryNode(entry));
+    }
+    member(root, "levels", std::move(entries));
+    return writeRoot(root, [&](const LevelFogDocument& read) { return read.levels == levels; });
 }
 
 } // namespace sed::level

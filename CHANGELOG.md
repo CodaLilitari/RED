@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **138 patch operations, 141 `red-agent` CLI commands and 139 `red-mcp` tools.**
+- **138 patch operations, 143 `red-agent` CLI commands and 141 `red-mcp` tools.**
 - **Thing light places.** The renderer keeps the lights of Things in a list of 32 a frame, and a lamp that comes
   after the 32nd lights nothing. OpenJKDF2-MotS-Fixes and JKWeb raised the sector and Thing limits and kept this
   one, so a large room full of lamps meets it first. The new `thingLights` collection of `query` (`sed_query`)
@@ -12,7 +12,7 @@
   distance fog of OpenJKDF2-MotS-Fixes: haze, water and height zones, and other fog for sectors or a whole layer. It
   refuses what that engine would clamp, drop or read differently. `fog-check` (`sed_fog_check`) reads an existing file
   by the engine's rules and says what a level gets: the file ignored for one comma, a field skipped for its capitals,
-  a sector key dropped, fog that jumps at a doorway. 141 `red-agent` CLI commands and 139 `red-mcp` tools; no editor
+  a sector key dropped, fog that jumps at a doorway. 143 `red-agent` CLI commands and 141 `red-mcp` tools; no editor
   menu yet. [Level fog](docs/level_fog.md)
 - **Unified target engine profiles, `STD3D_MAX_TEXTURES = 4096` profiler & 2D heatmap, and JKWeb/JKZone bundler.**
   - Added authoritative engine profile contracts for `retail-jk`, `retail-mots`, `openjkdf2-mots-fixes`, and `jkweb`
@@ -26,7 +26,7 @@
     reserved retail episode names, `<= 31`-char basenames, `HOST_TYPES`, `misc/cogstrings.uni`, `MOD_RESOURCE_DIRS`,
     excluded extensions, `MAX_PATH=127`/`MAX_DEPTH=8`/`MAX_MOD_FILES=50,000`, `1 GiB`/`2 GiB` caps, target-aware
     `misc/fog.json` and `jkgm/` bundling/stripping, `1 MiB` deflate P2P transfer estimates, and SHA-256 fingerprints)
-    alongside writable/mergeable `models.dat` and 3-field `sabers.dat`. 141 `red-agent` CLI commands and 139 `red-mcp`
+    alongside writable/mergeable `models.dat` and 3-field `sabers.dat`. 143 `red-agent` CLI commands and 141 `red-mcp`
     tools. [Target engine profiles and JKWeb/JKZone bundling](docs/target_engine_profiles.md)
 - **Online SP Co-op audit, 32-player MP flow audit, and OpenJKDF2 MCP 1.3.0 verification bridge.**
   - `coop-audit` (`sed_coop_audit`) audits JK/MotS levels against OpenJKDF2-MotS-Fixes `jkCoop` contracts
@@ -41,7 +41,7 @@
     **Tools > Engine Capture…** (`--gfx-preset` selector + **Export MCP 1.3.0 shot pack…**) emit deterministic
     `sed-engine-capture-v1` manifests and paired `classic`/`modern`/`ultra`/`pathtrace` verification plans and grade
     `.ppm.json` / `meanLuma8` / `allBlack` / `RENDERPROBE_JKGM_UPLOAD` / SHA-256 receipts.
-  - Registry now exposes 138 patch operations, 141 `red-agent` CLI commands, and 139 `red-mcp` tools (`100%` CLI↔MCP
+  - Registry now exposes 138 patch operations, 143 `red-agent` CLI commands, and 141 `red-mcp` tools (`100%` CLI↔MCP
     parity). [Co-op, MP flow, and OpenJKDF2 MCP verification](docs/coop_mp_and_mcp_verification.md)
 - **JKDF2 extended RGB / `ARCHLIGHTING` pipeline & per-surface ray-traced lightmap-to-MAT baking (`LIGHT-03`).**
   - Completed end-to-end `Level::extendedRgbLightingForJk` support across `arch_lighting`, `arch_authoring`,
@@ -55,8 +55,24 @@
     sky visibility, emissive radiance, and diffuse GI multiplied by base MAT albedo into content-addressed 16-bit
     `RGB565` `.mat` textures (enforcing 1 stored mip and `[0..256]` UV domain for `>256px` MATs, reporting
     `STD3D_MAX_TEXTURES = 4096` slot deltas, emitting optional RGBA8 PNG sidecars, and supporting lossless `--restore`
-    via `sbak`). 138 patch operations, 141 `red-agent` CLI commands, and 139 `red-mcp` tools.
+    via `sbak`). 138 patch operations, 143 `red-agent` CLI commands, and 141 `red-mcp` tools.
     [Lightmap-to-MAT baking](docs/lightmap_mat_baking.md)
+- **Modern Graphics authoring (`fog-author`, `jkgm-pbr`, ARGB1555 & high-res MATs).**
+  - Per-level depth fog (`misc/fog.json`): `fog-author` (`sed_fog_author`) makes a level's first fog from one of five
+    presets, with `skyMaterials` from its sky surfaces and `underwater` fields for its underwater sectors, and answers
+    what fog one camera state gets. `snapshot` (`sed_snapshot`) draws a file's fog into its picture with `fogJson`.
+    Both read the file the way `fog-check` does. The 3D view of the editor does not draw this fog yet.
+  - JKGM PBR sidecar pipeline (`jkgm/materials/<pack>/metadata.json`): `jkgm-pbr` (`sed_jkgm_pbr`) validates metadata
+    and OpenGL `+Y` tangent-space normal maps, computes exact `jkgm.cpp` `replaces_signatures` MD5 digests for 8-bit and
+    16-bit MATs, audits levels against `std3D_sceneInferPbrDefaults` misleading names, Vulkan Phase 3
+    `VK_RT_ATLAS_MAX_TILES = 1024`, sky-sun gating, and `16` RT shadow / `64` GL light caps, and scaffolds 8-bit MAT+CMP
+    textures into PBR PNG packs with row-0 fullbright emissive extraction and HDR `emissive_factor`.
+  - 16-bit ARGB1555 cutout & high-res (`512²–2048²`) MAT authoring: `mat-create` (`sed_mat_create`),
+    `buildArgb1555Mat`, and **Tools > Material Authoring** now write palette-free 1-bit cutout ARGB1555 MATs (with
+    alpha-weighted mips, `alphaThreshold`, and `guardEdges`) and support up to `2048×2048` textures while defaulting
+    `>256` px MATs to 1 stored mip with a `std3D_GetValidDimension` 256-unit UV domain advisory. 143 `red-agent` CLI
+    commands and 141 `red-mcp` tools.
+    [Modern Graphics authoring](docs/modern_graphics_authoring.md)
 - **Player view audit.** `player-view-audit` (`sed_player_view_audit`) checks a Jedi Knight or MotS level from the places
   a player can reach. It finds models they can see through or get inside, walls that do not stop them, pickups that
   share a spot and stored model light that is lost with distance. For MotS it also lists the Things that the original

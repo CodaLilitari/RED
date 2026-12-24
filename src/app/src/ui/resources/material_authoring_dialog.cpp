@@ -145,9 +145,16 @@ QImage previewImage(const std::uint8_t* pixels, const int width, const int heigh
         .scaled(256, 256, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
 
+enum class OutputFormat
+{
+    Indexed8,
+    Rgb565,
+    Argb1555
+};
+
 struct Prepared
 {
-    bool rgb565{};
+    OutputFormat format{ OutputFormat::Indexed8 };
     bool colorKey{};
     std::vector<Source> sources;
     std::optional<Source> paletteSource;
@@ -161,7 +168,7 @@ struct Prepared
 
 struct Request
 {
-    bool rgb565{};
+    OutputFormat format{ OutputFormat::Indexed8 };
     QStringList paths;
     QByteArray paletteBytes;
     QString palettePath;
@@ -201,9 +208,11 @@ std::shared_ptr<WorkResult> prepareMaterial(Request request, const detail::Previ
     {
         requireActive(guard);
         auto prepared = std::make_shared<Prepared>();
-        prepared->rgb565 = request.rgb565;
+        prepared->format = request.format;
+        const bool isIndexed = request.format == OutputFormat::Indexed8;
+        const bool isArgb1555 = request.format == OutputFormat::Argb1555;
         std::optional<assets::CmpPalette> palette;
-        if ( !request.rgb565 )
+        if ( isIndexed )
         {
             if ( !request.palettePath.isEmpty() )
             {
@@ -259,21 +268,39 @@ std::shared_ptr<WorkResult> prepareMaterial(Request request, const detail::Previ
             prepared->original.push_back(previewImage(decoded.rgba.data(), decoded.width, decoded.height));
             if ( request.resize )
             {
-                decoded = assets::resizeRgbaArea(decoded, request.width, request.height, request.options.colorKey);
+                decoded = assets::resizeRgbaArea(
+                    decoded, request.width, request.height, request.options.colorKey || isArgb1555);
             }
             cels.push_back(std::move(decoded));
             prepared->sources.push_back(std::move(source));
         }
         requireActive(guard);
-        prepared->material = request.rgb565 ? assets::buildRgb565Mat(cels, { request.options.mipmaps })
-                                           : assets::buildIndexedMat(cels, *palette, request.options);
+        if ( request.format == OutputFormat::Rgb565 )
+        {
+            prepared->material = assets::buildRgb565Mat(cels, { request.options.mipmaps });
+        }
+        else if ( isArgb1555 )
+        {
+            assets::Argb1555MatOptions argbOpts{};
+            argbOpts.mipmaps = request.options.mipmaps;
+            argbOpts.guardEdges = request.options.guardEdges;
+            prepared->material = assets::buildArgb1555Mat(cels, argbOpts);
+        }
+        else
+        {
+            prepared->material = assets::buildIndexedMat(cels, *palette, request.options);
+        }
         requireActive(guard);
         std::vector<std::byte> bytes(prepared->material.bytes.size());
         std::memcpy(bytes.data(), prepared->material.bytes.data(), bytes.size());
         const auto readback = assets::MatFile::parse(std::move(bytes), palette ? &*palette : nullptr);
         prepared->colorKey = readback.hasColorKey();
-        if ( readback.bitsPerPixel() != (request.rgb565 ? 16u : 8u) || readback.isTrueColor() != request.rgb565
-            || readback.hasColorKey() != request.options.colorKey
+        const unsigned expectedBpp = isIndexed ? 8u : 16u;
+        const bool expectedTrueColor = !isIndexed;
+        const bool expectedKey = isArgb1555 || (isIndexed && request.options.colorKey);
+        if ( readback.bitsPerPixel() != expectedBpp || readback.isTrueColor() != expectedTrueColor
+            || readback.hasColorKey() != expectedKey
+            || (isArgb1555 && readback.colorInfo().alphaBPP != 1u)
             || readback.celCount() != static_cast<int>(cels.size()) )
         {
             throw std::runtime_error("MAT readback did not match the prepared format and cels.");
@@ -355,6 +382,7 @@ public:
         format_->setObjectName(QStringLiteral("materialFormat"));
         format_->addItem(QStringLiteral("Indexed 8-bit (CMP palette)"), QStringLiteral("indexed8"));
         format_->addItem(QStringLiteral("RGB565 16-bit (no palette)"), QStringLiteral("rgb565"));
+        format_->addItem(QStringLiteral("ARGB1555 16-bit cutout (no palette)"), QStringLiteral("argb1555"));
         formatRow->addWidget(format_);
         formatRow->addStretch();
         layout->addLayout(formatRow);
@@ -584,7 +612,7 @@ private:
     {
         auto* widget = new QComboBox(&dialog_);
         widget->setObjectName(QString::fromLatin1(name));
-        for ( int value = 8; value <= 1024; value *= 2 )
+        for ( int value = 8; value <= 2048; value *= 2 )
         {
             widget->addItem(QString::number(value), value);
         }
@@ -617,7 +645,9 @@ private:
     }
     void updateActions()
     {
-        const bool indexed = format_->currentData().toString() == "indexed8";
+        const QString fmt = format_->currentData().toString();
+        const bool indexed = fmt == "indexed8";
+        const bool argb1555 = fmt == "argb1555";
         useProject_->setEnabled(indexed && !context_.paletteBytes.isEmpty());
         cmpPath_->setEnabled(indexed && !useProject_->isChecked());
         browseCmp_->setEnabled(indexed);
@@ -626,21 +656,38 @@ private:
         high_->setEnabled(indexed);
         const bool keyed = indexed && colorKey_->isChecked();
         colorKey_->setEnabled(indexed);
-        for ( QCheckBox* box : edgeGuards_ ) box->setEnabled(keyed);
+        for ( QCheckBox* box : edgeGuards_ ) box->setEnabled(keyed || argb1555);
         reserve_->setEnabled(indexed && !keyed);
         palette_->setEnabled(indexed);
-        if ( keyed )
+        QString warningText;
+        if ( argb1555 )
         {
-            warning_->setText(QStringLiteral("Alpha below 128 becomes transparent index zero. Visible texels use indices 1–255."));
+            warningText = QStringLiteral(
+                "Creates a 16-bit ARGB1555 1-bit alpha-cutout MAT without a palette. Source alpha below 128 becomes "
+                "transparent. Confirm ARGB1555 support in the target engine (OpenJKDF2 Modern Graphics supported).");
+        }
+        else if ( keyed )
+        {
+            warningText = QStringLiteral(
+                "Alpha below 128 becomes transparent index zero. Visible texels use indices 1–255.");
         }
         else
         {
-            warning_->setText(indexed
+            warningText = indexed
                 ? QStringLiteral("Creates an opaque 8-bit indexed MAT. Source alpha is ignored; reserving index zero "
                                  "does not create transparency.")
                 : QStringLiteral("Creates an opaque 16-bit RGB565 MAT without a palette. Source alpha is ignored. "
-                                 "Confirm RGB565 support in the target engine; retail JKDF2 compatibility is not assumed."));
+                                 "Confirm RGB565 support in the target engine; retail JKDF2 compatibility is not assumed.");
         }
+        if ( resize_->isChecked()
+            && (width_->currentData().toInt() > assets::kStd3DValidDimensionClamp
+                || height_->currentData().toInt() > assets::kStd3DValidDimensionClamp) )
+        {
+            warningText += QStringLiteral(
+                " Oversized dimensions (>256 px) default to 1 stored mip so OpenJKDF2 std3D_GetValidDimension "
+                "preserves the 256-unit UV domain.");
+        }
+        warning_->setText(warningText);
         preview_->setEnabled(!busy_ && !closed_);
         create_->setEnabled(!busy_ && !closed_ && prepared_ != nullptr);
         cancel_->setEnabled(busy_);
@@ -731,17 +778,21 @@ private:
             return;
         }
         Request request;
-        request.rgb565 = format_->currentData().toString() == "rgb565";
+        const QString fmt = format_->currentData().toString();
+        request.format = (fmt == "rgb565") ? OutputFormat::Rgb565
+            : (fmt == "argb1555") ? OutputFormat::Argb1555 : OutputFormat::Indexed8;
+        const bool isIndexed = request.format == OutputFormat::Indexed8;
+        const bool isArgb1555 = request.format == OutputFormat::Argb1555;
         for ( int i = 0; i < sources_->count(); ++i )
         {
             request.paths.push_back(sources_->item(i)->text());
         }
-        if ( !request.rgb565 && useProject_->isChecked() )
+        if ( isIndexed && useProject_->isChecked() )
         {
             request.paletteBytes = context_.paletteBytes;
             request.paletteName = context_.paletteName;
         }
-        else if ( !request.rgb565 )
+        else if ( isIndexed )
         {
             request.palettePath = cmpPath_->text();
         }
@@ -750,8 +801,8 @@ private:
         request.height = height_->currentData().toInt();
         request.options.mipmaps = mips_->value();
         request.options.dither = dither_->isChecked();
-        request.options.colorKey = !request.rgb565 && colorKey_->isChecked();
-        if ( request.options.colorKey )
+        request.options.colorKey = isIndexed && colorKey_->isChecked();
+        if ( request.options.colorKey || isArgb1555 )
         {
             request.options.guardEdges = { edgeGuards_[0]->isChecked(), edgeGuards_[1]->isChecked(),
                 edgeGuards_[2]->isChecked(), edgeGuards_[3]->isChecked() };
@@ -854,17 +905,33 @@ private:
             {
                 prepared_ = result->prepared;
                 const auto& report = prepared_->material.report;
+                const bool isIndexed = prepared_->format == OutputFormat::Indexed8;
+                const char* formatLabel = prepared_->format == OutputFormat::Rgb565
+                    ? "16-bit RGB565 opaque"
+                    : (prepared_->format == OutputFormat::Argb1555
+                          ? "16-bit ARGB1555 cutout"
+                          : (prepared_->colorKey ? "8-bit color-keyed" : "8-bit opaque"));
                 QString text = QStringLiteral("Cels: %1\nOutput: %2 × %3, %4\nMipmaps: %5\nColours used: "
                                               "%6\nMean error: %7\n")
                                    .arg(report.cels)
                                    .arg(report.width)
                                    .arg(report.height)
-                                   .arg(prepared_->rgb565 ? "16-bit RGB565 opaque" :
-                                       (prepared_->colorKey ? "8-bit color-keyed" : "8-bit opaque"))
+                                   .arg(formatLabel)
                                    .arg(report.mipmaps)
                                    .arg(report.coloursUsed)
                                    .arg(report.meanError, 0, 'g', 8);
-                if ( !prepared_->rgb565 )
+                if ( prepared_->format == OutputFormat::Argb1555 )
+                {
+                    text += QStringLiteral("Transparent texels: %1\n").arg(report.transparentTexels);
+                }
+                if ( report.oversizedDimension )
+                {
+                    text += QStringLiteral("UV domain: %1 × %2\nAdvisory: %3\n")
+                                .arg(report.uvDomainWidth)
+                                .arg(report.uvDomainHeight)
+                                .arg(QString::fromStdString(report.uvDomainAdvisory));
+                }
+                if ( isIndexed )
                 {
                     text += QStringLiteral("CMP: %1\nCMP SHA-256: %2\n")
                                 .arg(prepared_->paletteName)
@@ -875,7 +942,7 @@ private:
                     text += source.path + "\nSHA-256: " + QString::fromLatin1(source.hash.toHex()) + '\n';
                 }
                 report_->setPlainText(text);
-                if ( !prepared_->rgb565 )
+                if ( isIndexed )
                 {
                     palette_->setPixmap(QPixmap::fromImage(prepared_->palette.scaled(128, 128)));
                 }
