@@ -37,8 +37,9 @@ new main as it grew, and after every merge the files of `red/main` were compared
   marker, is a MotS level, because MotS levels without Arch lighting look like that. And `fog.json` has one reader,
   `src/core/src/level/level_fog.cpp`. New fog features belong on top of it.
 - **Every new command touches the same lists:** the command registry, schemas, MCP inventory, parity tests, build
-  lists and documents. Two branches that each add one meet in about ten files, and the totals in the documents have
-  to be counted again. A test compares two documents with the registry, so check the others by hand.
+  lists and documents. Two branches that each add one meet in about ten files. The totals of the registry now stand
+  once each in the README, the changelog, the agent workflow and the agent design. Keep it at that: they used to be
+  repeated in every section, and each repetition was one more conflict. A test checks the last two documents.
 - **The long window test needs the machine to itself.** `sed_app_main_window_tests` takes 10 to 15 minutes on Linux
   with software OpenGL and is stopped after 15. Three of its checks failed while a compiler ran on the same two-core
   machine, and passed without it.

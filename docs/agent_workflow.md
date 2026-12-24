@@ -1232,17 +1232,15 @@ adds no command or tool. See [Thing light places](thing_light_budget.md).
 
 ### Level fog
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 143 CLI commands, and 141 named MCP tools** (`100%`
-CLI↔MCP parity). `fog-profile` (`sed_fog_profile`) plans and then publishes the `misc\fog.json` that gives a JK or
-MotS level distance fog in the OpenJKDF2-MotS-Fixes engine, from a level's own fog and other fog for water, heights,
-sectors or a layer. `fog-check` (`sed_fog_check`) reads an existing file by that engine's rules and reports what the
+`fog-profile` (`sed_fog_profile`) plans and then publishes the `misc\fog.json` that gives a JK or MotS level distance
+fog in the OpenJKDF2-MotS-Fixes engine, from a level's own fog and other fog for water, heights, sectors or a layer.
+`fog-check` (`sed_fog_check`) reads an existing file by that engine's rules and reports what the
 level gets, with the fog over distance at any place asked about. Both read the level and never run the game. See
 [Level fog](level_fog.md).
 
 ### Target engine profiles, budget profiling, and JKWeb/JKZone bundling
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 143 CLI commands, and 141 named MCP tools** (`100%`
-CLI↔MCP parity):
+Two commands, and one option for several others:
 
 - `engine-budget-audit` (`sed_engine_budget_audit`) audits `retail-jk`, `retail-mots`, `openjkdf2-mots-fixes`, and
   `jkweb` budgets: exact `STD3D_MAX_TEXTURES = 4096` resident MAT mip slots (`sum(min(4, mipCount) * celCount)` across
@@ -1261,8 +1259,7 @@ CLI↔MCP parity):
 
 ### Online SP Co-op audit, 32-player MP flow and OpenJKDF2 MCP 1.3.0 verification
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 143 CLI commands, and 141 named MCP tools** (`100%`
-CLI↔MCP parity):
+Three commands and one patch operation:
 
 - `coop-audit` (`sed_coop_audit`) checks JK/MotS levels against OpenJKDF2-MotS-Fixes Online SP Co-op contracts
   (`episode.jk TYPE 1`, `NOEASY/NOMED/NOHARD` sync hygiene, `sithThing_AddSharedStarts` 32p ring,
@@ -1280,8 +1277,7 @@ CLI↔MCP parity):
 
 ### JKDF2 extended RGB / ARCHLIGHTING & per-surface lightmap-to-MAT baking (`LIGHT-03`)
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 143 CLI commands, and 141 named MCP tools** (`100%`
-CLI↔MCP parity):
+Two commands, and one option of `bakeLighting`:
 
 - `bake-lightmap-mat` (`sed_bake_lightmap_mat`) plans, applies, or losslessly restores (`--restore` via `sbak`)
   per-surface ray-traced irradiance (direct lights with 3DO blocker shadows, sky, emissive, diffuse GI) multiplied by
@@ -1295,9 +1291,7 @@ CLI↔MCP parity):
 
 ### Modern Graphics authoring (`fog-author`, `jkgm-pbr`, ARGB1555 & high-res MATs)
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 143 CLI commands, and 141 named MCP tools** (`100%`
-CLI↔MCP parity). `fog-author` (`sed_fog_author`) validates, scaffolds, and evaluates OpenJKDF2-MotS-Fixes
-`misc/fog.json` (`schemaVersion: 1`) profiles and `snapshot` (`sed_snapshot`) previews them via `fogJson`.
+`fog-author` (`sed_fog_author`) validates, scaffolds, and evaluates OpenJKDF2-MotS-Fixes `misc/fog.json` (`schemaVersion: 1`) profiles and `snapshot` (`sed_snapshot`) previews them via `fogJson`.
 `jkgm-pbr` (`sed_jkgm_pbr`) validates `jkgm/materials/<pack>/metadata.json` and OpenGL `+Y` normal maps, computes
 exact `jkgm.cpp` `replaces_signatures` MD5s, audits levels against `std3D_sceneInferPbrDefaults` and Vulkan/GL caps,
 and scaffolds 8-bit MAT+CMP pairs into PBR PNG packs with row-0 fullbright emissive extraction. `mat-create`
