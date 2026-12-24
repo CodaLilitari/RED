@@ -308,7 +308,8 @@ void campaignRoutes(const fs::path& outside)
 void catalogAndDiscovery()
 {
     const std::set<std::string> expected{
-        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_player_view_audit", "sed_ride_audit", "sed_model_lint",
+        "sed_discover", "sed_schema", "sed_inspect", "sed_statistics", "sed_level_metrics", "sed_craft_audit", "sed_player_view_audit", "sed_ride_audit", "sed_fog_check", "sed_fog_profile",
+        "sed_coop_audit", "sed_mp_flow_audit", "sed_openjkdf2_verify_plan", "sed_model_lint",
         "sed_uv_align_edge", "sed_carve_polygon", "sed_hollow_block", "sed_split_oversized_faces",
         "sed_light_loss_cuts", "sed_cog_wiring_graph", "sed_template_provenance", "sed_mat_convert_16bit", "sed_export_floorplan",
         "sed_thing_resize", "sed_surface_stamp_decal", "sed_bake_lightmap_mat", "sed_arch_bake", "sed_terrain_bake_atlas",
@@ -322,6 +323,7 @@ void catalogAndDiscovery()
         "sed_mission_script_assistant", "sed_retail_portal_hygiene",
         "sed_model_articulation_op", "sed_sky_panorama_op", "sed_gameplay_sight_jump", "sed_par_audio_op",
         "sed_level_structural_diff", "sed_export_level_glb",
+        "sed_engine_budget_audit", "sed_jkweb_bundle",
         "sed_lower_split_cogs", "sed_play_from_here", "sed_cog_trace_parse", "sed_model_dissolve",
         "sed_model_transplant_hierarchy", "sed_mat_recipe_compile", "sed_mat_batch_cmp", "sed_mat_fullbright", "sed_terrain_3do_tiles",
         "sed_cutscene_dialogue_script",
@@ -388,7 +390,9 @@ void catalogAndDiscovery()
              std::pair{ "campaign-check", "sed_campaign_check" }, std::pair{ "cmp-create", "sed_cmp_create" }, std::pair{ "cmp-master-create", "sed_cmp_master_create" },
              std::pair{ "archive-create", "sed_archive_create" }, std::pair{ "snapshot", "sed_snapshot" },
              std::pair{ "overview", "sed_overview" }, std::pair{ "jo-ja-plan", "sed_jo_ja_plan" },
-             std::pair{ "jo-ja-apply", "sed_jo_ja_apply" } } )
+             std::pair{ "jo-ja-apply", "sed_jo_ja_apply" },
+             std::pair{ "engine-budget-audit", "sed_engine_budget_audit" },
+             std::pair{ "jkweb-bundle", "sed_jkweb_bundle" } } )
     {
         Json argument = Json::makeObject(); argument.set("topic", Json::makeString(topic));
         const auto focused = call("sed_schema", argument);
@@ -1573,6 +1577,120 @@ void communityParityRoutes()
                 "sed_ride_audit keeps the game's files inside the admitted roots");
         }
 
+        // The thingLights query goes through sed_query like any other collection.
+        {
+            const std::string lightsText = R"({"schemaVersion":1,"collection":"thingLights","yawSteps":4,"pitchDegrees":[0]})";
+            const auto lightsFile = g_workspace / "thing_lights_query.json";
+            writeFile(lightsFile, lightsText);
+            const auto mcpLights = call("sed_query", requestArgs("level.jkl", object(lightsText)));
+            const auto cliLights = sed_agent::runCommand("query", { (g_workspace / "level.jkl").string(), lightsFile.string() });
+            check(sed_agent::toJsonString(mcpLights) == sed_agent::toJsonString(cliLights)
+                    && stringField(mcpLights, "collection") == "thingLights" && mcpLights.find("sources") != nullptr,
+                "sed_query thingLights matches CLI query output byte-for-byte");
+            (void)call("sed_query", requestArgs("level.jkl", object(R"({"collection":"thingLights","reserve":99})")), true);
+        }
+
+        // sed_fog_profile and sed_fog_check: plan parity, a reviewed publish, check parity, and files kept in the workspace
+        const std::string fogRequestText =
+            R"({"schemaVersion":1,"fog":{"color":[176,190,214],"start":-1.5,"end":40},"sectorGroups":[{"sectors":[0],"end":9}]})";
+        const auto fogRequestFile = g_workspace / "fog_request.json";
+        writeFile(fogRequestFile, fogRequestText);
+        Json fogArgs = requestArgs("level.jkl", object(fogRequestText));
+        const auto mcpFogPlan = call("sed_fog_profile", fogArgs);
+        const auto cliFogPlan = sed_agent::runCommand("fog-profile", { (g_workspace / "level.jkl").string(), fogRequestFile.string() });
+        check(sed_agent::toJsonString(mcpFogPlan) == sed_agent::toJsonString(cliFogPlan)
+                && mcpFogPlan.find("text") != nullptr && !fs::exists(g_workspace / "fog_out.json"),
+            "sed_fog_profile plan matches CLI fog-profile output byte-for-byte and writes nothing");
+        fogArgs.set("output", Json::makeString("fog_out.json"));
+        fogArgs.set("expectedOutputSha256", Json::makeString(stringField(cliFogPlan, "outputSha256")));
+        const auto publishedFog = call("sed_fog_profile", fogArgs);
+        check(fs::exists(g_workspace / "fog_out.json")
+                && sed_agent::sha256Hex(sed_agent::readFileBytes(g_workspace / "fog_out.json"))
+                    == stringField(cliFogPlan, "outputSha256")
+                && sed_agent::readFileBytes(g_workspace / "fog_out.json") == stringField(cliFogPlan, "text"),
+            "sed_fog_profile publishes the reviewed bytes");
+        (void)call("sed_fog_profile", fogArgs, true);
+        Json fogHalf = requestArgs("level.jkl", object(fogRequestText));
+        fogHalf.set("output", Json::makeString("fog_half.json"));
+        (void)call("sed_fog_profile", fogHalf, true);
+        (void)call("sed_fog_profile", object(R"({"path":"level.jkl"})"), true);
+        (void)call("sed_fog_profile", object(R"({"path":"level.jkl","request":[]})"), true);
+        Json fogCheckArgs = object(R"({"path":"level.jkl","fog":"fog_out.json"})");
+        const auto mcpFogCheck = call("sed_fog_check", fogCheckArgs);
+        const auto cliFogCheck = sed_agent::runCommand(
+            "fog-check", { (g_workspace / "level.jkl").string(), (g_workspace / "fog_out.json").string() });
+        check(sed_agent::toJsonString(mcpFogCheck) == sed_agent::toJsonString(cliFogCheck)
+                && mcpFogCheck.find("fogs") != nullptr && mcpFogCheck.find("engine") != nullptr,
+            "sed_fog_check matches CLI fog-check output byte-for-byte");
+        fogCheckArgs.set("request", object(R"({"probes":[{"sector":0}],"distances":[4,16]})"));
+        const auto fogCheckRequestFile = g_workspace / "fog_check_request.json";
+        writeFile(fogCheckRequestFile, R"({"probes":[{"sector":0}],"distances":[4,16]})");
+        const auto mcpFogProbe = call("sed_fog_check", fogCheckArgs);
+        const auto cliFogProbe = sed_agent::runCommand("fog-check",
+            { (g_workspace / "level.jkl").string(), (g_workspace / "fog_out.json").string(), fogCheckRequestFile.string() });
+        check(sed_agent::toJsonString(mcpFogProbe) == sed_agent::toJsonString(cliFogProbe)
+                && mcpFogProbe.object.at("probes").array.size() == 1,
+            "sed_fog_check passes its request on");
+        (void)call("sed_fog_check", object(R"({"path":"level.jkl"})"), true);
+        (void)call("sed_fog_check", object(R"({"path":"level.jkl","fog":"fog_out.json","request":[]})"), true);
+        (void)call("sed_fog_check", object(R"({"path":"level.jkl","fog":"fog_out.json","request":{"unknown":1}})"), true);
+        {
+            const auto away = (g_workspace.parent_path() / "outside.json").string();
+            Json outsideFog = object(R"({"path":"level.jkl"})");
+            outsideFog.set("fog", Json::makeString(away));
+            check(stringField(call("sed_fog_check", outsideFog, true), "code") == "outsideWorkspace",
+                "sed_fog_check keeps the fog file inside the workspace");
+            Json mergeRequest = object(fogRequestText);
+            mergeRequest.set("mergeFrom", Json::makeString(away));
+            check(stringField(call("sed_fog_profile", requestArgs("level.jkl", mergeRequest), true), "code") == "outsideWorkspace",
+                "sed_fog_profile keeps mergeFrom inside the workspace");
+            Json outsideOut = requestArgs("level.jkl", object(fogRequestText));
+            outsideOut.set("output", Json::makeString(away));
+            outsideOut.set("expectedOutputSha256", Json::makeString(stringField(cliFogPlan, "outputSha256")));
+            check(stringField(call("sed_fog_profile", outsideOut, true), "code") == "outsideWorkspace",
+                "sed_fog_profile keeps its output inside the workspace");
+        }
+
+        // PR4 CLI <-> MCP byte-for-byte parity & workspace confinement (coop-audit, mp-flow-audit, openjkdf2-verify-plan)
+        const auto mcpCoop = call("sed_coop_audit", object(R"({"path":"level.jkl"})"));
+        const auto cliCoop = sed_agent::runCommand("coop-audit", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpCoop) == sed_agent::toJsonString(cliCoop)
+                && mcpCoop.find("sharedStarts") != nullptr && mcpCoop.find("respawnProbes") != nullptr,
+            "sed_coop_audit matches CLI coop-audit byte-for-byte");
+        {
+            Json outsideEp = Json::makeObject();
+            outsideEp.set("episodePath", Json::makeString((g_workspace.parent_path() / "outside.jk").string()));
+            check(stringField(call("sed_coop_audit", requestArgs("level.jkl", outsideEp), true), "code")
+                    == "outsideWorkspace",
+                "sed_coop_audit keeps episodePath inside the workspace");
+        }
+
+        const auto mcpMpFlow = call("sed_mp_flow_audit", object(R"({"path":"level.jkl"})"));
+        const auto cliMpFlow = sed_agent::runCommand("mp-flow-audit", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpMpFlow) == sed_agent::toJsonString(cliMpFlow)
+                && mcpMpFlow.find("losMatrix") != nullptr && mcpMpFlow.find("portalHopMatrix") != nullptr,
+            "sed_mp_flow_audit matches CLI mp-flow-audit byte-for-byte");
+        {
+            Json outsideCs = Json::makeObject();
+            outsideCs.set("cogStringsPath", Json::makeString((g_workspace.parent_path() / "outside.uni").string()));
+            check(stringField(call("sed_mp_flow_audit", requestArgs("level.jkl", outsideCs), true), "code")
+                    == "outsideWorkspace",
+                "sed_mp_flow_audit keeps cogStringsPath inside the workspace");
+        }
+
+        const auto mcpVerify = call("sed_openjkdf2_verify_plan", object(R"({"path":"level.jkl"})"));
+        const auto cliVerify = sed_agent::runCommand("openjkdf2-verify-plan", { (g_workspace / "level.jkl").string() });
+        check(sed_agent::toJsonString(mcpVerify) == sed_agent::toJsonString(cliVerify)
+                && mcpVerify.find("plan") != nullptr,
+            "sed_openjkdf2_verify_plan matches CLI openjkdf2-verify-plan byte-for-byte");
+        {
+            Json outsideFog = Json::makeObject();
+            outsideFog.set("fogJsonPath", Json::makeString((g_workspace.parent_path() / "fog.json").string()));
+            check(stringField(call("sed_openjkdf2_verify_plan", requestArgs("level.jkl", outsideFog), true), "code")
+                    == "outsideWorkspace",
+                "sed_openjkdf2_verify_plan keeps fogJsonPath inside the workspace");
+        }
+
         // Batch A + Batch B CLI <-> MCP parity routes
         const auto mcpCogWiring = call("sed_cog_wiring_graph", object(R"({"path":"level.jkl"})"));
         const auto cliCogWiring = sed_agent::runCommand("cog-wiring-graph", { (g_workspace / "level.jkl").string() });
@@ -2111,6 +2229,37 @@ void communityParityRoutes()
                 && mcpGlb.find("outputBytes")->number > 32
                 && fs::exists(g_workspace / "scene.glb"),
             "sed_export_level_glb exports self-contained binary glTF 2.0 (.glb)");
+
+        const auto mcpBudget = call("sed_engine_budget_audit", object(R"({
+            "path": "level.jkl",
+            "request": { "engineProfile": "jkweb", "heatmapWidth": 128, "heatmapHeight": 128 },
+            "output": "budget_heatmap.png"
+        })"));
+        check(mcpBudget.find("ok") && mcpBudget.find("ok")->boolean
+                && stringField(mcpBudget, "engineProfile") == "jkweb"
+                && fs::exists(g_workspace / "budget_heatmap.png"),
+            "sed_engine_budget_audit profiles target budgets and renders heatmap PNG");
+
+        writeFile(g_workspace / "bundle_res.gob", sed::assets::buildGobBytes({
+            { "mat/scaffold.mat", "MAT" },
+            { "misc/cmp/scaffold.cmp", "CMP" },
+        }));
+        const auto mcpBundle = call("sed_jkweb_bundle", object(R"({
+            "path": "level.jkl",
+            "request": {
+                "mode": "episode",
+                "engineProfile": "jkweb",
+                "outputBasename": "mcp_arena",
+                "autoGenerateCogStrings": true,
+                "episode": { "episodeTitle": "MCP Arena", "episodeType": 2 },
+                "archives": ["bundle_res.gob"]
+            },
+            "output": "mcp_arena.gob"
+        })"));
+        check(mcpBundle.find("ok") && mcpBundle.find("ok")->boolean
+                && mcpBundle.find("canBuild")->boolean
+                && fs::exists(g_workspace / "mcp_arena.gob"),
+            "sed_jkweb_bundle validates and writes JKWeb episode GOB");
 
         // PR 1: sed_bake_lightmap_mat (plan -> apply -> restore) & sed_arch_bake parity.
         {

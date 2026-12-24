@@ -6,6 +6,9 @@
 #include "agent_basic_operations.hpp"
 #include "agent_parity_operations.hpp"
 #include "agent_player_view.hpp"
+#include "agent_coop_mp_verify.hpp"
+#include "agent_engine_bundle.hpp"
+#include "agent_level_fog.hpp"
 #include "agent_race_operations.hpp"
 #include "agent_ride_audit.hpp"
 #include "agent_road_operations.hpp"
@@ -3149,6 +3152,11 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
         {
             applyImportTemplatesOp(level, op, request, i, templateReports);
         }
+        else if ( name->str == "repairCoopReadiness" )
+        {
+            const auto repairOpts = parseRepairCoopReadinessOp(op);
+            (void)sed::level::repairCoopReadiness(level, repairOpts);
+        }
         else
         {
             fail(kExitUsage, "unsupported operation '" + name->str + "'");
@@ -3538,7 +3546,7 @@ Json cmdInspect(const std::vector<std::string>& args)
 Json cmdQuery(const std::vector<std::string>& args)
 {
     if (args.size() != 2 && (args.size() != 4 || args[2] != "--runtime-profile"))
-        fail(kExitUsage, "query requires <level> <request.json|-> [--runtime-profile retail|jkweb]");
+        fail(kExitUsage, "query requires <level> <request.json|-> [--runtime-profile retail|openjkdf2-mots-fixes|jkweb]");
     Json request = readRequestFile(levelPath(args[1]));
     if (!request.isObject()) fail(kExitUsage, "query request must be a JSON object");
     const Json* coll = request.find("collection");
@@ -7403,6 +7411,14 @@ sed::level::PackageRequest parsePackageRequest(
     }
     if (auto ext = optionalString(req, "archiveExtension"))
         core.archiveExtension = lower(*ext);
+    if (const Json* ep = req.find("engineProfile"))
+    {
+        const sed::ProjectType inferredGame = (core.archiveExtension == ".goo")
+            ? sed::ProjectType::MOTS : sed::ProjectType::JKDF2;
+        core.engineProfile = parseEngineProfileField(*ep, inferredGame, "package-plan");
+    }
+    if (auto bn = optionalString(req, "outputBasename"))
+        core.outputBasename = *bn;
     return core;
 }
 
@@ -7995,7 +8011,7 @@ Json cmdCraftAudit(const std::vector<std::string>& args)
             (void)value;
             if ( key != "schemaVersion" && key != "inputSha256" && key != "mode"
                 && key != "resourceRoots" && key != "gobs" && key != "episodePath"
-                && key != "maxLightTargets" )
+                && key != "maxLightTargets" && key != "engineProfile" )
             {
                 fail(kExitUsage, "Unknown field '" + key + "' in craft-audit request");
             }
@@ -8020,6 +8036,10 @@ Json cmdCraftAudit(const std::vector<std::string>& args)
             || std::floor(mlt->number) != mlt->number || mlt->number < 1 || mlt->number > 64 )
             fail(kExitUsage, "'maxLightTargets' must be an integer in 1..64");
         opts.maxLightTargets = static_cast<std::size_t>(mlt->number);
+    }
+    if ( const Json* ep = request.find("engineProfile") )
+    {
+        opts.engineProfile = parseEngineProfileField(*ep, doc.level.kind, "craft-audit");
     }
 
     sed::assets::ResourceLocator locator;
@@ -8199,6 +8219,7 @@ Json cmdCraftAudit(const std::vector<std::string>& args)
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("craft-audit"));
     out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("engineProfile", Json::makeString(std::string(sed::level::engineProfileName(audit.effectiveEngineProfile))));
     out.set("craftScore", Json::makeNumber(static_cast<double>(audit.craftScore)));
     out.set("grade", Json::makeString(audit.grade));
     out.set("multiplayer", Json::makeBool(audit.multiplayer));
@@ -9344,6 +9365,171 @@ Json cmdPlayerViewAudit(const std::vector<std::string>& args)
     Json out = playerViewReportJson(sed::level::auditPlayerView(doc.level, parsed.options), doc.level, parsed);
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("player-view-audit"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    return out;
+}
+
+// The engine ignores a fog.json over 4 MiB. Twice that is read, so the check can say so instead of failing to open it.
+constexpr std::size_t kMaxLevelFogReadBytes = 8u * 1024u * 1024u;
+
+void requireLevelFogGame(const OpenedDocument& doc, const char* command)
+{
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "levelFogUnsupportedGame",
+            std::string(command) + " is for Jedi Knight and Mysteries of the Sith levels: only their OpenJKDF2 engine reads fog.json");
+}
+
+Json cmdFogCheck(const std::vector<std::string>& args)
+{
+    if ( args.size() < 2 || args.size() > 3 )
+        fail(kExitUsage, "fog-check requires <level> <fog.json> [request.json|-]");
+    const Json request = args.size() == 3 ? readRequest(args[2]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "fog-check request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    requireLevelFogGame(doc, "fog-check");
+    const std::string fogText = readFileBytes(args[1], kMaxLevelFogReadBytes);
+    Json out = levelFogCheckJson(doc.level, fs::path(args[0]).filename().string(), fogText, request);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("fog-check"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("fogSha256", Json::makeString(sha256Hex(fogText)));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    return out;
+}
+
+Json cmdFogProfile(const std::vector<std::string>& args)
+{
+    if ( args.size() != 2 && args.size() != 4 )
+        fail(kExitUsage, "fog-profile requires <level> <request.json|-> [expected-output-sha256 new-output.json]");
+    const bool apply = args.size() == 4;
+    std::string expected;
+    if ( apply )
+    {
+        expected = lower(args[2]);
+        if ( expected.size() != 64 || !std::all_of(expected.begin(), expected.end(),
+                [](const char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }) )
+            fail(kExitUsage, "fog-profile expected output SHA-256 must be 64 hexadecimal characters");
+        if ( extensionOf(args[3]) != ".json" )
+            fail(kExitUsage, "fog-profile output must end in .json");
+    }
+    const Json request = readRequest(args[1]);
+    if ( !request.isObject() ) fail(kExitUsage, "fog-profile request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    requireLevelFogGame(doc, "fog-profile");
+
+    std::optional<std::string> existing{};
+    const Json* mergeHash = request.find("mergeFromSha256");
+    if ( const auto source = levelFogMergeSource(request) )
+    {
+        existing = readFileBytes(*source, kMaxLevelFogReadBytes);
+        if ( mergeHash )
+        {
+            if ( mergeHash->type != Json::Type::String ) fail(kExitUsage, "mergeFromSha256 must be a string");
+            if ( lower(mergeHash->str) != sha256Hex(*existing) )
+                failCoded(kExitConflict, "levelFogMergeSourceChanged",
+                    "mergeFromSha256 does not match the existing fog.json (stale request)");
+        }
+    }
+    else if ( mergeHash )
+    {
+        fail(kExitUsage, "mergeFromSha256 needs mergeFrom");
+    }
+
+    LevelFogProfilePlan plan = levelFogProfilePlan(doc.level, fs::path(args[0]).filename().string(), request, existing);
+    const std::string outputHash = sha256Hex(plan.text);
+    if ( apply && expected != outputHash )
+        failCoded(kExitConflict, "levelFogPlanMismatch", "Reviewed fog.json does not match; plan again");
+    Json out = std::move(plan.report);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("fog-profile"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    if ( existing ) out.set("mergeFromSha256", Json::makeString(sha256Hex(*existing)));
+    out.set("outputSha256", Json::makeString(outputHash));
+    if ( apply )
+    {
+        checkNewOutputTarget(args[0], args[3], true);
+        writeNewFileAtomic(args[3], plan.text);
+        out.set("output", Json::makeString(pathForDiagnostic(fs::path(args[3]))));
+    }
+    out.set("published", Json::makeBool(apply));
+    return out;
+}
+
+Json cmdCoopAudit(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 2 )
+        fail(kExitUsage, "coop-audit requires <level> [request.json|-]");
+    const Json request = args.size() == 2 ? readRequest(args[1]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "coop-audit request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "coopAuditUnsupportedGame",
+            "coop-audit supports Jedi Knight and Mysteries of the Sith levels only");
+
+    auto parsed = parseCoopAuditRequest(request);
+    const auto templates = loadOptionalTemplatesFromRequest(request);
+    bool hasResources = false;
+    const auto resources = buildOptionalResourceLocator(request, hasResources);
+    parsed.options.templates = &templates;
+    parsed.options.resources = hasResources ? &resources : nullptr;
+    Json out = coopAuditReportJson(sed::level::auditCoopReadiness(doc.level, parsed.options), parsed.limit);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("coop-audit"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    return out;
+}
+
+Json cmdMpFlowAudit(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 2 )
+        fail(kExitUsage, "mp-flow-audit requires <level> [request.json|-]");
+    const Json request = args.size() == 2 ? readRequest(args[1]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "mp-flow-audit request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "mpFlowUnsupportedGame",
+            "mp-flow-audit supports Jedi Knight and Mysteries of the Sith levels only");
+
+    auto parsed = parseMpFlowAuditRequest(request);
+    const auto templates = loadOptionalTemplatesFromRequest(request);
+    parsed.options.templates = &templates;
+    Json out = mpFlowAuditReportJson(sed::level::auditMpFlow(doc.level, parsed.options), parsed.limit);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("mp-flow-audit"));
+    out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
+    return out;
+}
+
+Json cmdOpenJkdf2VerifyPlan(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 2 )
+        fail(kExitUsage, "openjkdf2-verify-plan requires <level> [request.json|-]");
+    const Json request = args.size() == 2 ? readRequest(args[1]) : Json::makeObject();
+    if ( !request.isObject() ) fail(kExitUsage, "openjkdf2-verify-plan request must be a JSON object");
+    checkSchemaVersion(request);
+    const auto doc = openDocument(args[0]);
+    checkRevision(doc, request);
+    if ( doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS )
+        failCoded(kExitRefusal, "openjkdf2VerifyUnsupportedGame",
+            "openjkdf2-verify-plan supports Jedi Knight and Mysteries of the Sith levels only");
+
+    const auto parsed = parseOpenJkdf2VerifyRequest(request);
+    const auto plan = sed::level::buildOpenJkdf2VerifyPlan(doc.level, parsed.options);
+    Json out = openJkdf2VerifyPlanJson(plan, parsed);
+    out.set("ok", Json::makeBool(true));
+    out.set("command", Json::makeString("openjkdf2-verify-plan"));
     out.set("inputSha256", Json::makeString(doc.inputSha256));
     out.set("game", Json::makeString(doc.level.kind == sed::ProjectType::MOTS ? "mots" : "jk"));
     return out;
@@ -11712,6 +11898,10 @@ Json cmdAuditRuntimeHeadroom(const std::vector<std::string>& args)
     if ( request.find("minDynamicHeadroom") ) opts.minDynamicHeadroom = static_cast<std::size_t>(std::max<std::int32_t>(0, int32Field(request, "minDynamicHeadroom", 0)));
 
     const auto doc = openDocument(inputPath);
+    if ( const Json* ep = request.find("engineProfile") )
+    {
+        opts.engineProfile = parseEngineProfileField(*ep, doc.level.kind, "audit-runtime-headroom");
+    }
     sed::Level edited = doc.level;
     const bool hasTpls = request.find("templateSource") != nullptr;
     sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
@@ -11733,6 +11923,8 @@ Json cmdAuditRuntimeHeadroom(const std::vector<std::string>& args)
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("audit-runtime-headroom"));
     out.set("inputSha256", Json::makeString(doc.inputSha256));
+    out.set("engineProfile", Json::makeString(std::string(sed::level::engineProfileName(report.effectiveEngineProfile))));
+    out.set("profileThingSlotLimit", Json::makeNumber(static_cast<double>(report.profileThingSlotLimit)));
     out.set("placedThingCount", Json::makeNumber(static_cast<double>(report.placedThingCount)));
     out.set("exportedWorldThingsHeader", Json::makeNumber(static_cast<double>(report.exportedWorldThingsHeader)));
     out.set("activeEasy", Json::makeNumber(static_cast<double>(report.activeEasy)));
@@ -12442,7 +12634,13 @@ Json cmdSkyPanoramaOp(const std::vector<std::string>& args)
         const auto doc = openDocument(levelArg);
         bool hasLocator = false;
         sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
-        const auto issues = sed::level::levelValidateSkyConfiguration(doc.level, hasLocator ? &locator : nullptr);
+        std::optional<sed::level::EngineProfileId> skyProfile{};
+        if ( const Json* ep = request.find("engineProfile") )
+        {
+            skyProfile = parseEngineProfileField(*ep, doc.level.kind, "sky-panorama-op");
+        }
+        const auto issues = sed::level::levelValidateSkyConfiguration(
+            doc.level, hasLocator ? &locator : nullptr, skyProfile);
         Json arr = Json::makeArray();
         for ( const auto& iss : issues )
         {
@@ -15761,7 +15959,7 @@ Json cmdSchema(const std::vector<std::string>& args)
         ops.array.push_back(Json::makeString(std::string(operation.legacyDescriptor)));
     }
     out.set("operationCount", Json::makeNumber(static_cast<double>(ops.array.size())));
-    out.set("focusedSchema", Json::makeString("schema commands | schema patch | schema campaign-check | schema map-requirements | schema cog-links | schema dependencies | schema package-plan | schema package-apply | schema jo-ja-inspect | schema jo-ja-plan | schema jo-ja-apply | schema mat-create | schema cmp-create | schema model-import | schema model-native | schema model-native-inspect | schema archive-create | schema snapshot | schema overview | schema <operation>"));
+    out.set("focusedSchema", Json::makeString("schema commands | schema patch | schema campaign-check | schema map-requirements | schema cog-links | schema dependencies | schema package-plan | schema package-apply | schema jo-ja-inspect | schema jo-ja-plan | schema jo-ja-apply | schema mat-create | schema cmp-create | schema model-import | schema model-native | schema model-native-inspect | schema archive-create | schema snapshot | schema overview | schema engine-budget-audit | schema jkweb-bundle | schema <operation>"));
     out.set("operations", std::move(ops));
     Json patchFields = Json::makeArray();
     for (const char* f : { "schemaVersion", "inputSha256", "sourceRevision", "operations",
@@ -15774,6 +15972,199 @@ Json cmdSchema(const std::vector<std::string>& args)
     out.set("patchFields", std::move(patchFields));
     out.set("snapshotNote", Json::makeString(
         "snapshot and overview default to world surfaces (software-v1); optional thingMode=static adds bounded LOD0/rest-pose models and classic cel0 sprites. Animation, dynamic lighting and runtime state remain out of scope"));
+    return out;
+}
+
+Json cmdEngineBudgetAudit(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 3u )
+    {
+        fail(kExitUsage, "engine-budget-audit requires <level> [request.json|-] [new-heatmap.png]");
+    }
+    const fs::path inputPath = levelPath(args[0]);
+    Json request = Json::makeObject();
+    fs::path heatmapPath{};
+    if ( args.size() == 2u )
+    {
+        if ( extensionOf(fs::path(args[1])) == ".png" )
+        {
+            heatmapPath = levelPath(args[1]);
+        }
+        else
+        {
+            request = readRequest(args[1]);
+        }
+    }
+    else if ( args.size() == 3u )
+    {
+        request = readRequest(args[1]);
+        heatmapPath = levelPath(args[2]);
+    }
+    if ( !request.isObject() )
+    {
+        fail(kExitUsage, "engine-budget-audit request must be a JSON object");
+    }
+    checkSchemaVersion(request);
+    if ( !heatmapPath.empty() && extensionOf(heatmapPath) != ".png" )
+    {
+        fail(kExitUsage, "engine-budget-audit heatmap output must end in .png");
+    }
+
+    const auto doc = openDocument(inputPath);
+    checkRevision(doc, request);
+
+    auto parsed = parseEngineBudgetRequest(request, doc.level.kind, !heatmapPath.empty());
+    const bool hasTpls = request.find("templateSource") != nullptr;
+    sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
+    bool hasLocator = false;
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+    parsed.options.resources = hasLocator ? &locator : nullptr;
+    parsed.options.catalogTemplates = hasTpls ? &templates : nullptr;
+
+    const sed::level::EngineBudgetAuditReport report = sed::level::auditEngineBudget(doc.level, parsed.options);
+    Json out = engineBudgetReportJson(report, doc.inputSha256);
+
+    if ( !heatmapPath.empty() )
+    {
+        checkNewOutputTarget(inputPath, heatmapPath, true);
+        const std::string pngStr(reinterpret_cast<const char*>(report.heatmapPng.data()), report.heatmapPng.size());
+        writeNewFileAtomic(heatmapPath, pngStr);
+        out.set("heatmapOutput", Json::makeString(pathForDiagnostic(heatmapPath)));
+        out.set("heatmapSha256", Json::makeString(sha256Hex(pngStr)));
+        out.set("heatmapBytes", Json::makeNumber(static_cast<double>(pngStr.size())));
+        out.set("heatmapWidth", Json::makeNumber(report.heatmapImage.width));
+        out.set("heatmapHeight", Json::makeNumber(report.heatmapImage.height));
+    }
+    return out;
+}
+
+Json cmdJkWebBundle(const std::vector<std::string>& args)
+{
+    if ( args.empty() || args.size() > 3u )
+    {
+        fail(kExitUsage, "jkweb-bundle requires [level.jkl] <request.json|-> [new-output.gob|.goo]");
+    }
+    std::optional<fs::path> lvlPath{};
+    std::string reqArg{};
+    std::optional<fs::path> outPath{};
+
+    const auto isJkl = [](const std::string& arg)
+    {
+        return arg != "-" && extensionOf(fs::path(arg)) == ".jkl";
+    };
+    const auto isArchiveOut = [](const std::string& arg)
+    {
+        const std::string ext = extensionOf(fs::path(arg));
+        return arg != "-" && (ext == ".gob" || ext == ".goo");
+    };
+
+    if ( args.size() == 1u )
+    {
+        reqArg = args[0];
+    }
+    else if ( args.size() == 2u )
+    {
+        if ( isJkl(args[0]) )
+        {
+            lvlPath = fs::path(args[0]);
+            reqArg = args[1];
+        }
+        else if ( isArchiveOut(args[1]) )
+        {
+            reqArg = args[0];
+            outPath = fs::path(args[1]);
+        }
+        else
+        {
+            fail(kExitUsage, "jkweb-bundle requires [level.jkl] <request.json|-> [new-output.gob|.goo]");
+        }
+    }
+    else
+    {
+        if ( !isJkl(args[0]) )
+        {
+            fail(kExitUsage, "jkweb-bundle with 3 arguments requires a .jkl level as the first argument");
+        }
+        lvlPath = fs::path(args[0]);
+        reqArg = args[1];
+        outPath = fs::path(args[2]);
+    }
+
+    const Json request = readRequest(reqArg);
+    if ( !request.isObject() )
+    {
+        fail(kExitUsage, "jkweb-bundle request must be a JSON object");
+    }
+    checkSchemaVersion(request);
+
+    std::optional<std::string> levelBytes{};
+    std::string inputSha256{};
+    if ( lvlPath.has_value() )
+    {
+        levelBytes = readFileBytes(*lvlPath);
+        inputSha256 = sha256Hex(*levelBytes);
+        if ( const Json* sha = request.find("inputSha256") )
+        {
+            if ( sha->type != Json::Type::String )
+            {
+                fail(kExitUsage, "jkweb-bundle 'inputSha256' must be a string");
+            }
+            if ( lower(sha->str) != inputSha256 )
+            {
+                fail(kExitConflict, "jkweb-bundle inputSha256 does not match the level file");
+            }
+        }
+    }
+
+    std::size_t remainingBytes = kMaxExpandedArchiveBytes;
+    std::size_t remainingEntries = 100000u;
+    JkWebBundleIoCallbacks io{};
+    io.loadArchive = [&](const fs::path& archPath, const bool stock, const std::optional<std::string>& expectedSha)
+    {
+        const std::string bytes = readArchiveBytes(archPath);
+        if ( expectedSha.has_value() && !expectedSha->empty() && sha256Hex(bytes) != lower(*expectedSha) )
+        {
+            fail(kExitConflict, "archive sha256 mismatch: " + pathForDiagnostic(archPath));
+        }
+        return loadPackageArchive(archPath.string(), stock, bytes, remainingBytes, remainingEntries);
+    };
+    io.readFile = [](const fs::path& filePath, const std::size_t maxBytes)
+    {
+        return readFileBytes(filePath, maxBytes);
+    };
+
+    const auto parsed = parseJkWebBundleRequest(request, lvlPath, levelBytes, outPath, io);
+    const sed::level::JkWebBundlePlan plan = sed::level::planJkWebBundle(parsed.core);
+    Json out = jkWebBundlePlanJson(plan, inputSha256);
+
+    if ( !plan.canBuild )
+    {
+        out.set("exitCode", Json::makeNumber(kExitInput));
+        throw AgentError{ kExitInput, "jkweb-bundle plan is blocked", "jkwebBundleBlocked", std::move(out), true };
+    }
+
+    if ( outPath.has_value() )
+    {
+        const std::string ext = extensionOf(*outPath);
+        if ( ext != plan.archiveExtension )
+        {
+            fail(kExitUsage, "jkweb-bundle output must end in " + plan.archiveExtension);
+        }
+        if ( parsed.expectedOutputSha256.has_value() && lower(*parsed.expectedOutputSha256) != plan.outputSha256 )
+        {
+            fail(kExitConflict, "expectedOutputSha256 does not match the current jkweb-bundle plan");
+        }
+        if ( parsed.expectedManifestSha256.has_value() && lower(*parsed.expectedManifestSha256) != plan.manifestSha256 )
+        {
+            fail(kExitConflict, "expectedManifestSha256 does not match the current jkweb-bundle plan");
+        }
+        const fs::path srcRef = lvlPath.value_or(fs::path{});
+        checkNewOutputTarget(srcRef, *outPath, true);
+        writeNewFileAtomic(*outPath, plan.outputData);
+        out.set("output", Json::makeString(pathForDiagnostic(*outPath)));
+        out.set("written", Json::makeBool(true));
+        out.set("bytesWritten", Json::makeNumber(static_cast<double>(plan.outputBytes)));
+    }
     return out;
 }
 
@@ -16664,6 +17055,11 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "craft-audit") return cmdCraftAudit(args);
     if (command == "player-view-audit") return cmdPlayerViewAudit(args);
     if (command == "ride-audit") return cmdRideAudit(args);
+    if (command == "fog-check") return cmdFogCheck(args);
+    if (command == "fog-profile") return cmdFogProfile(args);
+    if (command == "coop-audit") return cmdCoopAudit(args);
+    if (command == "mp-flow-audit") return cmdMpFlowAudit(args);
+    if (command == "openjkdf2-verify-plan") return cmdOpenJkdf2VerifyPlan(args);
     if (command == "uv-align-edge") return cmdUvAlignEdge(args);
     if (command == "carve-polygon") return cmdCarvePolygon(args);
     if (command == "hollow-block") return cmdHollowBlock(args);
@@ -16711,6 +17107,8 @@ Json runCommand(const std::string& command, const std::vector<std::string>& args
     if (command == "par-audio-op") return cmdParAudioOp(args);
     if (command == "level-structural-diff") return cmdLevelStructuralDiff(args);
     if (command == "export-level-glb") return cmdExportLevelGlb(args);
+    if (command == "engine-budget-audit") return cmdEngineBudgetAudit(args);
+    if (command == "jkweb-bundle") return cmdJkWebBundle(args);
     if (command == "bake-lightmap-mat")
     {
         return runBakeLightmapMatCommand(args,

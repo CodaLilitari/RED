@@ -106,6 +106,14 @@ The [Native Engine View proposal](native_engine_view_proposal.md) describes a fu
 and persistent native preview with typed updates. Existing posed captures and ordinary-input recipes do not
 provide continuous synchronization of edits from RED into a running engine.
 
+### OpenJKDF2 MCP 1.3.0 shot-pack export and graphics presets
+
+**Tools > Engine Capture…** also provides a **Graphics preset (`--gfx-preset`)** selector (`classic`, `modern`,
+`ultra`, `pathtrace`) and **Export MCP 1.3.0 shot pack…** to emit a create-only verification plan JSON consumable by
+`tools/engine-capture/openjkdf2_mcp_bridge.py` and OpenJKDF2 MCP 1.3.0 (`capture_view`, `render_probe`,
+`network_graphics_run`). Legacy `invoke_engine_capture.py` request export and validation remain unchanged. See
+[Online SP Co-op, MP flow, and OpenJKDF2 MCP verification](coop_mp_and_mcp_verification.md).
+
 ## Read-only launch planning
 
 `red-agent launch-plan request.json` uses the same portable planner and never exports, writes settings, creates a stage or starts a process. The request keeps the existing fields:

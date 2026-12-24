@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "sed/geometry.hpp"
+#include "sed/level/engine_profile.hpp"
 
 namespace sed
 {
@@ -28,15 +29,27 @@ namespace sed::level
  */
 inline constexpr std::size_t kRetailVisibleSectors = 128;
 inline constexpr std::size_t kRetailAlphaSurfaces = 32;
+inline constexpr std::size_t kRetailBatchTriangles = 1'024;
+inline constexpr std::size_t kModernBatchTriangles = 8'192;
 
 struct RenderFrameCapacity
 {
     std::size_t visibleSectors{ kRetailVisibleSectors };
     std::size_t alphaSurfaces{ kRetailAlphaSurfaces };
+    std::size_t batchTriangles{ kRetailBatchTriangles };
 };
 
-// JKWeb web-mp 6f6d376 and deployed 2ed07aa, QOL configuration in src/engine_config.h.
-inline constexpr RenderFrameCapacity kJkWebFrameCapacity{ 1024, 1024 };
+// JKWeb web-mp and OpenJKDF2-MotS-Fixes QOL configuration in src/engine_config.h (`RDCACHE_MAX_TRIS = 8192`).
+inline constexpr RenderFrameCapacity kJkWebFrameCapacity{ 1024, 1024, kModernBatchTriangles };
+inline constexpr RenderFrameCapacity kOpenJkdf2MotsFixesFrameCapacity{ 1024, 1024, kModernBatchTriangles };
+
+/** Returns the frame capacity matching `profile`. */
+[[nodiscard]] constexpr RenderFrameCapacity renderFrameCapacityForProfile(const EngineProfileId profile) noexcept
+{
+    return (profile == EngineProfileId::OpenJkdf2MotsFixes || profile == EngineProfileId::JkWeb)
+        ? kOpenJkdf2MotsFixesFrameCapacity
+        : RenderFrameCapacity{ kRetailVisibleSectors, kRetailAlphaSurfaces, kRetailBatchTriangles };
+}
 
 /** The view the retail game uses: 90 degrees across a 640 by 480 canvas. */
 struct RenderCamera
@@ -58,6 +71,10 @@ struct RenderFrame
     std::size_t work{};
     /// Entries through a visible portal, including repeat visits by different paths.
     std::size_t portalCrossings{};
+    /// Drawn world-surface triangles (fan triangulation) facing the camera across `sectors`.
+    std::size_t worldTriangles{};
+    /// Distinct case-insensitive non-empty MAT names drawn across `sectors`.
+    std::size_t uniqueMaterials{};
 };
 
 /** Walks one frame's portals as `sithRender_BuildVisibleSectorList` does.
@@ -123,6 +140,13 @@ struct RenderBudgetView
     RenderHeading alphaHeading{};
     /// Portal tests used by the listed sector peak, including a budget-limited frame.
     std::size_t sectorFrameWork{};
+    /// Most drawn world triangles in any traced frame from this viewpoint.
+    std::size_t peakWorldTriangles{};
+    /// Most distinct MATs drawn in any traced frame from this viewpoint.
+    std::size_t peakUniqueMaterials{};
+    RenderHeading trianglesHeading{};
+    /// Estimated GL flush splits (`ceil(peakWorldTriangles / capacity.batchTriangles)`).
+    std::size_t estimatedFlushSplits{};
     bool complete{ true };
 };
 
@@ -132,6 +156,7 @@ struct RenderBudgetReport
     std::size_t frames{};
     std::size_t overSectorLimit{}; ///< Viewpoints exceeding the chosen frame's sector capacity.
     std::size_t overAlphaLimit{};  ///< Viewpoints exceeding the chosen frame's alpha surface capacity.
+    std::size_t overBatchTriangleLimit{}; ///< Viewpoints exceeding the chosen frame's batch triangle flush capacity.
     /// False when a frame or the audit ran out of work; later viewpoints were then not checked.
     bool complete{ true };
     /// One entry per checked viewpoint, heaviest first (ties by sector index).

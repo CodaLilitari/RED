@@ -44,8 +44,10 @@ with the GOB reader before it becomes a publishable review.
 
 1. Choose an explicit exported `.jkl` file. Native `.red`, `.sed`, and `.jed`
    documents must be exported first.
-2. Set the level filename inside the package, episode title and type, and GOB/GOO
-   format. These are ordinary controls; no request JSON is required.
+2. Set the level filename inside the package, episode title and type, optional target engine profile (`Retail (default)`,
+   `Retail JK`, `Retail MotS`, `OpenJKDF2-MotS-Fixes`, or `JKWeb / JKZone`), and GOB/GOO format. These are ordinary
+   controls; no request JSON is required. Selecting `JKWeb / JKZone` checks the chosen output filename against the 10
+   reserved retail episode names, the 31-character basename rule, `HOST_TYPES`, and the 1 GiB map cap.
 3. Add the GOB/GOO archives used to resolve references. Mark stock archives in the
    **Stock** column. Resource archives are searched before stock archives, with
    list order retained inside each group. **Full report** records that effective
@@ -160,6 +162,8 @@ sets. It can produce a blocked plan when the level names unavailable resources:
 | `stockArchives` | Optional ordered array of filesystem path strings. These are not hash-bound objects. Stock resources satisfy references but their bytes are omitted from output. Resource archives are searched first. |
 | `extraResources` | Optional array of logical roots with `name` and nonempty `folder`. `fileName` is the existing name alias. These fields never name loose filesystem search directories. |
 | `archiveExtension` | Optional `.gob` or `.goo`, case-insensitive; default `.gob`. |
+| `engineProfile` | Optional target engine profile (`retail-jk`, `retail-mots`, `retail`, `openjkdf2-mots-fixes`, `openjkdf2`, `mots-fixes`, `jkweb`). Omitting it preserves legacy retail behavior and manifest hashes. |
+| `outputBasename` | Optional intended archive basename (without extension) validated against target profile naming rules such as JKWeb's reserved retail episode list and 31-character cap. |
 | `options` | Optional object containing the budgets below and Boolean `allowUnverifiedReferences` (default false). |
 
 All three arrays may be empty or omitted. Unknown root and nested fields remain
