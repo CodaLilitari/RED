@@ -415,7 +415,8 @@ void testDiscovery()
             "model-articulation-op", "sky-panorama-op", "gameplay-sight-jump", "par-audio-op",
             "level-structural-diff", "export-level-glb", "player-view-audit", "fog-check", "fog-profile",
             "engine-budget-audit", "jkweb-bundle",
-            "coop-audit", "mp-flow-audit", "openjkdf2-verify-plan" } )
+            "coop-audit", "mp-flow-audit", "openjkdf2-verify-plan",
+            "bake-lightmap-mat", "arch-bake" } )
     {
         check(inventory.contains(name), std::string("command inventory includes ") + name);
     }

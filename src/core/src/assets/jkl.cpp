@@ -1907,7 +1907,7 @@ MotsArchLightingExportSnapshot makeMotsArchLightingExportSnapshot(
 {
     MotsArchLightingExportSnapshot snapshot{};
     snapshot.thingIndices.assign(level.things.size(), -1);
-    if (level.kind != ProjectType::MOTS)
+    if (!sed::level::supportsArchLighting(level))
     {
         return snapshot;
     }
@@ -2141,7 +2141,7 @@ void validateActiveMotsArchLightingTopologies(
     // authored table without loading every 3DO. The editor supplies an
     // immutable resource/template snapshot; when present, validate every
     // active object against all render geosets before producing JKL text.
-    if (level.kind != ProjectType::MOTS || options.resources == nullptr)
+    if (!sed::level::supportsArchLighting(level) || options.resources == nullptr)
     {
         return;
     }
@@ -2811,10 +2811,20 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
         }
     }
 
-    const ProjectType projectType = dialect.initialProjectType(options.projectType);
+    ProjectType projectType = dialect.initialProjectType(options.projectType);
+    if (options.preserveJkExtendedRgb && options.projectType == ProjectType::JKDF2
+        && projectType == ProjectType::MOTS)
+    {
+        projectType = ProjectType::JKDF2;
+    }
     Level level{};
     level.kind = projectType;
     level.clear();
+    if (level.kind == ProjectType::JKDF2
+        && (dialect.hasJkExtendedRgbMarker() || options.preserveJkExtendedRgb))
+    {
+        level.extendedRgbLightingForJk = true;
+    }
     level.uvCoordinateSpace = projectType == ProjectType::IJIM
         ? UvCoordinateSpace::Normalized
         : UvCoordinateSpace::TexturePixels;
@@ -3254,11 +3264,21 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
                 s.colors.resize(s.vxs.size(), ColorWhite);
                 if (il.size() > s.vxs.size())
                 {
-                    // MOTS (a+r+g+b) or IJIM (r+g+b).
+                    // MOTS (a+r+g+b), JKDF2 extended RGB (a+r+g+b), or IJIM (r+g+b).
                     std::size_t viofs = 0;
                     if (level.header.version == 1)
                     {
-                        level.kind = ProjectType::MOTS;
+                        // Four channels alone do not tell the games apart: a MotS level without
+                        // ARCHLIGHTING has them, too. Only the marker or the caller makes it JKDF2.
+                        if (level.kind == ProjectType::JKDF2
+                            && (dialect.hasJkExtendedRgbMarker() || options.preserveJkExtendedRgb))
+                        {
+                            level.extendedRgbLightingForJk = true;
+                        }
+                        else
+                        {
+                            level.kind = ProjectType::MOTS;
+                        }
                     }
 
                     for (std::size_t v = 0; v < s.vxs.size(); ++v)
@@ -3976,7 +3996,8 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
             }
 
             std::size_t valueStart = 10;
-            if (level.kind == ProjectType::MOTS
+            if ((sed::level::supportsArchLighting(level)
+                    || (level.kind == ProjectType::JKDF2 && sections.contains("ARCHLIGHTING")))
                 && valueStart < tokens.size()
                 && tokens[valueStart].find('=') == std::string_view::npos)
             {
@@ -4223,7 +4244,7 @@ Level loadFromJKL(std::istream& in, const JklLoadOptions& options)
         }
     }
 
-    if (level.kind == ProjectType::MOTS)
+    if (sed::level::supportsArchLighting(level))
     {
         for (const Thing& thing : level.things)
         {
@@ -5344,16 +5365,25 @@ static void saveToJklImpl(
     };
 
     const bool isMots = (level.kind == ProjectType::MOTS);
+    const bool isJkExtendedRgb = (level.kind == ProjectType::JKDF2 && level.extendedRgbLightingForJk);
+    const bool allowArchLighting = sed::level::supportsArchLighting(level);
     const MotsArchLightingExportSnapshot archLighting =
         makeMotsArchLightingExportSnapshot(level, options);
-    validateMotsArchLighting(level, isMots, archLighting);
+    validateMotsArchLighting(level, allowArchLighting, archLighting);
     validateActiveMotsArchLightingTopologies(level, options, archLighting);
+    const bool emitArchLighting = isMots
+        || (isJkExtendedRgb && (!archLighting.objects.empty() || !level.motsArchAuthoring.empty()));
     const UvCoordinateSpace wireUvCoordinateSpace = isIjim
         ? UvCoordinateSpace::Normalized
         : UvCoordinateSpace::TexturePixels;
     if (!isIjim)
     {
-        out << "SECTION: JK\n\n";
+        out << "SECTION: JK\n";
+        if (isJkExtendedRgb)
+        {
+            out << "# SED_JK_EXTENDED_RGB 1\n";
+        }
+        out << '\n';
     }
 
     out << "SECTION: COPYRIGHT\n";
@@ -7789,9 +7819,9 @@ static void saveToJklImpl(
                 out << ' ' << s.vxs[v] << ',' << s.tvxs[v];
             }
 
-            if (level.header.version == 1 && isMots)
+            if (level.header.version == 1 && (isMots || isJkExtendedRgb))
             {
-                // For Mots, the color field is used for vertex lighting, so write alpha as intensity.
+                // MotS and JKDF2 extended RGB (OpenJKDF2 / JKWeb) write 4-channel mono R G B per corner.
                 out << std::setprecision(4);
                 for (const ColorF& c : s.colors)
                 {
@@ -8233,7 +8263,7 @@ static void saveToJklImpl(
             out << i << ": " << tplName << ' ' << instName << ' ' << thing.x << ' ' << thing.y << ' ' << thing.z << ' ' << thing.pch << ' ' << thing.yaw
                 << ' ' << thing.rol << ' ' << thing.sector;
 
-            if (isMots)
+            if (emitArchLighting)
             {
                 out << ' ' << archLighting.thingIndices[i];
             }
@@ -8249,21 +8279,45 @@ static void saveToJklImpl(
     }
     out << "END\n\n";
 
-    if (isMots)
+    std::vector<MotsArchLightObject> wireArchObjects{};
+    if (emitArchLighting)
     {
+        auto wireArchFloat = [](const float value) -> float
+        {
+            std::ostringstream spelling{};
+            spelling.imbue(std::locale::classic());
+            spelling << std::fixed << std::setprecision(8) << value;
+            return parseMotsArchLightFloat(spelling.str());
+        };
         out << "Section: ARCHLIGHTING\n";
         out << "Num ArchObjects " << archLighting.objects.size() << '\n';
+        if (!level.motsArchAuthoring.empty())
+        {
+            wireArchObjects.reserve(archLighting.objects.size());
+        }
         {
             ScopedStreamState scoped(out);
             out << std::setprecision(8);
             for (const MotsArchLightObject& object : archLighting.objects)
             {
+                MotsArchLightObject wireObj{};
+                wireObj.wireIndex = object.wireIndex;
                 out << "archobject " << object.wireIndex << '\n';
                 out << "nummeshes: " << object.meshes.size() << '\n';
+                if (!level.motsArchAuthoring.empty())
+                {
+                    wireObj.meshes.reserve(object.meshes.size());
+                }
                 for (const MotsArchLightMesh& mesh : object.meshes)
                 {
+                    MotsArchLightMesh wireMesh{};
+                    wireMesh.wireIndex = mesh.wireIndex;
                     out << "mesh " << mesh.wireIndex << '\n';
                     out << "numvertices: " << mesh.vertices.size() << '\n';
+                    if (!level.motsArchAuthoring.empty())
+                    {
+                        wireMesh.vertices.reserve(mesh.vertices.size());
+                    }
                     for (std::size_t vertexIndex = 0;
                          vertexIndex < mesh.vertices.size();
                          ++vertexIndex)
@@ -8272,14 +8326,31 @@ static void saveToJklImpl(
                         out << vertexIndex << ": "
                             << vertex.mono << ' ' << vertex.red << ' '
                             << vertex.green << ' ' << vertex.blue << '\n';
+                        if (!level.motsArchAuthoring.empty())
+                        {
+                            wireMesh.vertices.push_back(MotsArchLightVertex{
+                                wireArchFloat(vertex.mono),
+                                wireArchFloat(vertex.red),
+                                wireArchFloat(vertex.green),
+                                wireArchFloat(vertex.blue),
+                            });
+                        }
                     }
+                    if (!level.motsArchAuthoring.empty())
+                    {
+                        wireObj.meshes.push_back(std::move(wireMesh));
+                    }
+                }
+                if (!level.motsArchAuthoring.empty())
+                {
+                    wireArchObjects.push_back(std::move(wireObj));
                 }
             }
         }
         out << "END\n\n";
     }
 
-    if (isMots && !level.motsArchAuthoring.empty())
+    if (emitArchLighting && !level.motsArchAuthoring.empty())
     {
         std::vector<MotsArchAuthoringEntry> entries = level.motsArchAuthoring;
         std::sort(entries.begin(), entries.end(),
@@ -8320,16 +8391,30 @@ static void saveToJklImpl(
                     "Cannot export JKL/NDY SED_ARCH_AUTHORING: authoring provenance is invalid.");
             }
         }
+        // Checksum binds the wire-rounded ARCHLIGHTING floats actually written above,
+        // matching wireSourceLightRow's contract for SED_SOURCE_LIGHTS.
         out << "Section: SED_ARCH_AUTHORING\n";
         out << "VERSION 1\n";
         out << "ARCH_SHA256 "
             << sed::level::archAuthoringChecksumHex(
-                archLighting.objects, bindings)
+                wireArchObjects, bindings)
             << '\n';
         out << "AUTHORING " << entries.size() << '\n';
         for (std::size_t i = 0; i < entries.size(); ++i)
         {
             const MotsArchAuthoringEntry& entry = entries[i];
+            std::string emittedSampleSha = lowerHexText(entry.sampleSha256Hex);
+            const std::int32_t archIdx =
+                archLighting.thingIndices[static_cast<std::size_t>(entry.thingIndex)];
+            if (archIdx >= 0
+                && static_cast<std::size_t>(archIdx) < archLighting.objects.size()
+                && static_cast<std::size_t>(archIdx) < wireArchObjects.size()
+                && emittedSampleSha == sed::level::archSampleDigestHex(
+                    archLighting.objects[static_cast<std::size_t>(archIdx)]))
+            {
+                emittedSampleSha = sed::level::archSampleDigestHex(
+                    wireArchObjects[static_cast<std::size_t>(archIdx)]);
+            }
             out << i << ": thing=" << entry.thingIndex
                 << " origin="
                 << sed::level::archSampleOriginToken(entry.origin)
@@ -8341,7 +8426,7 @@ static void saveToJklImpl(
                 << " inputsha="
                 << (entry.bakeInputSha256Hex.empty()
                         ? "-" : lowerHexText(entry.bakeInputSha256Hex))
-                << " samplesha=" << lowerHexText(entry.sampleSha256Hex)
+                << " samplesha=" << emittedSampleSha
                 << " profile="
                 << (entry.bakeProfile.empty() ? "-" : entry.bakeProfile)
                 << '\n';

@@ -14,6 +14,7 @@
 #include "agent_modern_gfx.hpp"
 #include "utf8_path.hpp"
 #include "windows_arguments.hpp"
+#include "agent_lightmap_bake.hpp"
 #include "agent_schema.hpp"
 
 #include <algorithm>
@@ -374,6 +375,30 @@ bool normalizeRequestPaths(const std::string& tool, Json& arguments, Json& error
         if (auto it = request.object.find("decals"); it != request.object.end() && it->second.type == Json::Type::Array)
             for (auto& entry : it->second.array)
                 if (entry.isObject() && entry.find("imagePath") && !path(entry, "imagePath")) return false;
+    }
+    if (tool == "sed_bake_lightmap_mat")
+    {
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+        if (request.find("cmpPath") && !path(request, "cmpPath")) return false;
+        if (request.find("templateSource") && !path(request, "templateSource")) return false;
+        const auto* modeField = request.find("mode");
+        const auto* restoreFlag = arguments.find("restore");
+        const bool isRestore = (restoreFlag && restoreFlag->type == Json::Type::Bool && restoreFlag->boolean)
+            || (modeField && modeField->type == Json::Type::String && sed::text::iequalsAscii(modeField->str, "restore"));
+        const bool hasOut = arguments.find("output") != nullptr;
+        const bool writesAssets = hasOut && !isRestore
+            && (!modeField || modeField->type != Json::Type::String || !sed::text::iequalsAscii(modeField->str, "plan"));
+        if (request.find("projectDir") && !path(request, "projectDir", writesAssets)) return false;
+        if (request.find("matOutputDir") && !path(request, "matOutputDir", true)) return false;
+        if (request.find("pngOutputDir") && !path(request, "pngOutputDir", true)) return false;
+        if (request.find("priorBackupPath") && !path(request, "priorBackupPath", false)) return false;
+        if (request.find("backupPath") && !path(request, "backupPath", !isRestore)) return false;
+    }
+    if (tool == "sed_arch_bake")
+    {
+        if (!stringPaths(request, "resourceRoots") || !stringPaths(request, "gobs")) return false;
+        if (request.find("projectDir") && !path(request, "projectDir")) return false;
+        if (request.find("templateSource") && !path(request, "templateSource")) return false;
     }
     if (tool == "sed_terrain_bake_atlas")
     {
@@ -2222,6 +2247,49 @@ Json callTool(const std::string& name, const Json& arguments, bool& isError, boo
         if (!writeOk(outPath)) { isError = true; return policyError; }
         return runWrite(name, arguments, "surface-stamp-decal", { workspaceRelativeArg(path), "-", workspaceRelativeArg(outPath) }, isError, request);
     }
+    if (name == "sed_bake_lightmap_mat")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_bake_lightmap_mat requires a 'request' object"); }
+        std::vector<std::string> args{ workspaceRelativeArg(path), "-" };
+        bool restore = false;
+        if (const Json* restoreArg = findArg(arguments, "restore"))
+        {
+            if (restoreArg->type != Json::Type::Bool)
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_bake_lightmap_mat 'restore' must be a boolean"); }
+            restore = restoreArg->boolean;
+        }
+        if (const Json* outArg = findArg(arguments, "output"))
+        {
+            if (outArg->type != Json::Type::String || outArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_bake_lightmap_mat 'output' must be a non-empty path string"); }
+            if (!writeOk(outArg->str)) { isError = true; return policyError; }
+            args.push_back(workspaceRelativeArg(outArg->str));
+            if (restore) args.push_back("--restore");
+            return runWrite(name, arguments, "bake-lightmap-mat", args, isError, request);
+        }
+        if (restore) args.push_back("--restore");
+        return runAgent("bake-lightmap-mat", args, isError, request);
+    }
+    if (name == "sed_arch_bake")
+    {
+        if (!needPath()) { isError = true; return missingArg(name.c_str(), "path"); }
+        if (!readOk()) { isError = true; return policyError; }
+        const Json* request = findArg(normalizedArguments, "request");
+        if (!request || !request->isObject())
+        { isError = true; return policyErrorPayload("invalidArguments", "sed_arch_bake requires a 'request' object"); }
+        if (const Json* outArg = findArg(arguments, "output"))
+        {
+            if (outArg->type != Json::Type::String || outArg->str.empty())
+            { isError = true; return policyErrorPayload("invalidArguments", "sed_arch_bake 'output' must be a non-empty path string"); }
+            if (!writeOk(outArg->str)) { isError = true; return policyError; }
+            return runWrite(name, arguments, "arch-bake", { workspaceRelativeArg(path), "-", workspaceRelativeArg(outArg->str) }, isError, request);
+        }
+        return runAgent("arch-bake", { workspaceRelativeArg(path), "-" }, isError, request);
+    }
     if (name == "sed_terrain_bake_atlas")
     {
         const Json* request = findArg(normalizedArguments, "request");
@@ -2709,6 +2777,19 @@ Json toolCatalog()
         schema({ "path", "request" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_surface_stamp_decal", "Composite projected decals and radial brush strokes onto a face MAT into a deduplicated 16-bit RGB565 MAT with remapped UVs (agent surface-stamp-decal).",
         schema({ "path", "request", "output" }, { "path", "request", "output", "operationId" })));
+    auto bakeLightmapMat = schema({ "path", "request" }, { "path", "request", "output", "restore", "operationId" });
+    bakeLightmapMat.object.at("properties").set("request", sed_agent::bakeLightmapMatRequestSchema());
+    {
+        Json restoreProp = Json::makeObject();
+        restoreProp.set("type", Json::makeString("boolean"));
+        bakeLightmapMat.object.at("properties").set("restore", std::move(restoreProp));
+    }
+    tools.array.push_back(tool("sed_bake_lightmap_mat", "Bake per-surface ray-traced lightmaps (direct lights with 3DO blocker shadows, sky, emissive, diffuse GI) multiplied by base MAT albedo into 16-bit RGB565 MATs with >256px 1-mip/256-UV guard, STD3D_MAX_TEXTURES slot accounting, optional PNG sidecars, and lossless sbak restore (agent bake-lightmap-mat).",
+        std::move(bakeLightmapMat)));
+    auto archBake = schema({ "path", "request" }, { "path", "request", "output", "operationId" });
+    archBake.object.at("properties").set("request", sed_agent::archBakeRequestSchema());
+    tools.array.push_back(tool("sed_arch_bake", "Bake per-vertex RGB ARCHLIGHTING onto 0x8 LEVELGEO 3DO Things in MotS or JKDF2 extended-RGB levels using ray-gi-v1, source-points-world-occluded-v1, or source-points-v1 (agent arch-bake).",
+        std::move(archBake)));
     tools.array.push_back(tool("sed_terrain_bake_atlas", "Barycentrically splat multi-layer terrain vertex weights into a <= 2048x2048 16-bit RGB565 MAT with mipmaps (agent terrain-bake-atlas).",
         schema({ "request", "output" }, { "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_destructible_wall", "Convert selected sectors into a Voronoi-fractured destructible _walkstruct 3DO wall with debris shards and red_destructible.cog (agent destructible-wall).",

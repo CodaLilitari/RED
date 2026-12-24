@@ -1,3 +1,4 @@
+#include "agent_lightmap_bake.hpp"
 #include "agent_model_native.hpp"
 #include "agent_map_requirements.hpp"
 #include "agent_modern_gfx.hpp"
@@ -889,7 +890,8 @@ Json operationShape(const std::string_view name)
     {
         Json result = object({ { "transport", enumeration({ "legacy", "ray" }) },
             { "raySamples", numeric(1, 128, true) }, { "rayBounces", numeric(0, 4, true) },
-            { "rayReflectivity", numeric(0, 1) }, { "resourceRoots", array(text()) }, { "gobs", array(text()) },
+            { "rayReflectivity", numeric(0, 1) }, { "cast3doDirectShadows", type("boolean") },
+            { "resourceRoots", array(text()) }, { "gobs", array(text()) },
             { "intensity", positive() }, { "range", positive() },
             { "bounceStrength", numeric() }, { "bounceRange", numeric() },
             { "skyIntensity", numeric() }, { "skyRange", numeric() }, { "skyColor", Json::makeBool(true) },
@@ -900,7 +902,7 @@ Json operationShape(const std::string_view name)
             { "skyIntensity", numeric(0, 1000) } });
         allOf(rayRule, absent({ "intensity", "range", "skyRange", "bounceStrength", "bounceRange", "mirrorReflectivity" }));
         auto transportRule = condition(hasProperty("transport", enumeration({ "ray" })), std::move(rayRule));
-        transportRule.set("else", absent({ "raySamples", "rayBounces", "rayReflectivity" }));
+        transportRule.set("else", absent({ "raySamples", "rayBounces", "rayReflectivity", "cast3doDirectShadows" }));
         allOf(result, std::move(transportRule));
         allOf(result, condition(hasProperty("skyIntensity", positive()), propertyRule({
             { "skyRange", positive() }, { "skyColor", color(false) } })));
@@ -1290,7 +1292,7 @@ const std::vector<StoredOperation>& operations()
             "placeThingArray{layout,template,namePrefix}",
             "placeLightArray{layout,color?,intensity?,rgbIntensity?,range?,flags?,layer?}",
             "applyMaskedSurfaceRecipe{surfaces,surfaceFlags,faceFlags,adjoinFlags,minSlopeDegrees,maxSlopeDegrees,copyFrom,copyFields,setSurfaceFlags,clearSurfaceFlags,setFaceFlags,clearFaceFlags,setAdjoinFlags,clearAdjoinFlags,material}",
-            "bakeLighting{transport?,raySamples?,rayBounces?,rayReflectivity?,resourceRoots,gobs,intensity,range,bounceStrength,bounceRange,skyIntensity,skyRange,skyColor,lightFloor?,lightCap?,mirrorReflectivity?,angleShading?,waterAbsorption?}",
+            "bakeLighting{transport?,raySamples?,rayBounces?,rayReflectivity?,cast3doDirectShadows?,resourceRoots,gobs,intensity,range,bounceStrength,bounceRange,skyIntensity,skyRange,skyColor,lightFloor?,lightCap?,mirrorReflectivity?,angleShading?,waterAbsorption?}",
             "buildHeightmapTerrain{origin,cellSize,headroom,columns,rows,heights}",
             "buildSpiralStairs{center,innerRadius,outerRadius,startAngleDegrees,stepAngleDegrees,rise,headroom,steps}",
             "buildStairs{origin,direction,width,run,rise,headroom,steps,walkability?}",
@@ -1531,7 +1533,9 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "level-structural-diff", "red-agent level-structural-diff <before-level> <after-level> [request.json|-]", "Compute compaction-immune structural level diff matching sectors by persistent editor ID + 3D AABB/vertex IoU (>= 0.85)." },
         { "export-level-glb", "red-agent export-level-glb <level> [request.json|-] <new-output.glb>", "Export a level to a self-contained binary glTF 2.0 (.glb) scene with Y-up conversion, deduplicated PNG textures, hardware-matched COLOR_0 lighting, 3DO hierarchies, and overview cameras." },
         { "engine-budget-audit", "red-agent engine-budget-audit <level> [request.json|-] [new-heatmap.png]", "Audit target engine budgets (retail / openjkdf2-mots-fixes / jkweb): STD3D_MAX_TEXTURES = 4096 mip slots, WebGL2/WASM VRAM + RAM, 8,192-tri GL flush splits, unique-MAT drawcalls, and optional top-down 2D diagnostic heatmap PNG." },
-        { "jkweb-bundle", "red-agent jkweb-bundle [level.jkl] <request.json|-> [new-output.gob|.goo]", "Validate and build JKWeb/JKZone or OpenJKDF2-MotS-Fixes episode archives (.gob/.goo) and -path mod packs (reserved retail names, HOST_TYPES, cogstrings.uni, MOD_RESOURCE_DIRS, fog.json/jkgm target handling, models.dat/sabers.dat merge, 1 MiB deflate P2P estimates)." }
+        { "jkweb-bundle", "red-agent jkweb-bundle [level.jkl] <request.json|-> [new-output.gob|.goo]", "Validate and build JKWeb/JKZone or OpenJKDF2-MotS-Fixes episode archives (.gob/.goo) and -path mod packs (reserved retail names, HOST_TYPES, cogstrings.uni, MOD_RESOURCE_DIRS, fog.json/jkgm target handling, models.dat/sabers.dat merge, 1 MiB deflate P2P estimates)." },
+        { "bake-lightmap-mat", "red-agent bake-lightmap-mat <level> <request.json|-> [new-output] [--restore]", "Bake per-surface ray-traced irradiance (direct lights with 3DO blocker shadows, sky, emissive, diffuse GI) multiplied by base MAT albedo into content-addressed 16-bit RGB565 MATs (with 1-mip 256-UV domain guard for >256px MATs, STD3D_MAX_TEXTURES slot budget, optional PNG sidecar, and lossless sbak restore)." },
+        { "arch-bake", "red-agent arch-bake <level> <request.json|-> [new-output]", "Bake per-vertex RGB ARCHLIGHTING onto 0x8 LEVELGEO 3DO Things in MotS or JKDF2 extended-RGB levels using ray-gi-v1 (multi-bounce GI + sky + emissive + 3DO blockers), source-points-world-occluded-v1, or source-points-v1." }
     };
     return commands;
 }
@@ -2713,6 +2717,14 @@ Json focusedSchema(const std::string& topic)
     if ( topic == "openjkdf2-verify-plan" )
     {
         return openJkdf2VerifyPlanRequestSchema();
+    }
+    if ( topic == "bake-lightmap-mat" )
+    {
+        return bakeLightmapMatRequestSchema();
+    }
+    if ( topic == "arch-bake" )
+    {
+        return archBakeRequestSchema();
     }
     if ( topic == "model-native" )
     {

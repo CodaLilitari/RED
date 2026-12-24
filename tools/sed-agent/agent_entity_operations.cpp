@@ -175,7 +175,7 @@ void applyLight(sed::Level& level, const Json& operation, const bool add)
     if ( operation.find("rgbIntensity") )
     {
         light.rgbIntensity = nullableNumber(operation, "rgbIntensity", 0, 1000);
-        if ( level.kind != sed::ProjectType::MOTS && light.rgbIntensity )
+        if ( level.kind != sed::ProjectType::MOTS && !level.extendedRgbLightingForJk && light.rgbIntensity )
         {
             refuse("entityColorRequiresMots", "Independent RGB source-light intensity requires a MotS level");
         }

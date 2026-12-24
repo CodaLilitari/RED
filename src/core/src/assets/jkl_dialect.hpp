@@ -55,6 +55,11 @@ class JklDialectReader
 public:
     void observe(std::string_view physical) noexcept
     {
+        const auto rawTrimmed = text::trimView(physical);
+        if ( text::istartsWithAscii(rawTrimmed, "# SED_JK_EXTENDED_RGB") )
+        {
+            hasJkExtendedRgbMarker_ = true;
+        }
         auto line = text::trimView(physical.substr(0, physical.find('#')));
         if ( text::istartsWithAscii(line, "SECTION:") )
         {
@@ -95,6 +100,11 @@ public:
         }
     }
 
+    bool hasJkExtendedRgbMarker() const noexcept
+    {
+        return hasJkExtendedRgbMarker_;
+    }
+
     ProjectType initialProjectType(ProjectType hint) const noexcept
     {
         // Imported UV space and defaults historically use the first VERSION.
@@ -109,6 +119,10 @@ public:
         if ( hint != ProjectType::MOTS && hint != ProjectType::IJIM && hasDroidCopyright_ )
         {
             hint = ProjectType::DroidWorks;
+        }
+        if ( hasJkExtendedRgbMarker_ && hint != ProjectType::MOTS && hint != ProjectType::IJIM )
+        {
+            return ProjectType::JKDF2;
         }
         return hasArchLighting_ && hint != ProjectType::IJIM ? ProjectType::MOTS : hint;
     }
@@ -128,6 +142,7 @@ private:
     bool copyright_{};
     bool hasDroidCopyright_{};
     bool hasArchLighting_{};
+    bool hasJkExtendedRgbMarker_{};
 };
 
 } // namespace sed::assets::detail
