@@ -1,6 +1,7 @@
 #include "ui/lighting/mots_arch_lighting_dialog.hpp"
 
 #include "sed/assets/3do.hpp"
+#include "sed/level/arch_lighting.hpp"
 #include "sed/level/thing.hpp"
 #include "sed/text.hpp"
 #include "thing/thing_resource_utils.hpp"
@@ -194,7 +195,7 @@ std::optional<MotsArchLightingTarget> makeTarget(
     const std::size_t index,
     std::unordered_map<std::string, ModelTopologies>& models)
 {
-    if (level.kind != ProjectType::MOTS || index >= level.things.size())
+    if (!level::supportsArchLighting(level) || index >= level.things.size())
     {
         return std::nullopt;
     }
@@ -370,7 +371,7 @@ std::vector<MotsArchLightingTarget> collectMotsArchLightingTargets(
     const assets::ResourceLocator* resources)
 {
     std::vector<MotsArchLightingTarget> targets{};
-    if (level.kind != ProjectType::MOTS)
+    if (!level::supportsArchLighting(level))
     {
         return targets;
     }
@@ -397,7 +398,7 @@ std::vector<MotsArchLightingTarget> collectMotsArchLightingTargetsForThings(
     const std::span<const std::int32_t> thingIndices)
 {
     std::vector<MotsArchLightingTarget> targets{};
-    if (level.kind != ProjectType::MOTS)
+    if (!level::supportsArchLighting(level))
     {
         return targets;
     }

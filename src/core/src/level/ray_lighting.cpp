@@ -1,16 +1,20 @@
 #include "sed/level/ray_lighting.hpp"
+#include "sed/level/arch_authoring.hpp"
+#include "sed/level/arch_lighting.hpp"
 #include "sed/level/lighting_layers.hpp"
 #include "sed/level/mirror.hpp"
 #include "sed/level/shared_openings.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <numbers>
 #include <numeric>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -609,6 +613,489 @@ bool intersectCpu(std::span<const RayLightTriangle> triangles, std::span<const R
     return true;
 }
 
+struct BlockerBvh
+{
+    std::vector<RayLightTriangle> triangles{};
+    std::vector<RayLightNode> nodes{};
+    int root{ -1 };
+
+    static bool sameVecBits(const Vec a, const Vec b) noexcept
+    {
+        return std::bit_cast<std::uint32_t>(a.x) == std::bit_cast<std::uint32_t>(b.x)
+            && std::bit_cast<std::uint32_t>(a.y) == std::bit_cast<std::uint32_t>(b.y)
+            && std::bit_cast<std::uint32_t>(a.z) == std::bit_cast<std::uint32_t>(b.z);
+    }
+
+    struct TriKey
+    {
+        std::array<std::uint32_t, 9> bits{};
+        bool operator==(const TriKey&) const noexcept = default;
+    };
+
+    struct TriKeyHash
+    {
+        std::size_t operator()(const TriKey& k) const noexcept
+        {
+            std::size_t h = 1469598103934665603ull;
+            for ( const std::uint32_t w : k.bits )
+            {
+                h = (h ^ w) * 1099511628211ull;
+            }
+            return h;
+        }
+    };
+
+    int buildRecursive(std::vector<std::pair<Triangle, int>>& items, const int begin, const int end)
+    {
+        Vec low{ kFar, kFar, kFar };
+        Vec high{ -kFar, -kFar, -kFar };
+        for ( int i = begin; i < end; ++i )
+        {
+            const auto& t = items[static_cast<std::size_t>(i)].first;
+            low = lower(low, lower(t.a, lower(t.b, t.c)));
+            high = upper(high, upper(t.a, upper(t.b, t.c)));
+        }
+        const int idx = static_cast<int>(nodes.size());
+        nodes.push_back({ low, high, -1, -1, begin, end - begin });
+        if ( end - begin <= 8 )
+        {
+            std::sort(items.begin() + begin, items.begin() + end,
+                [](const auto& a, const auto& b) { return a.second < b.second; });
+            return idx;
+        }
+        const Vec extent = high - low;
+        const int dim = extent.x >= extent.y && extent.x >= extent.z ? 0 : (extent.y >= extent.z ? 1 : 2);
+        const int mid = begin + (end - begin) / 2;
+        const auto center = [dim](const Triangle& t)
+        {
+            return axis(t.a, dim) + axis(t.b, dim) + axis(t.c, dim);
+        };
+        std::nth_element(items.begin() + begin, items.begin() + mid, items.begin() + end,
+            [&](const auto& a, const auto& b)
+            {
+                const float x = center(a.first);
+                const float y = center(b.first);
+                return x == y ? a.second < b.second : x < y;
+            });
+        const int left = buildRecursive(items, begin, mid);
+        const int right = buildRecursive(items, mid, end);
+        nodes[static_cast<std::size_t>(idx)] = { low, high, left, right, 0, 0 };
+        return idx;
+    }
+
+    void build(const std::span<const RayLightingBlocker> blockers)
+    {
+        triangles.clear();
+        nodes.clear();
+        root = -1;
+        if ( blockers.empty() )
+        {
+            return;
+        }
+        std::unordered_set<TriKey, TriKeyHash> seen{};
+        seen.reserve(blockers.size());
+        std::vector<std::pair<Triangle, int>> items{};
+        items.reserve(blockers.size());
+        for ( const RayLightingBlocker& b : blockers )
+        {
+            const Triangle& t = b.triangle;
+            const TriKey key{ {
+                std::bit_cast<std::uint32_t>(t.a.x), std::bit_cast<std::uint32_t>(t.a.y), std::bit_cast<std::uint32_t>(t.a.z),
+                std::bit_cast<std::uint32_t>(t.b.x), std::bit_cast<std::uint32_t>(t.b.y), std::bit_cast<std::uint32_t>(t.b.z),
+                std::bit_cast<std::uint32_t>(t.c.x), std::bit_cast<std::uint32_t>(t.c.y), std::bit_cast<std::uint32_t>(t.c.z)
+            } };
+            if ( seen.insert(key).second )
+            {
+                items.emplace_back(t, static_cast<int>(items.size()));
+            }
+        }
+        if ( items.empty() )
+        {
+            return;
+        }
+        root = buildRecursive(items, 0, static_cast<int>(items.size()));
+        triangles.reserve(items.size());
+        for ( const auto& item : items )
+        {
+            triangles.push_back(item.first);
+        }
+    }
+
+    bool occluded(const Vec origin, const Vec direction, const float minDist, const float maxDist) const noexcept
+    {
+        if ( root < 0 || !(maxDist > minDist) || !finite(origin) || !finite(direction) )
+        {
+            return false;
+        }
+        const RayLightRay ray{ origin, direction, minDist, maxDist, root };
+        std::array<int, 64> stack{};
+        std::size_t size = 1;
+        stack[0] = root;
+        while ( size > 0 )
+        {
+            const int nodeIdx = stack[--size];
+            if ( nodeIdx < 0 || static_cast<std::size_t>(nodeIdx) >= nodes.size() )
+            {
+                continue;
+            }
+            const RayLightNode& node = nodes[static_cast<std::size_t>(nodeIdx)];
+            if ( !boundsHit(node, ray, minDist, maxDist) )
+            {
+                continue;
+            }
+            if ( node.count > 0 )
+            {
+                RayLightHit hit{};
+                for ( int j = node.first; j < node.first + node.count; ++j )
+                {
+                    triangleHit(triangles[static_cast<std::size_t>(j)], j, ray, hit);
+                    if ( hit.triangle >= 0 )
+                    {
+                        return true;
+                    }
+                }
+            }
+            else if ( size + 2 <= stack.size() )
+            {
+                stack[size++] = node.right;
+                stack[size++] = node.left;
+            }
+        }
+        return false;
+    }
+};
+
+struct SectorBox
+{
+    Vec lo{ kFar, kFar, kFar };
+    Vec hi{ -kFar, -kFar, -kFar };
+    bool valid{ false };
+
+    bool intersectsSphere(const Vec center, const float radius) const noexcept
+    {
+        if ( !valid )
+        {
+            return false;
+        }
+        const float cx = std::clamp(center.x, lo.x, hi.x);
+        const float cy = std::clamp(center.y, lo.y, hi.y);
+        const float cz = std::clamp(center.z, lo.z, hi.z);
+        const Vec d{ center.x - cx, center.y - cy, center.z - cz };
+        return dot(d, d) <= radius * radius;
+    }
+};
+
+std::vector<SectorBox> computeSectorBoxes(const Level& level)
+{
+    std::vector<SectorBox> boxes(level.sectors.size());
+    for ( std::size_t s = 0; s < level.sectors.size(); ++s )
+    {
+        for ( const Vertex& v : level.sectors[s].vertices )
+        {
+            const Vec p{ static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z) };
+            boxes[s].lo = lower(boxes[s].lo, p);
+            boxes[s].hi = upper(boxes[s].hi, p);
+            boxes[s].valid = true;
+        }
+    }
+    return boxes;
+}
+
+void computeDirectSeedWith3doBlockers(
+    const Level& level,
+    const Scene& scene,
+    const BlockerBvh& blockerBvh,
+    const RayLightingOptions& options,
+    const LightingProgressCallback& progress,
+    std::vector<Vec>& totalOut)
+{
+    totalOut.assign(scene.corners.size(), Vec{ 0.0f, 0.0f, 0.0f });
+    const std::vector<SectorBox> sectorBoxes = computeSectorBoxes(level);
+
+    // Locate first sun anchor (if any) for directional LF_Sun sources.
+    std::optional<SedLight> sunAnchor{};
+    for ( const SedLight& light : level.lights )
+    {
+        if ( (light.flags & LF_SunAnchor) != 0 )
+        {
+            sunAnchor = light;
+            break;
+        }
+    }
+    const Vec sunAnchorPos = sunAnchor
+        ? Vec{ static_cast<float>(sunAnchor->position.x),
+               static_cast<float>(sunAnchor->position.y),
+               static_cast<float>(sunAnchor->position.z) }
+        : Vec{ 0.0f, 0.0f, 0.0f };
+
+    const bool useExtendedRgb = supportsArchLighting(level);
+    std::vector<const SedLight*> additiveLights{};
+    std::vector<const SedLight*> multiplyLights{};
+    for ( const SedLight& light : level.lights )
+    {
+        if ( (light.flags & LF_SunAnchor) != 0 )
+        {
+            continue;
+        }
+        const bool isMultiply = (light.flags & LF_Multiply) != 0
+            && (light.flags & LF_Sun) == 0
+            && !useExtendedRgb;
+        if ( isMultiply )
+        {
+            if ( light.range > 0.0 && std::isfinite(light.range) && std::isfinite(light.intensity) )
+            {
+                multiplyLights.push_back(&light);
+            }
+        }
+        else
+        {
+            const double effInt = useExtendedRgb
+                ? light.effectiveRgbIntensity() : light.intensity;
+            if ( effInt > 0.0 && std::isfinite(effInt)
+                && ((light.flags & LF_Sun) != 0 || (light.range > 0.0 && std::isfinite(light.range))) )
+            {
+                additiveLights.push_back(&light);
+            }
+        }
+    }
+
+    Level singleLight{};
+    singleLight.kind = useExtendedRgb ? ProjectType::MOTS : level.kind;
+    singleLight.extendedRgbLightingForJk = level.extendedRgbLightingForJk;
+    singleLight.header = level.header;
+    singleLight.sectors = level.sectors;
+
+    std::vector<std::int32_t> allSectors(level.sectors.size());
+    std::iota(allSectors.begin(), allSectors.end(), 0);
+    std::vector<bool> inAffected(level.sectors.size(), false);
+    std::vector<std::int32_t> affected{};
+
+    for ( const SedLight* lightPtr : additiveLights )
+    {
+        const SedLight& light = *lightPtr;
+        const bool isSun = (light.flags & LF_Sun) != 0;
+        const Vec lightPos{
+            static_cast<float>(light.position.x),
+            static_cast<float>(light.position.y),
+            static_cast<float>(light.position.z) };
+        affected.clear();
+        std::fill(inAffected.begin(), inAffected.end(), false);
+        if ( isSun )
+        {
+            affected = allSectors;
+            std::fill(inAffected.begin(), inAffected.end(), true);
+        }
+        else
+        {
+            const float rangeF = static_cast<float>(light.range);
+            for ( std::size_t s = 0; s < sectorBoxes.size(); ++s )
+            {
+                if ( sectorBoxes[s].intersectsSphere(lightPos, rangeF) )
+                {
+                    affected.push_back(static_cast<std::int32_t>(s));
+                    inAffected[s] = true;
+                }
+            }
+        }
+        if ( affected.empty() )
+        {
+            continue;
+        }
+        singleLight.lights.clear();
+        singleLight.lights.push_back(light);
+        if ( isSun && sunAnchor.has_value() )
+        {
+            singleLight.lights.push_back(*sunAnchor);
+        }
+        if ( !levelCalcRayDirectLightingSeed(singleLight, affected, progress, options.direct) )
+        {
+            throw Cancelled{};
+        }
+
+        const bool skipBlock = (light.flags & LF_NoBlock) != 0;
+        Vec sunDir{};
+        bool sunDirValid = false;
+        if ( isSun )
+        {
+            const Vec raw = lightPos - sunAnchorPos;
+            const float len = std::sqrt(dot(raw, raw));
+            if ( len > 1e-6f && std::isfinite(len) )
+            {
+                sunDir = raw * (1.0f / len);
+                sunDirValid = true;
+            }
+        }
+
+        for ( const FaceData& f : scene.faces )
+        {
+            if ( !inAffected[static_cast<std::size_t>(f.sector)] )
+            {
+                continue;
+            }
+            const auto& corners = singleLight.sectors[static_cast<std::size_t>(f.sector)]
+                .surfaces[static_cast<std::size_t>(f.surface)].texVertices;
+            for ( std::size_t i = 0; i < corners.size(); ++i )
+            {
+                const Vec contrib = rgb(corners[i].color);
+                require(finite(contrib), "Direct bake returned non-finite radiance.");
+                if ( contrib.x == 0.0f && contrib.y == 0.0f && contrib.z == 0.0f )
+                {
+                    continue;
+                }
+                const std::size_t cornerIdx = f.firstCorner + i;
+                bool blocked = false;
+                if ( !skipBlock )
+                {
+                    const Vec origin = scene.corners[cornerIdx].origin;
+                    if ( isSun )
+                    {
+                        if ( sunDirValid )
+                        {
+                            blocked = blockerBvh.occluded(origin, sunDir, 1e-4f, kFar);
+                        }
+                    }
+                    else
+                    {
+                        const Vec delta = lightPos - origin;
+                        const float dist = std::sqrt(dot(delta, delta));
+                        if ( dist > 2e-4f && std::isfinite(dist) )
+                        {
+                            blocked = blockerBvh.occluded(origin, delta * (1.0f / dist), 1e-4f, dist - 1e-4f);
+                        }
+                    }
+                }
+                if ( !blocked )
+                {
+                    totalOut[cornerIdx] = totalOut[cornerIdx] + contrib;
+                }
+            }
+        }
+    }
+
+    // Apply multiply lights after additive/sun accumulation.
+    for ( const SedLight* lightPtr : multiplyLights )
+    {
+        const SedLight& light = *lightPtr;
+        const Vec lightPos{
+            static_cast<float>(light.position.x),
+            static_cast<float>(light.position.y),
+            static_cast<float>(light.position.z) };
+        const float rangeF = static_cast<float>(light.range);
+        const bool skipBlock = (light.flags & LF_NoBlock) != 0;
+        for ( const FaceData& f : scene.faces )
+        {
+            if ( !sectorBoxes[static_cast<std::size_t>(f.sector)].intersectsSphere(lightPos, rangeF) )
+            {
+                continue;
+            }
+            const auto& surf = level.sectors[static_cast<std::size_t>(f.sector)]
+                .surfaces[static_cast<std::size_t>(f.surface)];
+            for ( std::size_t i = 0; i < surf.texVertices.size(); ++i )
+            {
+                const std::size_t cornerIdx = f.firstCorner + i;
+                const Vec origin = scene.corners[cornerIdx].origin;
+                const Vec delta = lightPos - origin;
+                const float dist = std::sqrt(dot(delta, delta));
+                if ( !(dist < rangeF) || dot(delta, scene.corners[cornerIdx].normal) <= 0.0f )
+                {
+                    continue;
+                }
+                if ( !skipBlock && dist > 2e-4f
+                    && blockerBvh.occluded(origin, delta * (1.0f / dist), 1e-4f, dist - 1e-4f) )
+                {
+                    continue;
+                }
+                const float falloff = (rangeF - dist) / rangeF;
+                const float w = falloff * falloff;
+                const auto factor = [&](const float ch) noexcept
+                {
+                    return 1.0f + (ch * static_cast<float>(light.intensity) - 1.0f) * w;
+                };
+                totalOut[cornerIdx] = Vec{
+                    totalOut[cornerIdx].x * factor(light.color.r),
+                    totalOut[cornerIdx].y * factor(light.color.g),
+                    totalOut[cornerIdx].z * factor(light.color.b) };
+            }
+        }
+    }
+}
+
+Contact traceSingleRay(
+    const Scene& scene,
+    Vec origin,
+    const Vec direction,
+    int sector,
+    const float minDist,
+    const float maxDist,
+    const RayLightIntersector& intersect,
+    std::uint64_t& remaining,
+    std::uint64_t& queryCount)
+{
+    if ( sector < 0 || static_cast<std::size_t>(sector) >= scene.roots.size() )
+    {
+        return Contact{};
+    }
+    RayLightRay ray{ origin, direction, minDist, maxDist, scene.roots[static_cast<std::size_t>(sector)] };
+    for ( unsigned step = 0; step <= kMaxPortalSteps; ++step )
+    {
+        ++queryCount;
+        require(queryCount <= kRayLightingMaxQueries, "Ray lighting query budget exceeded.");
+        RayLightHit hit{ -2, 0.0f, 0.0f, 0.0f };
+        const std::span<const RayLightRay> packets(&ray, 1u);
+        const std::span<RayLightHit> responses(&hit, 1u);
+        const bool ok = intersect ? intersect(scene.triangles, scene.nodes, packets, responses)
+                                  : intersectCpu(scene.triangles, scene.nodes, packets, responses, remaining);
+        require(ok, "Ray lighting intersection backend failed.");
+        require(std::isfinite(hit.distance) && std::isfinite(hit.u) && std::isfinite(hit.v),
+            "Ray lighting backend returned a non-finite hit.");
+        if ( hit.triangle == -1 )
+        {
+            return Contact{};
+        }
+        require(hit.triangle >= scene.firstTriangle[static_cast<std::size_t>(sector)]
+                && hit.triangle < scene.endTriangle[static_cast<std::size_t>(sector)]
+                && hit.distance > ray.minDistance && hit.distance <= ray.maxDistance
+                && hit.u >= 0.0f && hit.v >= 0.0f && hit.u + hit.v <= 1.0f,
+            "Ray lighting backend returned an invalid hit or sector.");
+        const int face = scene.primitives[static_cast<std::size_t>(hit.triangle)].face;
+        if ( face >= 0 && scene.faces[static_cast<std::size_t>(face)].portal >= 0 )
+        {
+            const auto& boundary = scene.faces[static_cast<std::size_t>(face)];
+            const Vec normal = scene.corners[boundary.firstCorner].normal;
+            if ( dot(normal, ray.direction) < 0.0f )
+            {
+                const float consumed = hit.distance;
+                sector = boundary.portal;
+                const auto& tri = scene.triangles[static_cast<std::size_t>(hit.triangle)];
+                ray.origin = tri.a + (tri.b - tri.a) * hit.u + (tri.c - tri.a) * hit.v;
+                ray.minDistance = 0.0f;
+                if ( ray.maxDistance < kFar )
+                {
+                    ray.maxDistance = std::max(0.0f, ray.maxDistance - consumed);
+                    if ( !(ray.maxDistance > ray.minDistance) )
+                    {
+                        return Contact{};
+                    }
+                }
+                ray.root = scene.roots[static_cast<std::size_t>(sector)];
+            }
+            else
+            {
+                ray.minDistance = hit.distance;
+                if ( !(ray.maxDistance > ray.minDistance) )
+                {
+                    return Contact{};
+                }
+            }
+        }
+        else
+        {
+            return Contact{ hit.triangle, hit.u, hit.v };
+        }
+    }
+    return Contact{};
+}
+
 } // namespace
 
 bool intersectRayLightingCpu(std::span<const RayLightTriangle> triangles, std::span<const RayLightNode> nodes,
@@ -662,27 +1149,58 @@ RayLightingResult bakeRayLightingWithReport(Level& level, std::span<const std::i
                 "Ray lighting direct-light budget exceeded.");
         Level prepared;
         prepared.kind = level.kind;
+        prepared.extendedRgbLightingForJk = level.extendedRgbLightingForJk;
         prepared.header = level.header;
         prepared.sectors = level.sectors;
         prepared.lights = level.lights;
         std::vector<int> all(prepared.sectors.size());
         std::iota(all.begin(), all.end(), 0);
-        if ( !levelCalcRayDirectLightingSeed(prepared, all, progress, options.direct) )
+        std::vector<Vec> total;
+        if ( options.cast3doDirectShadows && !blockers.empty() )
         {
-            throw Cancelled{};
-        }
-        auto contacts = trace(scene, hemisphere(options.samples), intersector, progress, result);
-        std::vector<Vec> total, previous, next(scene.corners.size());
-        total.reserve(scene.corners.size());
-        for ( const auto& f : scene.faces )
-        {
-            for ( const auto& v : prepared.sectors[f.sector].surfaces[f.surface].texVertices )
+            BlockerBvh blockerBvh{};
+            blockerBvh.build(blockers);
+            computeDirectSeedWith3doBlockers(prepared, scene, blockerBvh, options, progress, total);
+            for ( const auto& f : scene.faces )
             {
-                require(finite(rgb(v.color)), "Direct bake returned non-finite radiance.");
-                total.push_back(rgb(v.color));
-                if ( selected[f.sector] ) report.direct += mean(rgb(v.color));
+                if ( !selected[static_cast<std::size_t>(f.sector)] )
+                {
+                    continue;
+                }
+                const auto cornerCount = prepared.sectors[static_cast<std::size_t>(f.sector)]
+                    .surfaces[static_cast<std::size_t>(f.surface)].texVertices.size();
+                for ( std::size_t i = 0; i < cornerCount; ++i )
+                {
+                    report.direct += mean(total[f.firstCorner + i]);
+                }
             }
         }
+        else
+        {
+            const ProjectType savedKind = prepared.kind;
+            if ( supportsArchLighting(prepared) )
+            {
+                prepared.kind = ProjectType::MOTS;
+            }
+            const bool seedOk = levelCalcRayDirectLightingSeed(prepared, all, progress, options.direct);
+            prepared.kind = savedKind;
+            if ( !seedOk )
+            {
+                throw Cancelled{};
+            }
+            total.reserve(scene.corners.size());
+            for ( const auto& f : scene.faces )
+            {
+                for ( const auto& v : prepared.sectors[f.sector].surfaces[f.surface].texVertices )
+                {
+                    require(finite(rgb(v.color)), "Direct bake returned non-finite radiance.");
+                    total.push_back(rgb(v.color));
+                    if ( selected[f.sector] ) report.direct += mean(rgb(v.color));
+                }
+            }
+        }
+        auto contacts = trace(scene, hemisphere(options.samples), intersector, progress, result);
+        std::vector<Vec> previous, next(scene.corners.size());
         previous = total;
         const Vec sky = rgb(options.skyColor) * static_cast<float>(options.skyIntensity);
         for ( unsigned order = 0; order <= options.bounces; ++order )
@@ -746,7 +1264,8 @@ RayLightingResult bakeRayLightingWithReport(Level& level, std::span<const std::i
                 previous.swap(next);
             }
         }
-        const bool scalar = level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks;
+        const bool scalar = (level.kind == ProjectType::JKDF2 && !level.extendedRgbLightingForJk)
+            || level.kind == ProjectType::DroidWorks;
         for ( const auto& f : scene.faces )
         {
             if ( !selected[f.sector] )
@@ -801,6 +1320,454 @@ RayLightingResult bakeRayLightingWithReport(Level& level, std::span<const std::i
     {
         result.cancelled = true;
         result.message = "Ray lighting cancelled.";
+    }
+    catch ( const std::exception& e )
+    {
+        result.message = e.what();
+    }
+    return result;
+}
+
+RayArchLightingResult bakeRayArchLighting(
+    Level& level,
+    const std::span<const RayArchLightingTarget> targets,
+    const RayLightingOptions& options,
+    const std::span<const RayLightingMaterial> materials,
+    const std::span<const RayLightingBlocker> blockers,
+    const assets::Templates* const templates,
+    const RayLightIntersector& intersector,
+    const LightingProgressCallback& progress)
+{
+    RayArchLightingResult result{};
+    try
+    {
+        require(supportsArchLighting(level),
+            "Ray ARCH lighting requires a MotS level or JKDF2 with extendedRgbLightingForJk.");
+        require(!targets.empty(), "Ray ARCH lighting requires at least one target Thing.");
+        require(options.samples > 0 && options.samples <= kRayLightingMaxSamples
+                && options.bounces <= kRayLightingMaxBounces
+                && std::isfinite(options.reflectivity) && options.reflectivity >= 0.0 && options.reflectivity <= 1.0
+                && std::isfinite(options.skyIntensity) && options.skyIntensity >= 0.0 && options.skyIntensity <= 1000.0
+                && validColor(rgb(options.skyColor), 1.0f),
+            "Invalid ray lighting sampling, sky or reflectivity options.");
+
+        std::unordered_set<std::int32_t> seenThings{};
+        seenThings.reserve(targets.size());
+        for ( const RayArchLightingTarget& target : targets )
+        {
+            require(target.thingIndex >= 0 && static_cast<std::size_t>(target.thingIndex) < level.things.size(),
+                "Ray ARCH target Thing index is out of range.");
+            require(seenThings.insert(target.thingIndex).second,
+                "Ray ARCH targets contain a duplicate Thing index.");
+            const Thing& thing = level.things[static_cast<std::size_t>(target.thingIndex)];
+            require(isMotsArchThing(level, thing, templates),
+                "Ray ARCH target Thing must have effective thingflags 0x8.");
+            require(thing.sector >= 0 && static_cast<std::size_t>(thing.sector) < level.sectors.size(),
+                "Ray ARCH target Thing must reside in a valid sector.");
+            require(!target.topology.geosets.empty(),
+                "Ray ARCH target requires resolved model topology.");
+            const auto& g0 = target.topology.geosets.front();
+            require(target.meshes.size() == g0.size(),
+                "Ray ARCH target meshes must match geoset zero.");
+            for ( std::size_t m = 0; m < g0.size(); ++m )
+            {
+                require(target.meshes[m].worldVertices.size() == g0[m],
+                    "Ray ARCH target mesh vertex count must match geoset zero.");
+                for ( const TVector& pt : target.meshes[m].worldVertices )
+                {
+                    require(std::isfinite(pt.x) && std::isfinite(pt.y) && std::isfinite(pt.z),
+                        "Ray ARCH target vertex must be finite.");
+                }
+                if ( !target.meshes[m].worldNormals.empty() )
+                {
+                    require(target.meshes[m].worldNormals.size() == g0[m],
+                        "Ray ARCH target mesh normals must match vertex count when supplied.");
+                    for ( const TVector& n : target.meshes[m].worldNormals )
+                    {
+                        require(std::isfinite(n.x) && std::isfinite(n.y) && std::isfinite(n.z),
+                            "Ray ARCH target vertex normal must be finite.");
+                    }
+                }
+            }
+        }
+
+        poll(progress, 0, 1);
+        const Scene scene = prepare(level, materials, blockers, progress);
+
+        // Compute multi-bounce world radiance on a clean full-RGB copy for bounce gathers.
+        Level worldCopy{};
+        worldCopy.kind = level.kind;
+        worldCopy.extendedRgbLightingForJk = level.kind == ProjectType::JKDF2 ? true : level.extendedRgbLightingForJk;
+        worldCopy.header = level.header;
+        worldCopy.sectors = level.sectors;
+        worldCopy.lights = level.lights;
+        std::vector<std::int32_t> allSectors(worldCopy.sectors.size());
+        std::iota(allSectors.begin(), allSectors.end(), 0);
+
+        std::vector<Vec> worldTotal;
+        BlockerBvh blockerBvh{};
+        if ( !blockers.empty() )
+        {
+            blockerBvh.build(blockers);
+        }
+        if ( options.cast3doDirectShadows && !blockers.empty() )
+        {
+            computeDirectSeedWith3doBlockers(worldCopy, scene, blockerBvh, options, progress, worldTotal);
+        }
+        else
+        {
+            const ProjectType savedKind = worldCopy.kind;
+            if ( supportsArchLighting(worldCopy) )
+            {
+                worldCopy.kind = ProjectType::MOTS;
+            }
+            const bool seedOk = levelCalcRayDirectLightingSeed(worldCopy, allSectors, progress, options.direct);
+            worldCopy.kind = savedKind;
+            if ( !seedOk )
+            {
+                throw Cancelled{};
+            }
+            worldTotal.reserve(scene.corners.size());
+            for ( const FaceData& f : scene.faces )
+            {
+                for ( const TexVertex& v : worldCopy.sectors[static_cast<std::size_t>(f.sector)]
+                    .surfaces[static_cast<std::size_t>(f.surface)].texVertices )
+                {
+                    require(finite(rgb(v.color)), "Direct bake returned non-finite radiance.");
+                    worldTotal.push_back(rgb(v.color));
+                }
+            }
+        }
+
+        const Vec sky = rgb(options.skyColor) * static_cast<float>(options.skyIntensity);
+        const std::vector<Vec> dirs = hemisphere(options.samples);
+        if ( options.bounces > 0 )
+        {
+            RayLightingResult worldTraceResult{};
+            const auto contacts = trace(scene, dirs, intersector, progress, worldTraceResult);
+            result.rays += worldTraceResult.rays;
+            std::vector<Vec> previous = worldTotal;
+            std::vector<Vec> next(scene.corners.size());
+            for ( unsigned order = 0; order <= options.bounces; ++order )
+            {
+                for ( std::size_t j = 0; j < scene.corners.size(); ++j )
+                {
+                    Vec sum{};
+                    for ( unsigned k = 0; k < options.samples; ++k )
+                    {
+                        const auto& hit = contacts[j * options.samples + k];
+                        if ( hit.triangle < 0 )
+                        {
+                            continue;
+                        }
+                        const auto& p = scene.primitives[static_cast<std::size_t>(hit.triangle)];
+                        if ( p.face < 0 )
+                        {
+                            continue;
+                        }
+                        const auto& f = scene.faces[static_cast<std::size_t>(p.face)];
+                        if ( order == 0 )
+                        {
+                            sum = sum + (f.sky ? modulate(sky, f.albedo) : f.emission);
+                        }
+                        else if ( !f.sky && !level.sectors[static_cast<std::size_t>(f.sector)]
+                            .surfaces[static_cast<std::size_t>(f.surface)].adjoin )
+                        {
+                            const auto start = f.firstCorner;
+                            const Vec incoming = previous[start + static_cast<std::size_t>(p.corner[0])] * (1.0f - hit.u - hit.v)
+                                + previous[start + static_cast<std::size_t>(p.corner[1])] * hit.u
+                                + previous[start + static_cast<std::size_t>(p.corner[2])] * hit.v;
+                            sum = sum + modulate(incoming, f.albedo) * static_cast<float>(options.reflectivity);
+                        }
+                    }
+                    next[j] = sum * (1.0f / static_cast<float>(options.samples));
+                    worldTotal[j] = worldTotal[j] + next[j];
+                }
+                if ( order == 0 )
+                {
+                    previous = worldTotal;
+                }
+                else
+                {
+                    previous.swap(next);
+                }
+            }
+        }
+
+        Vec sunAnchorPos{ 0.0f, 0.0f, 0.0f };
+        for ( const SedLight& light : level.lights )
+        {
+            if ( (light.flags & LF_SunAnchor) != 0 )
+            {
+                sunAnchorPos = {
+                    static_cast<float>(light.position.x),
+                    static_cast<float>(light.position.y),
+                    static_cast<float>(light.position.z) };
+                break;
+            }
+        }
+
+        std::uint64_t remainingWork = kRayLightingMaxTraversalWork;
+        std::int64_t nextWireIndex = 0;
+        for ( const MotsArchLightObject& existing : level.motsArchLighting )
+        {
+            nextWireIndex = std::max(nextWireIndex, static_cast<std::int64_t>(existing.wireIndex) + 1);
+        }
+
+        struct StagedArchBake
+        {
+            std::int32_t thingIndex{ -1 };
+            MotsArchLightObject object{};
+            MotsArchAuthoringEntry entry{};
+        };
+        std::vector<StagedArchBake> staged{};
+        staged.reserve(targets.size());
+
+        for ( std::size_t tIdx = 0; tIdx < targets.size(); ++tIdx )
+        {
+            poll(progress, tIdx, targets.size());
+            const RayArchLightingTarget& target = targets[tIdx];
+            const Thing& thing = level.things[static_cast<std::size_t>(target.thingIndex)];
+
+            std::size_t maxMeshCount = 0;
+            for ( const auto& geoset : target.topology.geosets )
+            {
+                maxMeshCount = std::max(maxMeshCount, geoset.size());
+            }
+            std::vector<std::size_t> maxVertCounts(maxMeshCount, 0u);
+            for ( const auto& geoset : target.topology.geosets )
+            {
+                for ( std::size_t m = 0; m < geoset.size(); ++m )
+                {
+                    maxVertCounts[m] = std::max(maxVertCounts[m], geoset[m]);
+                }
+            }
+
+            MotsArchLightObject baked{};
+            require(nextWireIndex <= std::numeric_limits<std::int32_t>::max(),
+                "Ray ARCH lighting wire index exhausted.");
+            baked.wireIndex = static_cast<std::int32_t>(nextWireIndex++);
+            baked.meshes.resize(maxMeshCount);
+            for ( std::size_t m = 0; m < maxMeshCount; ++m )
+            {
+                baked.meshes[m].wireIndex = static_cast<std::int32_t>(m);
+                baked.meshes[m].vertices.assign(maxVertCounts[m], MotsArchLightVertex{});
+            }
+
+            std::vector<std::vector<TVector>> digestVertices(target.meshes.size());
+            for ( std::size_t m = 0; m < target.meshes.size(); ++m )
+            {
+                digestVertices[m] = target.meshes[m].worldVertices;
+                for ( std::size_t v = 0; v < target.meshes[m].worldVertices.size(); ++v )
+                {
+                    const TVector& ptD = target.meshes[m].worldVertices[v];
+                    const Vec pt{
+                        static_cast<float>(ptD.x),
+                        static_cast<float>(ptD.y),
+                        static_cast<float>(ptD.z) };
+                    Vec normal{ 0.0f, 0.0f, 1.0f };
+                    bool hasNormal = false;
+                    if ( v < target.meshes[m].worldNormals.size() )
+                    {
+                        const TVector& nD = target.meshes[m].worldNormals[v];
+                        const Vec rawN{ static_cast<float>(nD.x), static_cast<float>(nD.y), static_cast<float>(nD.z) };
+                        const float nLen = std::sqrt(dot(rawN, rawN));
+                        if ( nLen > 1e-6f && std::isfinite(nLen) )
+                        {
+                            normal = rawN * (1.0f / nLen);
+                            hasNormal = true;
+                        }
+                    }
+                    const Vec rayOrigin = hasNormal ? (pt + normal * 1e-3f) : pt;
+
+                    // 1. Direct lighting (point lights + suns + multiply lights) with world+3DO occlusion.
+                    const bool useExtendedRgb = supportsArchLighting(level);
+                    Vec directSum{ 0.0f, 0.0f, 0.0f };
+                    for ( const SedLight& light : level.lights )
+                    {
+                        if ( (light.flags & LF_SunAnchor) != 0 )
+                        {
+                            continue;
+                        }
+                        const bool isSun = (light.flags & LF_Sun) != 0;
+                        const bool isMultiply = (light.flags & LF_Multiply) != 0
+                            && !isSun && !useExtendedRgb;
+                        if ( isMultiply )
+                        {
+                            continue;
+                        }
+                        const double effInt = useExtendedRgb
+                            ? light.effectiveRgbIntensity() : light.intensity;
+                        if ( !(effInt > 0.0) || !std::isfinite(effInt) )
+                        {
+                            continue;
+                        }
+                        const Vec lPos{
+                            static_cast<float>(light.position.x),
+                            static_cast<float>(light.position.y),
+                            static_cast<float>(light.position.z) };
+                        const bool noBlock = (light.flags & LF_NoBlock) != 0;
+                        if ( isSun )
+                        {
+                            const Vec raw = lPos - sunAnchorPos;
+                            const float len = std::sqrt(dot(raw, raw));
+                            if ( !(len > 1e-6f) || !std::isfinite(len) )
+                            {
+                                continue;
+                            }
+                            const Vec sunDir = raw * (1.0f / len);
+                            const float ndotl = hasNormal ? std::max(0.0f, dot(normal, sunDir)) : 1.0f;
+                            if ( !(ndotl > 0.0f) )
+                            {
+                                continue;
+                            }
+                            bool reachesSky = noBlock;
+                            if ( !noBlock )
+                            {
+                                const Contact hit = traceSingleRay(
+                                    scene, rayOrigin, sunDir, thing.sector, 1e-3f, kFar,
+                                    intersector, remainingWork, result.rays);
+                                if ( hit.triangle >= 0 )
+                                {
+                                    const int faceIdx = scene.primitives[static_cast<std::size_t>(hit.triangle)].face;
+                                    reachesSky = faceIdx >= 0 && scene.faces[static_cast<std::size_t>(faceIdx)].sky;
+                                }
+                            }
+                            if ( reachesSky )
+                            {
+                                directSum = directSum + rgb(light.color) * (static_cast<float>(effInt) * ndotl);
+                            }
+                        }
+                        else
+                        {
+                            if ( !(light.range > 0.0) || !std::isfinite(light.range) )
+                            {
+                                continue;
+                            }
+                            const Vec delta = lPos - pt;
+                            const float dist = std::sqrt(dot(delta, delta));
+                            const float rangeF = static_cast<float>(light.range);
+                            if ( !std::isfinite(dist) || dist >= rangeF )
+                            {
+                                continue;
+                            }
+                            const Vec dir = dist > 1e-6f ? (delta * (1.0f / dist)) : normal;
+                            float ndotl = 1.0f;
+                            if ( hasNormal )
+                            {
+                                const float cosA = dot(normal, dir);
+                                if ( cosA <= 0.0f )
+                                {
+                                    continue;
+                                }
+                                ndotl = options.direct.angleShading ? cosA : 1.0f;
+                            }
+                            if ( !noBlock && dist > 2e-3f )
+                            {
+                                const Contact hit = traceSingleRay(
+                                    scene, rayOrigin, dir, thing.sector, 1e-3f, dist - 1e-3f,
+                                    intersector, remainingWork, result.rays);
+                                if ( hit.triangle >= 0 )
+                                {
+                                    continue;
+                                }
+                            }
+                            const float falloff = (rangeF - dist) / rangeF;
+                            const float weight = falloff * falloff * ndotl;
+                            directSum = directSum + rgb(light.color) * (static_cast<float>(effInt) * weight);
+                        }
+                    }
+
+                    // 2. Hemisphere ray-GI gather (sky + emissive + multi-bounce world diffuse).
+                    Vec gatherSum{ 0.0f, 0.0f, 0.0f };
+                    const Vec t = unit(cross(std::abs(normal.z) < 0.9f ? Vec{ 0.0f, 0.0f, 1.0f } : Vec{ 0.0f, 1.0f, 0.0f }, normal));
+                    const Vec b = cross(normal, t);
+                    for ( unsigned k = 0; k < options.samples; ++k )
+                    {
+                        const Vec local = dirs[k];
+                        const float hemiSign = (!hasNormal && (k & 1u) != 0u) ? -1.0f : 1.0f;
+                        const Vec rayDir = t * local.x + b * local.y + normal * (local.z * hemiSign);
+                        const Contact hit = traceSingleRay(
+                            scene, rayOrigin, rayDir, thing.sector, 1e-3f, kFar,
+                            intersector, remainingWork, result.rays);
+                        if ( hit.triangle < 0 )
+                        {
+                            continue;
+                        }
+                        const auto& p = scene.primitives[static_cast<std::size_t>(hit.triangle)];
+                        if ( p.face < 0 )
+                        {
+                            continue;
+                        }
+                        const auto& f = scene.faces[static_cast<std::size_t>(p.face)];
+                        if ( f.sky )
+                        {
+                            gatherSum = gatherSum + modulate(sky, f.albedo);
+                        }
+                        else if ( f.emission.x > 0.0f || f.emission.y > 0.0f || f.emission.z > 0.0f )
+                        {
+                            gatherSum = gatherSum + f.emission;
+                        }
+                        else if ( options.bounces > 0 && !level.sectors[static_cast<std::size_t>(f.sector)]
+                            .surfaces[static_cast<std::size_t>(f.surface)].adjoin )
+                        {
+                            const auto start = f.firstCorner;
+                            const Vec incoming = worldTotal[start + static_cast<std::size_t>(p.corner[0])] * (1.0f - hit.u - hit.v)
+                                + worldTotal[start + static_cast<std::size_t>(p.corner[1])] * hit.u
+                                + worldTotal[start + static_cast<std::size_t>(p.corner[2])] * hit.v;
+                            gatherSum = gatherSum + modulate(incoming, f.albedo) * static_cast<float>(options.reflectivity);
+                        }
+                    }
+                    const Vec giMean = gatherSum * (1.0f / static_cast<float>(options.samples));
+                    const Vec combined = directSum + giMean;
+                    require(finite(combined), "Ray ARCH lighting produced non-finite radiance.");
+                    const float outR = std::clamp(combined.x, 0.0f, 1.0f);
+                    const float outG = std::clamp(combined.y, 0.0f, 1.0f);
+                    const float outB = std::clamp(combined.z, 0.0f, 1.0f);
+                    const float outMono = (outR + outG + outB) / 3.0f;
+                    baked.meshes[m].vertices[v] = MotsArchLightVertex{ outMono, outR, outG, outB };
+                }
+            }
+
+            MotsArchAuthoringEntry entry{};
+            entry.thingIndex = target.thingIndex;
+            entry.origin = MotsArchSampleOrigin::BakedRayGiV1;
+            entry.modelName = target.modelName;
+            entry.modelEntrySha256Hex = target.modelEntrySha256Hex;
+            entry.bakeProfile = std::string(archBakeProfileToken(ArchBakeProfile::RayGiV1));
+            entry.bakeInputSha256Hex = archBakeInputDigestHex(ArchBakeProfile::RayGiV1, level.lights, digestVertices);
+            entry.sampleSha256Hex = archSampleDigestHex(baked);
+
+            staged.push_back(StagedArchBake{ target.thingIndex, std::move(baked), std::move(entry) });
+        }
+
+        // Failure-atomic publication.
+        level.motsArchLighting.reserve(level.motsArchLighting.size() + staged.size());
+        result.changedThingIndices.reserve(staged.size());
+        for ( StagedArchBake& item : staged )
+        {
+            const std::int32_t newIdx = static_cast<std::int32_t>(level.motsArchLighting.size());
+            level.motsArchLighting.push_back(std::move(item.object));
+            level.things[static_cast<std::size_t>(item.thingIndex)].archLightingIndex = newIdx;
+            std::erase_if(level.motsArchAuthoring,
+                [thingIndex = item.thingIndex](const MotsArchAuthoringEntry& existing)
+                {
+                    return existing.thingIndex == thingIndex;
+                });
+            level.motsArchAuthoring.push_back(std::move(item.entry));
+            result.changedThingIndices.push_back(item.thingIndex);
+        }
+        std::sort(level.motsArchAuthoring.begin(), level.motsArchAuthoring.end(),
+            [](const MotsArchAuthoringEntry& a, const MotsArchAuthoringEntry& b)
+            {
+                return a.thingIndex < b.thingIndex;
+            });
+        result.succeeded = true;
+    }
+    catch ( const Cancelled& )
+    {
+        result.cancelled = true;
+        result.message = "Ray ARCH lighting cancelled.";
     }
     catch ( const std::exception& e )
     {

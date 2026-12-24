@@ -87,8 +87,17 @@ struct MotsArchLightingEditResult
     std::vector<std::int32_t> changedThingIndices{};
 };
 
-/** True when this MotS Thing's effective template/instance flags mark it as
- * the Arch flag (0x8). A bound ARCH record can remain dormant while this is false. */
+/** True when the level supports ARCHLIGHTING records (MotS, or JKDF2 with
+ * extended RGB lighting enabled for OpenJKDF2 / JKWeb). */
+[[nodiscard]] inline bool supportsArchLighting(const Level& level) noexcept
+{
+    return level.kind == ProjectType::MOTS
+        || (level.kind == ProjectType::JKDF2 && level.extendedRgbLightingForJk);
+}
+
+/** True when this Thing's effective template/instance flags mark it as
+ * the Arch flag (0x8) in a project that supports ARCHLIGHTING. A bound ARCH
+ * record can remain dormant while this is false. */
 bool isMotsArchThing(
     const Level& level,
     const Thing& thing,

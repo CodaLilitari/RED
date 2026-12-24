@@ -35,6 +35,7 @@ if(NOT TARGET sed_agent_domain)
     ../sed-agent/agent_road_operations.cpp
     ../sed-agent/agent_thing_lights.cpp
     ../sed-agent/agent_arch_operations.cpp
+    ../sed-agent/agent_lightmap_bake.cpp
     ../sed-agent/agent_semantic_preview.cpp
   )
   target_link_libraries(sed_agent_domain PUBLIC sed_core)

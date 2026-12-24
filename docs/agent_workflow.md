@@ -5,7 +5,7 @@
 ## Discovery and execution
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 138 patch operations and 139 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 138 patch operations and 141 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -366,7 +366,8 @@ in memory, leaving process stdin available for subsequent protocol messages. Its
 | Observation | `sed_snapshot`, `sed_overview` |
 | COGs | `sed_cog_links`, `sed_bindings`, `sed_cog_check`, `sed_cog_compile`, `sed_cog_run`, `sed_assistant_check`, `sed_assistant_script` |
 | Prefab and DXF | `sed_prefab_capture`, `sed_export_dxf`, `sed_dxf_inspect`, `sed_dxf_import` |
-| Materials and colormaps | `sed_mat_inspect`, `sed_mat_export_png`, `sed_mat_create`, `sed_cmp_create`, `sed_cmp_master_create` |
+| Materials and colormaps | `sed_mat_inspect`, `sed_mat_export_png`, `sed_mat_create`, `sed_cmp_create`, `sed_cmp_master_create`, `sed_bake_lightmap_mat` |
+| Lighting and ARCH | `sed_arch_validate`, `sed_arch_bake`, `sed_mots_bake_delta`, `sed_mots_jk_light`, `sed_model_arch_bake`, `sed_light_loss_cuts`, `sed_prepare_dynamic_rgb`, `sed_compile_lighting_states` |
 | Models | `sed_model_import`, `sed_terrain_3do`, `sed_model_hierarchy`, `sed_model_hierarchy_edit`, `sed_model_lighting_inspect`, `sed_model_lighting_plan`, `sed_model_lighting_apply` |
 | Native 3DO editing and collision comparison | `sed_model_native_inspect`, `sed_model_native_plan`, `sed_model_native_apply`, `sed_model_collision_compare` |
 | Animation | `sed_key_inspect`, `sed_key_from_model`, `sed_key_plan`, `sed_key_apply` |
@@ -1227,7 +1228,7 @@ adds no command or tool. See [Thing light places](thing_light_budget.md).
 
 ### Level fog
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 139 CLI commands, and 137 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 141 CLI commands, and 139 named MCP tools** (`100%`
 CLI↔MCP parity). `fog-profile` (`sed_fog_profile`) plans and then publishes the `misc\fog.json` that gives a JK or
 MotS level distance fog in the OpenJKDF2-MotS-Fixes engine, from a level's own fog and other fog for water, heights,
 sectors or a layer. `fog-check` (`sed_fog_check`) reads an existing file by that engine's rules and reports what the
@@ -1236,7 +1237,7 @@ level gets, with the fog over distance at any place asked about. Both read the l
 
 ### Target engine profiles, budget profiling, and JKWeb/JKZone bundling
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 139 CLI commands, and 137 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 141 CLI commands, and 139 named MCP tools** (`100%`
 CLI↔MCP parity):
 
 - `engine-budget-audit` (`sed_engine_budget_audit`) audits `retail-jk`, `retail-mots`, `openjkdf2-mots-fixes`, and
@@ -1256,7 +1257,7 @@ CLI↔MCP parity):
 
 ### Online SP Co-op audit, 32-player MP flow and OpenJKDF2 MCP 1.3.0 verification
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 139 CLI commands, and 137 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 141 CLI commands, and 139 named MCP tools** (`100%`
 CLI↔MCP parity):
 
 - `coop-audit` (`sed_coop_audit`) checks JK/MotS levels against OpenJKDF2-MotS-Fixes Online SP Co-op contracts
@@ -1273,9 +1274,24 @@ CLI↔MCP parity):
   compatible with `tools/engine-capture/openjkdf2_mcp_bridge.py`. See
   [Online SP Co-op, MP flow, and OpenJKDF2 MCP verification](coop_mp_and_mcp_verification.md).
 
+### JKDF2 extended RGB / ARCHLIGHTING & per-surface lightmap-to-MAT baking (`LIGHT-03`)
+
+`red-agent` and `red-mcp` now expose **138 patch operations, 141 CLI commands, and 139 named MCP tools** (`100%`
+CLI↔MCP parity):
+
+- `bake-lightmap-mat` (`sed_bake_lightmap_mat`) plans, applies, or losslessly restores (`--restore` via `sbak`)
+  per-surface ray-traced irradiance (direct lights with 3DO blocker shadows, sky, emissive, diffuse GI) multiplied by
+  base MAT albedo into content-addressed 16-bit `RGB565` MATs, enforcing 1 stored mip and `[0..256]` UVs on `>256px`
+  MATs, reporting `STD3D_MAX_TEXTURES = 4096` slot delta, and optionally emitting RGBA8 PNG sidecars.
+- `arch-bake` (`sed_arch_bake`) bakes per-vertex RGB `ARCHLIGHTING` onto `0x8` `LEVELGEO` 3DO Things in MotS or JKDF2
+  extended-RGB levels (`ray-gi-v1`, `source-points-world-occluded-v1`, or `source-points-v1`).
+- `bakeLighting` (`transport: "ray"`) accepts optional `cast3doDirectShadows: true` to cast crisp direct shadows from
+  placed static 3DO meshes onto world geometry, and honors `extendedRgbLightingForJk` for JKDF2 RGB output.
+  See [Lightmap-to-MAT baking](lightmap_mat_baking.md).
+
 ### Player view audit
 
-`red-agent` and `red-mcp` now expose **138 patch operations, 139 CLI commands, and 137 named MCP tools** (`100%`
+`red-agent` and `red-mcp` now expose **138 patch operations, 141 CLI commands, and 139 named MCP tools** (`100%`
 CLI↔MCP parity). `player-view-audit` (`sed_player_view_audit`) walks a JK or MotS level from its player starts and
 reports what a player meets there: models they can see through or get inside, walls that do not stop them, pickups on
 one spot and stored light that is lost with distance. Run it after `validate` and before packaging, with the level's

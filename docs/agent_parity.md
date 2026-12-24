@@ -149,9 +149,10 @@ with the agent's equivalent where there is one.
 
 | App | Agent | Status |
 |---|---|---|
-| Recalculate Lighting | `bakeLighting` (with emissive, sky, bounce, limits, mirror floors, `angleShading`, `waterAbsorption`; suns and multiply lights by their flags) + `relightSurfaces` / `relightLayers` (reusing saved bake profile or explicit overrides) | covered |
+| Recalculate Lighting | `bakeLighting` (with emissive, sky, bounce, limits, mirror floors, `angleShading`, `waterAbsorption`, and ray `cast3doDirectShadows`; suns and multiply lights by their flags) + `relightSurfaces` / `relightLayers` (reusing saved bake profile or explicit overrides) | covered |
 | Add / edit light, MotS RGB, light flags (sun, sun anchor, multiply) | `addLight`, `setLight` (`flags`), `setLightRgb`, `placeLightArray` | covered |
-| MotS architectural lighting | `bindThingArchitecture`, `rebindThingArchitecture`, `bakeThingArchitecture`, `arch-validate` | covered |
+| MotS & JKDF2 Extended-RGB Architectural Lighting (`ARCHLIGHTING`) | `bindThingArchitecture`, `rebindThingArchitecture`, `bakeThingArchitecture`, `arch-validate`, `arch-bake` (`sed_arch_bake`: `ray-gi-v1`, `source-points-world-occluded-v1`, `source-points-v1`) | covered |
+| Per-Surface Ray-Traced Lightmap-to-MAT Bake (`LIGHT-03`) | `bake-lightmap-mat` (`sed_bake_lightmap_mat`: 16-bit RGB565 MAT + 3DO blocker shadows + >256px 1-mip/256-UV guard + `STD3D_MAX_TEXTURES` budget + PNG sidecar + lossless `sbak` `--restore`) | covered (agent and MCP; [lightmap baking](lightmap_mat_baking.md)) |
 | Model lighting | `model-lighting-inspect` / `-plan` / `-apply` (bind-pose AND world-space raytraced BVH vertex-AO, sky/wall bounce & sector-ambient-relative baking) | covered |
 
 ## Things, templates and COGs

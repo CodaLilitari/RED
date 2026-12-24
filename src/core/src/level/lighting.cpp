@@ -1720,7 +1720,7 @@ MotsArchLightingBakeResult levelCalcMotsArchLighting(
             {},
         };
     };
-    if (level.kind != ProjectType::MOTS)
+    if (!supportsArchLighting(level))
     {
         return rejected(kProjectMessage);
     }

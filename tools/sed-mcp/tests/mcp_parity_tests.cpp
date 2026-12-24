@@ -10,6 +10,7 @@
 #include "sed/assets/gob.hpp"
 #include "sed/assets/mat_write.hpp"
 #include "sed/assets/sed.hpp"
+#include "sed/assets/sed_extensions.hpp"
 #include "sed/values.hpp"
 
 #include <chrono>
@@ -311,7 +312,7 @@ void catalogAndDiscovery()
         "sed_coop_audit", "sed_mp_flow_audit", "sed_openjkdf2_verify_plan", "sed_model_lint",
         "sed_uv_align_edge", "sed_carve_polygon", "sed_hollow_block", "sed_split_oversized_faces",
         "sed_light_loss_cuts", "sed_cog_wiring_graph", "sed_template_provenance", "sed_mat_convert_16bit", "sed_export_floorplan",
-        "sed_thing_resize", "sed_surface_stamp_decal", "sed_terrain_bake_atlas",
+        "sed_thing_resize", "sed_surface_stamp_decal", "sed_bake_lightmap_mat", "sed_arch_bake", "sed_terrain_bake_atlas",
         "sed_destructible_wall", "sed_slash_grate", "sed_conveyor", "sed_wind_tunnel", "sed_hazard_sector", "sed_teleporter",
         "sed_preset_capture", "sed_preset_mount",
         "sed_spline_corridor", "sed_bevel", "sed_cleave_beam", "sed_cut_sector_stairs",
@@ -355,7 +356,7 @@ void catalogAndDiscovery()
     const auto* preview = inventory.find("semanticPreview");
     check(preview && preview->isObject() && stringField(*preview, "coverage") == "level-model-v1",
         "MCP discovery advertises the shared semantic preview scope");
-    for ( const char* topic : { "commands", "patch", "setVertexPosition", "bakeThingArchitecture", "package-plan", "package-apply", "mat-create", "cmp-create", "cmp-master-create",
+    for ( const char* topic : { "commands", "patch", "setVertexPosition", "bakeThingArchitecture", "bake-lightmap-mat", "arch-bake", "package-plan", "package-apply", "mat-create", "cmp-create", "cmp-master-create",
              "model-import", "archive-create", "snapshot", "overview", "buildStairs", "buildSwitchbackStairs" } )
     {
         Json argument = Json::makeObject(); argument.set("topic", Json::makeString(topic));
@@ -1129,6 +1130,11 @@ void pathsAndResourcePolicy(const fs::path& outside)
         { "sed_diagnose", R"({"resourceArchives":[{"path":"OUTSIDE","sha256":"x"}]})" },
         { "sed_query", R"({"collection":"thingModelSector","thing":0,"resourceArchives":[{"path":"OUTSIDE","sha256":"x"}]})" },
         { "sed_arch_validate", R"({"models":[{"path":"OUTSIDE"}]})" },
+        { "sed_bake_lightmap_mat", R"({"resourceRoots":["OUTSIDE"]})" },
+        { "sed_bake_lightmap_mat", R"({"matOutputDir":"OUTSIDE"})" },
+        { "sed_bake_lightmap_mat", R"({"backupPath":"OUTSIDE"})" },
+        { "sed_bake_lightmap_mat", R"({"priorBackupPath":"OUTSIDE"})" },
+        { "sed_arch_bake", R"({"resourceRoots":["OUTSIDE"]})" },
         { "sed_package_plan", R"({"archives":[{"fileName":"OUTSIDE"}]})" },
         { "sed_model_import", R"({"source":{"path":"OUTSIDE"}})" },
         { "sed_mat_create", R"({"palette":{"path":"OUTSIDE"}})" },
@@ -2254,6 +2260,108 @@ void communityParityRoutes()
                 && mcpBundle.find("canBuild")->boolean
                 && fs::exists(g_workspace / "mcp_arena.gob"),
             "sed_jkweb_bundle validates and writes JKWeb episode GOB");
+
+        // PR 1: sed_bake_lightmap_mat (plan -> apply -> restore) & sed_arch_bake parity.
+        {
+            const auto lmPlan = call("sed_bake_lightmap_mat", object(R"({
+                "path": "level.jkl",
+                "request": {
+                    "schemaVersion": 1,
+                    "mode": "plan",
+                    "targets": [{ "sector": 0, "surface": 0 }],
+                    "overrideWidth": 32,
+                    "overrideHeight": 32,
+                    "raySamples": 4,
+                    "rayBounces": 0
+                }
+            })"));
+            check(lmPlan.find("ok") && lmPlan.find("ok")->boolean
+                    && stringField(lmPlan, "mode") == "plan"
+                    && lmPlan.find("slotBudget") != nullptr,
+                "sed_bake_lightmap_mat plans without writing");
+
+            const auto lmApply = call("sed_bake_lightmap_mat", object(R"({
+                "path": "level.jkl",
+                "request": {
+                    "schemaVersion": 1,
+                    "mode": "apply",
+                    "targets": [{ "sector": 0, "surface": 0 }],
+                    "overrideWidth": 32,
+                    "overrideHeight": 32,
+                    "raySamples": 4,
+                    "rayBounces": 0,
+                    "emitPngSidecar": true,
+                    "matOutputDir": "lm_mats",
+                    "pngOutputDir": "lm_pngs"
+                },
+                "output": "level_lm_baked.sed",
+                "operationId": "lm-bake-op-1"
+            })"));
+            check(lmApply.find("ok") && lmApply.find("ok")->boolean
+                    && fs::exists(g_workspace / "level_lm_baked.sed")
+                    && lmApply.find("writtenMaterials") && !lmApply.find("writtenMaterials")->array.empty()
+                    && lmApply.find("writtenPngs") && !lmApply.find("writtenPngs")->array.empty(),
+                "sed_bake_lightmap_mat applies and emits RGB565 MAT + PNG sidecar + sbak .sed");
+
+            const auto lmRestore = call("sed_bake_lightmap_mat", object(R"({
+                "path": "level_lm_baked.sed",
+                "request": { "schemaVersion": 1 },
+                "restore": true,
+                "output": "level_lm_restored.sed"
+            })"));
+            check(lmRestore.find("ok") && lmRestore.find("ok")->boolean
+                    && stringField(lmRestore, "mode") == "restore"
+                    && lmRestore.find("restoredCount")->number == 1.0
+                    && fs::exists(g_workspace / "level_lm_restored.sed"),
+                "sed_bake_lightmap_mat restores original MAT and UVs via sbak");
+
+            // Prepare a minimal JKDF2 extended-RGB .sed with one 0x8 3DO Thing for sed_arch_bake.
+            fs::create_directories(g_workspace / "arch_res" / "3do");
+            writeFile(g_workspace / "arch_res" / "3do" / "box.3do",
+                "SECTION: HEADER\n3DO 2.1\nSECTION: MODELRESOURCE\nMATERIALS 1\n0: dflt.mat\n"
+                "SECTION: GEOMETRYDEF\nRADIUS 1.0\nINSERT OFFSET 0 0 0\nGEOSETS 1\nGEOSET 0\nMESHES 1\nMESH 0\n"
+                "NAME box\nRADIUS 1.0\nGEOMETRYMODE 4\nLIGHTINGMODE 3\nTEXTUREMODE 0\n"
+                "VERTICES 3\n0: 0 0 0 0\n1: 0.2 0 0 0\n2: 0 0.2 0.2 0\n"
+                "TEXTURE VERTICES 3\n0: 0 0\n1: 1 0\n2: 0 1\n"
+                "VERTEX NORMALS\n0: 0 -1 0\n1: 0 -1 0\n2: 0 -1 0\n"
+                "FACES 1\n0: 0 0x0 4 3 0 0.0 3 0,0 1,1 2,2\n"
+                "FACE NORMALS\n0: 0 -1 0\n"
+                "SECTION: HIERARCHYDEF\nHIERARCHY NODES 1\n0: 0x0 0x1 0 -1 -1 -1 0 0 0 0 0 0 0 0 0 0 box\n");
+            auto archLvl = sed::assets::loadFromJKL(g_workspace / "level.jkl");
+            archLvl.kind = sed::ProjectType::JKDF2;
+            archLvl.extendedRgbLightingForJk = true;
+            sed::ThingTemplate archTpl{};
+            archTpl.name = "mcp_arch_box";
+            archTpl.parent = "none";
+            archTpl.values.push_back(sed::deserializeTplValue("thingflags", "0x8"));
+            archTpl.values.push_back(sed::deserializeTplValue("model3d", "box.3do"));
+            archLvl.templates.push_back(std::move(archTpl));
+            sed::Thing& archTh = archLvl.newThing();
+            archTh.name = "mcp_arch_box";
+            archTh.sector = 0;
+            archTh.x = 0.0; archTh.y = 0.0; archTh.z = 0.2;
+            std::vector<sed::assets::SedOptionalSection> archSecs{};
+            sed::assets::appendSedExtendedSections(archLvl, archSecs);
+            const auto archBytes = sed::assets::saveToSedBytes(archLvl, archSecs);
+            writeFile(g_workspace / "jk_ext_arch.sed",
+                std::string(reinterpret_cast<const char*>(archBytes.data()), archBytes.size()));
+
+            const auto archBaked = call("sed_arch_bake", object(R"({
+                "path": "jk_ext_arch.sed",
+                "request": {
+                    "schemaVersion": 1,
+                    "profile": "ray-gi-v1",
+                    "raySamples": 4,
+                    "rayBounces": 1,
+                    "resourceRoots": ["arch_res"]
+                },
+                "output": "jk_ext_arch_baked.jkl"
+            })"));
+            check(archBaked.find("ok") && archBaked.find("ok")->boolean
+                    && archBaked.find("bakedCount")->number == 1.0
+                    && fs::exists(g_workspace / "jk_ext_arch_baked.jkl"),
+                "sed_arch_bake bakes JKDF2 extended-RGB ARCHLIGHTING via ray-gi-v1");
+        }
     }
 }
 } // namespace

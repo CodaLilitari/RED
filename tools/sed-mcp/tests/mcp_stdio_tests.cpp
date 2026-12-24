@@ -56,6 +56,14 @@ Json modelLightingRequestSchema()
 {
     return Json::makeObject();
 }
+Json bakeLightmapMatRequestSchema()
+{
+    return Json::makeObject();
+}
+Json archBakeRequestSchema()
+{
+    return Json::makeObject();
+}
 Json runCommand(const std::string& command, const std::vector<std::string>& args, const CommandOptions&)
 {
     return runCommand(command, args);

@@ -118,6 +118,7 @@ add_library(sed_core
   src/level/transform.cpp
   src/level/uv.cpp
   src/level/surface_texture_bake.cpp
+  src/level/lightmap_mat_bake.cpp
   src/editor/uv_promotion.cpp
   src/editor/level_backup.cpp
   src/editor/native_model_session.cpp
@@ -942,6 +943,16 @@ set_tests_properties(sed_openjkdf2_verify PROPERTIES
   TIMEOUT 60
 )
 
+add_executable(sed_jk_extended_rgb_arch_tests tests/level/jk_extended_rgb_arch_tests.cpp)
+target_link_libraries(sed_jk_extended_rgb_arch_tests PRIVATE sed_core)
+add_test(NAME sed_jk_extended_rgb_arch COMMAND sed_jk_extended_rgb_arch_tests)
+set_tests_properties(sed_jk_extended_rgb_arch PROPERTIES LABELS "unit;level;lighting" TIMEOUT 60)
+
+add_executable(sed_lightmap_mat_bake_tests tests/level/lightmap_mat_bake_tests.cpp)
+target_link_libraries(sed_lightmap_mat_bake_tests PRIVATE sed_core)
+add_test(NAME sed_lightmap_mat_bake COMMAND sed_lightmap_mat_bake_tests)
+set_tests_properties(sed_lightmap_mat_bake PROPERTIES LABELS "unit;level;lighting" TIMEOUT 60)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
   set_source_files_properties(
     src/assets/model_articulation_tools.cpp
@@ -961,6 +972,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
     src/level/openjkdf2_verify.cpp
     src/level/spatial_audio_tools.cpp
     src/level/structural_diff.cpp
+    src/level/lightmap_mat_bake.cpp
     PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror"
   )
   foreach(ai_pack_test_target IN ITEMS
@@ -975,7 +987,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
       sed_coop_audit_tests
       sed_mp_flow_audit_tests
       sed_openjkdf2_verify_tests
-      sed_ai_pack_par_audio_diff_glb_tests)
+      sed_ai_pack_par_audio_diff_glb_tests
+      sed_jk_extended_rgb_arch_tests
+      sed_lightmap_mat_bake_tests)
     target_compile_options(${ai_pack_test_target} PRIVATE -Wall -Wextra -Werror)
   endforeach()
 endif()

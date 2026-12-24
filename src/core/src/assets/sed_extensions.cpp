@@ -304,7 +304,7 @@ bool applySedArchAuthoringSection(
         MotsArchAuthoringEntry entry{};
         entry.thingIndex = reader.i32("thingIndex");
         const std::uint8_t origin = reader.u8("origin");
-        if (origin > static_cast<std::uint8_t>(MotsArchSampleOrigin::BakedWorldOccludedV1))
+        if (origin > static_cast<std::uint8_t>(MotsArchSampleOrigin::BakedRayGiV1))
         {
             throw std::invalid_argument("Unknown ARCH sample origin in SED extension.");
         }
