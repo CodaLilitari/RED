@@ -14,6 +14,10 @@ comparisons, retail draw order, movement-space checks and quantitative level-cra
 scripts and the ride check.
 [Level fog](level_fog.md) writes and checks the `fog.json` that gives a level distance fog in OpenJKDF2-MotS-Fixes.
 [Thing light places](thing_light_budget.md) counts the Thing lights a frame asks for against the renderer's list of 32.
+[Light in textures and colored Jedi Knight light](lightmap_mat_baking.md) bakes light and shadow into a surface's own
+texture, and stores colored light for OpenJKDF2-MotS-Fixes and JKWeb.
+[Co-op, multiplayer and capture plans](coop_mp_and_mcp_verification.md) checks a level for online co-op and for up to
+32 players, and plans paired engine captures.
 
 [Product roadmap](product_roadmap.md) tracks approved work, implementation evidence, dependencies and acceptance gates.
 
