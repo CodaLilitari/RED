@@ -52,6 +52,8 @@ the NDY directly with `plan` and `apply`. Keep the corresponding `.ndy` suffix o
 - Sound preloads, ordered resources, unused templates and spare capacity survive an unrelated
   edit. Mounted inventory scripts keep their global defaults. Short COG calls continue to
   inherit omitted trailing arguments. Newly supplied dependencies can add rows.
+- A level with explicit empty Lights or Layers sections keeps them on repeated exports with
+  those sections enabled. This keeps the saved project and its recovery copy consistent.
 - The [native import section](formats/sed_binary_format.md#ijny) keeps the original NDY text,
   including comments, up to 32 MiB. Keep the project private if that text contains private
   information. Older editors may discard this extension on save.

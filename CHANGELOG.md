@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Keep DroidWorks gravity on export.** RED preserves the mission's 34-row notice and writes a
+  full block for new rooms. A short block could make the game reader skip the start of the header.
+  Infernal Machine projects also keep empty lights and layers sections across repeated saves
+  and document recovery.
+
 - **Preserve Infernal Machine maps during editing.** [NDY projects](docs/indy.md) keep the original
   resource tables, visibility block and unchanged geometry records through native Save and export.
   RED also discovers `JONES3D.GOB` and loose assets beside the `ndy` folder.

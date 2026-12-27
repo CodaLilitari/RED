@@ -55,6 +55,10 @@ reviewing a part with a name shared by another resource.
 
 ## What survives
 
+- The game reader expects 34 rows of 32 bytes before the header. RED keeps a complete imported
+  notice, including embedded `#` characters. New rooms and older short exports get a full text
+  block. Re-export older levels before playing them. A reader that consumes part of the header
+  can start a mission with zero gravity.
 - Authored sound rows retain their order and repetitions. The MAT prefix keeps its indices and
   per-slot scale pair, including non-unit scales. AI classes, models, sprites, keyframes, puppets,
   sound classes and scripts retain unreferenced entries. New dependencies follow the original rows.
@@ -79,9 +83,9 @@ The structural check covered all 15 mission files and the shared bank from one r
 It compared an unedited export, a direct gravity edit, and the same edit through a native project.
 The two edit paths produced identical JKL bytes for every input. The independent comparison ignored
 comments, normalized spelling and whitespace and compared numeric fields at single precision.
-The writer generated its own copyright notice. Repeating the comparison with the three game GOBs
-mounted also preserved the sound lists and COG argument counts. Only the requested gravity field
-changed in level data.
+A separate comparison checked every byte of the 34 notice rows after both edit paths. Repeating
+the level comparison with the three game GOBs mounted also preserved the sound lists and COG
+argument counts. Only the requested gravity field changed in level data.
 
 This check covers those inputs and operations. It does not establish that arbitrary topology,
 resource or script changes play correctly. Check reference targets after structural changes.

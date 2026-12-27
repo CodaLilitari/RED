@@ -422,6 +422,9 @@ ImportedResourceLists readImportedResourceLists(const std::string_view source, c
 struct ImportedAssetTables
 {
     bool hasWorld{};
+    bool hasLights{};
+    bool hasLayers{};
+    std::string droidNotice{};
     std::vector<std::string> sounds{};
     std::vector<std::string> materialScales{};
 };
@@ -434,6 +437,7 @@ ImportedAssetTables readImportedAssetTables(const Level& level)
         { "COGSCRIPTS", "SCRIPTS" }, { "SOUNDS", "SOUNDS" }, { "MATERIALS", "MATERIALS" },
     };
     ImportedAssetTables tables{};
+    bool inDroidNotice = false;
     std::unordered_set<std::string> seen;
     std::string_view active{};
     std::string_view table{};
@@ -463,6 +467,11 @@ ImportedAssetTables readImportedAssetTables(const Level& level)
                 reject("is missing END");
             }
             const auto name = jklSectionName(text, level.kind);
+            // Preserve the presence of empty editor sections. Recovery verifies
+            // the readable export by parsing and re-saving it a second time.
+            tables.hasLights |= iequalsAscii(name, "LIGHTS");
+            tables.hasLayers |= iequalsAscii(name, "LAYERS");
+            inDroidNotice = level.kind == ProjectType::DroidWorks && iequalsAscii(name, "COPYRIGHT");
             if ( iequalsAscii(name, "GEORESOURCE") || iequalsAscii(name, "SECTORS") || iequalsAscii(name, "THINGS") )
             {
                 tables.hasWorld = true;
@@ -482,6 +491,23 @@ ImportedAssetTables readImportedAssetTables(const Level& level)
                     break;
                 }
             }
+            continue;
+        }
+        if ( inDroidNotice )
+        {
+            // A full source notice belongs to this level. Keep only the
+            // fixed-width text, without carrying comments or extra records.
+            // Deployment uses '#' as data in the middle of a row.
+            const auto row = trimView(line);
+            if ( row.size() != 32 || row.find('\0') != std::string_view::npos
+                || row.back() == '\\' || tables.droidNotice.size() >= 34 * 33 )
+            {
+                tables.droidNotice.clear();
+                inDroidNotice = false;
+                continue;
+            }
+            tables.droidNotice.append(row);
+            tables.droidNotice.push_back('\n');
             continue;
         }
         if ( active.empty() )
@@ -845,13 +871,27 @@ constexpr std::string_view kLecLogoIJIM = R"(................................
 @...used.under.authorization...@
 @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@)";
 
-// DroidWorks shares the classic JKL grammar but not JK's copyright block.
-// Keep an original, minimal project-owned notice rather than copying the
-// retail ASCII-art logo into RED.
-constexpr std::string_view kLecLogoDroidWorks = R"(@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-@......Copyright.(c).1997......@
-@@@..Lucas Learning Limited..@@@
-@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@)";
+// The native reader consumes 34 nonempty records of 32 bytes each. A shorter
+// notice makes it read through the next section, silently losing world gravity.
+void writeDroidNotice(std::ostream& out, std::string_view supplied)
+{
+    if ( supplied.size() == 34 * 33 )
+    {
+        out << supplied;
+        return;
+    }
+    // Original text-only layout for new levels and older short notices.
+    constexpr auto border = "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n";
+    constexpr auto blank = "@..............................@\n";
+    out << border;
+    for ( int i = 0; i < 15; ++i )
+        out << blank;
+    out << "@......Copyright.(c).1997......@\n"
+        << "@@@..Lucas Learning Limited..@@@\n";
+    for ( int i = 0; i < 15; ++i )
+        out << blank;
+    out << border;
+}
 
 float parseJklUvFloatOr(
     const std::string_view token,
@@ -5713,12 +5753,15 @@ static void saveToJklImpl(
     }
 
     out << "SECTION: COPYRIGHT\n";
-    out << (isIjim
-            ? kLecLogoIJIM
-            : level.kind == ProjectType::DroidWorks
-                ? kLecLogoDroidWorks
-                : kLecLogoJK)
-        << "\n\n";
+    if ( level.kind == ProjectType::DroidWorks )
+    {
+        writeDroidNotice(out, importedTables.droidNotice);
+        out << '\n';
+    }
+    else
+    {
+        out << (isIjim ? kLecLogoIJIM : kLecLogoJK) << "\n\n";
+    }
 
     struct UsedStrings
     {
@@ -8914,7 +8957,7 @@ static void saveToJklImpl(
         out << "END\n\n";
     }
 
-    if ( options.includeLights && (!retainImportedTables || !level.lights.empty()) )
+    if ( options.includeLights && (!retainImportedTables || importedTables.hasLights || !level.lights.empty()) )
     {
         out << "Section: Lights\n";
         out << "EDITOR LIGHTS " << level.lights.size() << '\n';
@@ -8997,7 +9040,8 @@ static void saveToJklImpl(
         out << "END\n\n";
     }
 
-    if ( options.includeLayers && (!retainImportedTables || !level.layers.empty() || !level.lvisstring.empty()) )
+    if ( options.includeLayers && (!retainImportedTables || importedTables.hasLayers
+            || !level.layers.empty() || !level.lvisstring.empty()) )
     {
         out << "Section: Layers\n";
         out << "EDITOR LAYERS " << level.layers.size() << '\n';

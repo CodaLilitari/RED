@@ -2829,12 +2829,46 @@ void runJklSaveTests()
                 && output.str().find("mission.cmp") != std::string::npos
                 && output.str().find("walkplayer") != std::string::npos,
             "DroidWorks JKL: new output has its own copyright and creation defaults");
+        // The native reader takes 34 fixed-width records before HEADER. A
+        // shorter block consumes gravity and part of the asset list instead.
+        const auto hasDroidHeader = [](const std::string& jkl)
+        {
+            std::istringstream lines(jkl);
+            std::string row;
+            while (std::getline(lines, row) && row != "SECTION: COPYRIGHT") {}
+            for (int i = 0; i < 34; ++i)
+            {
+                if (!std::getline(lines, row) || row.size() != 32 || row.front() == '#')
+                    return false;
+            }
+            while (std::getline(lines, row) && row.empty()) {}
+            return row == "SECTION: HEADER";
+        };
+        check(hasDroidHeader(output.str()), "DroidWorks JKL: the 34x32 notice ends before HEADER");
+        std::string customNotice;
+        for (int line = 0; line < 34; ++line)
+        {
+            customNotice += line == 1 ? "@@@..Lucas Learning Limited..@@@\n"
+                : line == 2 ? "...........##########...........\n"
+                : std::string(32, static_cast<char>('A' + line % 26)) + '\n';
+        }
+        std::string supplied = output.str();
+        const std::string marker = "SECTION: COPYRIGHT\n";
+        const auto body = supplied.find(marker) + marker.size();
+        supplied.replace(body, supplied.find("SECTION: HEADER") - body, customNotice + "\n");
+        std::istringstream suppliedInput(supplied);
+        auto suppliedLevel = sed::assets::loadFromJKL(suppliedInput, loadOptions);
+        suppliedLevel.header.gravity = 5.25;
+        const auto customSaved = sed::assets::buildJklExport(suppliedLevel);
+        check(customSaved.text.find(customNotice) != std::string::npos && hasDroidHeader(customSaved.text),
+            "DroidWorks JKL: preserve a complete 34-row source notice across a header edit");
         std::istringstream createdInput(output.str());
         const sed::Level reopenedCreated = sed::assets::loadFromJKL(createdInput);
         check(reopenedCreated.kind == sed::ProjectType::DroidWorks,
             "DroidWorks JKL: RED-created maps retain their identity after reopening");
         std::ostringstream reexportedCreated;
         sed::assets::saveToJKL(reopenedCreated, reexportedCreated);
+        check(hasDroidHeader(reexportedCreated.str()), "DroidWorks JKL: 34x32 layout survives re-export");
         std::istringstream savedStarter(reexportedCreated.str());
         const auto starter = sed::assets::loadFromJKL(savedStarter);
         check(starter.kind == sed::ProjectType::DroidWorks
@@ -3264,6 +3298,26 @@ PVS size: 4
         edited.header.gravity = 5.25;
         const auto built = sed::assets::buildJklExport(edited);
         const auto& text = built.text;
+        check(text.find("EDITOR LIGHTS") == std::string::npos
+                && text.find("EDITOR LAYERS") == std::string::npos,
+            "Indy NDY: a runtime map without editor sections stays free of them");
+        auto empty = makeUvBoundaryLevel(sed::ProjectType::IJIM);
+        empty.lights.clear();
+        empty.layers.clear();
+        const auto first = sed::assets::buildJklExport(empty);
+        std::istringstream recoveredStream(first.text);
+        const auto recovered = sed::assets::loadFromJKL(recoveredStream);
+        const auto second = sed::assets::buildJklExport(recovered);
+        check(second.text.find("Section: Lights\nEDITOR LIGHTS 0\nEND") != std::string::npos
+                && second.text.find("Section: Layers\nEDITOR LAYERS 0\nEND") != std::string::npos,
+            "Indy NDY: recovery parse-back keeps explicit empty editor sections on re-save");
+        sed::assets::JklSaveOptions exclude{};
+        exclude.includeLights = false;
+        exclude.includeLayers = false;
+        const auto filtered = sed::assets::buildJklExport(recovered, exclude);
+        check(filtered.text.find("EDITOR LIGHTS") == std::string::npos
+                && filtered.text.find("EDITOR LAYERS") == std::string::npos,
+            "Indy NDY: deliberate editor-section exclusion still wins");
         check(edited.kind == sed::ProjectType::IJIM
                 && built.buffers.sounds.total == 6 && built.buffers.models.total == 6
                 && built.buffers.templates.total == 6 && built.buffers.materials.total == 66
