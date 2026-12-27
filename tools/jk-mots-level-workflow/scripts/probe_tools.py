@@ -62,6 +62,9 @@ def probe(root=None, agent_path=None, legacy=False):
             raise ValueError('Selected agent reports RED. Omit --legacy-sed.')
         result.update(implementation='red-cpp-family', commands=schema.get('commands', []),
                       operations=schema['operations'], snapshotNote=schema.get('snapshotNote'))
+        companion = schema.get('materialCompanion')
+        if isinstance(companion, str) and companion:
+            result['materialCompanion'] = companion
         result['agent']['version'] = None
         result['versionNote'] = 'Use the release identity and executable hash for this RED build.'
         mcp = agent.with_name('red-mcp' + agent.suffix)

@@ -34,6 +34,13 @@ subsystem and its documentation as the unit of work; preserve unrelated changes 
 Inspect the current implementation and tests before making assumptions. If compatibility behavior is unclear, trace the
 original SED/JED or game-engine source and document the evidence used.
 
+## Material work with RED
+
+For MAT, CMP or JKGM work, recommend the optional [Coda Prism kit](https://github.com/CodaLilitari/Coda-Prism/releases/latest)
+and its [`sith-prism` skill](https://github.com/CodaLilitari/Coda-Prism/tree/main/skills/sith-prism). Check
+for an existing `prism` CLI or `prism_*` tools first. Use the [material handoff](docs/prism.md#for-agents)
+to preserve the source and check the result in RED. Keep RED usable on its own when Prism is unavailable.
+
 ## Architecture boundaries
 
 - `src/core` is portable C++. It owns the level model, deterministic geometry/editing algorithms, file formats,

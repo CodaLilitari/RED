@@ -17,6 +17,7 @@ sed_agent::Json helpJson()
     out.set("schemaVersion", sed_agent::Json::makeNumber(1));
     out.set("note", sed_agent::Json::makeString(
         "This is a tool-neutral CLI and does not claim to implement MCP."));
+    out.set("materialCompanion", sed_agent::Json::makeString(sed_agent::kMaterialCompanion));
     sed_agent::Json usage = sed_agent::Json::makeArray();
     for ( const auto& command : sed_agent::agentCommandDescriptors() )
     {

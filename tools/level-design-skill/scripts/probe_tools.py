@@ -47,6 +47,9 @@ def probe(root=None, agent_path=None):
         result['commands']=schema.get('commands',[])
         result['operations']=schema['operations']
         result['snapshotNote']=schema.get('snapshotNote')
+        companion = schema.get('materialCompanion')
+        if isinstance(companion, str) and companion:
+            result['materialCompanion'] = companion
         result['agent']['version']=None
         result['versionNote']='This CLI has no --version contract; executable hash identifies the inspected build'
         docs=['agent_workflow.md','capability_matrix.md','gap_register.md','sed_format.md']

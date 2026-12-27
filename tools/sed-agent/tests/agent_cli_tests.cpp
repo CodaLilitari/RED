@@ -468,11 +468,23 @@ int main(int argc, char** argv)
 
     if (scenario == "exit-codes")
     {
+        const auto offersPrism = [](const std::string& reply)
+        {
+            return contains(reply, "\"materialCompanion\":")
+                && contains(reply, "optional Coda Prism")
+                && contains(reply, "https://github.com/CodaLilitari/Coda-Prism/releases/latest")
+                && contains(reply, "sith-prism") && contains(reply, "prism mcp");
+        };
         check(runAgent({ "help" }, "", out, root) == 0 && contains(out, "\"ok\":true"), "help -> 0");
+        check(offersPrism(out), "help points material authors to the optional Prism kit");
         check(runAgent({ "schema" }, "", out, root) == 0 && contains(out, "does not claim to implement MCP"),
               "schema -> 0, no MCP claim");
+        check(offersPrism(out), "the shared schema inventory lists the optional Prism kit");
+        check(runAgent({ "schema", "mat-create" }, "", out, root) == 0
+            && !contains(out, "materialCompanion"), "the material request schema stays standalone");
         check(runAgent({ "inspect", level.string() }, "", out, root) == 0 && contains(out, "\"sectors\":1"),
               "inspect -> 0 with counts");
+        check(!contains(out, "Coda Prism"), "ordinary command receipts omit companion guidance");
         check(runAgent({ "bogus" }, "", out, root) == 2, "unknown command -> 2 usage");
         check(runAgent({ "inspect" }, "", out, root) == 2, "missing arg -> 2 usage");
         check(runAgent({ "inspect", (root / "missing.jkl").string() }, "", out, root) == 3,

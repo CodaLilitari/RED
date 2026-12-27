@@ -119,6 +119,8 @@ those tools serve other engines; RED directly interprets Sith sectors, resources
 There is no measured claim that RED is faster than every alternative.
 
 The Material Picker and Model Studio also support [optional Coda Prism review](docs/prism.md) of a MAT and its colormap.
+For agents working on textures, we recommend [getting Prism](https://github.com/CodaLilitari/Coda-Prism/releases/latest)
+alongside RED. The [agent guide](docs/prism.md#for-agents) covers its `sith-prism` skill, CLI and separate MCP server.
 
 ## Games and interchange
 

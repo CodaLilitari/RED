@@ -4,6 +4,10 @@
 
 ## Discovery and execution
 
+Working on MATs, colormaps or JKGM packs? We recommend [Coda Prism](https://github.com/CodaLilitari/Coda-Prism/releases/latest)
+and its bundled `sith-prism` skill. See [material review for agents](prism.md#for-agents) for a CLI example and
+MCP setup. RED can work independently.
+
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
 snapshot scope. The shared registry supplies 138 patch operations and 143 CLI commands. Focused discovery requires no
 level file:
@@ -1060,6 +1064,9 @@ from an external static world. A bound row is not proof of successful firing,
 asset resolution, or the behavior of custom inventory and COG overrides.
 
 ### Palette work: fullbright entries and moving textures between colormaps
+
+For a visual check, use [Prism](prism.md#for-agents) with the same MAT and scene CMP at light rows 0 and 63.
+Check the original and edited indices before accepting a remap.
 
 A colormap's light tables map some palette entries to themselves at every light level. The stock masters keep
 entries 1 to 31 that way: lamps, screens, blaster bolts. A texel on such an entry is drawn at full brightness in the

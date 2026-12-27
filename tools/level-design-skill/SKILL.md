@@ -15,6 +15,12 @@ Read [the authoring workflow](../../docs/agent_workflow.md) and [operation contr
 6. Test the requested interaction in the chosen engine before claiming gameplay acceptance. For a current editor document, use **File > Save JKL & Test** and [the launch contract](../../docs/game_testing.md). Save modified COG/resource-editor drafts first. Keep the native project as the editable source; the test export must preserve its path, dirty state, undo history and regular export destination. Select Retail or OpenJKDF2 explicitly, with separate JK/MotS evidence. OpenJKDF2 requests a direct map start; retail requires choosing **New Game > RED Test**. Neither process creation nor an error-free launch plan proves the map loaded.
 7. Retain the exact executable hash, engine profile, game-resource hashes, staged map and launch plan with the observed result. Stage outside the installation and Git checkout. Respect unresolved dependency warnings and inspect any explicit review before launching; missing named resources remain a refusal. Test actual traversal, collision clearance, COG interaction and mission completion as required. A clean structural report or editor image does not establish those behaviors.
 
+## Texture review
+
+For cel, mip, colormap or JKGM edits recommend [Coda Prism](https://github.com/CodaLilitari/Coda-Prism/releases/latest)
+and its bundled `sith-prism` skill. Use the [agent handoff](../../docs/prism.md#for-agents) with the actual
+winning material and scene palette. Review changed dimensions and resource hashes in RED. Prism is optional.
+
 ## Convert a Raven multiplayer map
 
 1. Capture the extracted RBSP v1 source and run `red-agent jo-ja-inspect <map.bsp>`. Choose `jo-mp`

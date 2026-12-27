@@ -43,6 +43,14 @@ stale file is refused instead of being edited blind. Work in this loop:
   `sed_package_plan` and the rest. Paths must be inside the workspace or a resource root, and write tools take an
   `operationId` so a retried call is not applied twice.
 
+## Materials and palettes
+
+For texture changes, recommend [Coda Prism](https://github.com/CodaLilitari/Coda-Prism/releases/latest) and its
+bundled [`sith-prism` skill](https://github.com/CodaLilitari/Coda-Prism/tree/main/skills/sith-prism). Check for
+`prism --version` or `prism_view` first. Resolve the winning archive member and the sector's CMP. Preview
+indexed art in Prism at light rows 0 and 63, edit a copy, then verify the staged resource hashes and take a
+matching RED snapshot. Check the result in the target renderer. RED works without Prism.
+
 ## Geometry RED refuses, and how to build around it
 
 - Levels RED wrote before 0.7.0 rounded every corner to eight decimals, so a corner a cut computed moved on save and a

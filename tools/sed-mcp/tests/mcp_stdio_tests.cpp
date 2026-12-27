@@ -454,6 +454,17 @@ int main(int argc, char** argv)
         const std::string out = runSession(root, root, session);
         check(contains(out, "\"protocolVersion\":\"2024-11-05\""), "initialize returns protocolVersion");
         check(contains(out, "\"name\":\"sed-mcp\""), "initialize names sed-mcp");
+        std::istringstream discovery(out);
+        std::string initialized, catalog;
+        std::getline(discovery, initialized);
+        std::getline(discovery, catalog);
+        check(contains(initialized, "\"instructions\":") && contains(initialized, "optional Coda Prism")
+            && contains(initialized, "https://github.com/CodaLilitari/Coda-Prism/releases/latest")
+            && contains(initialized, "sith-prism") && contains(initialized, "prism mcp"),
+            "initialize points material authors to the separate Prism kit");
+        check(contains(catalog, "\"name\":\"sed_mat_inspect\"") && contains(catalog, "Coda Prism")
+            && !contains(catalog, "\"name\":\"prism_"),
+            "the MAT tool hints at Prism without advertising external tools as RED capabilities");
         for (const char* tool : { "sed_discover", "sed_query", "sed_select", "sed_diagnose",
                                   "sed_plan", "sed_apply", "sed_new", "sed_convert",
                                   "sed_archive", "sed_snapshot", "sed_outcome",

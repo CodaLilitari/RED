@@ -5,6 +5,8 @@
 - **Review MATs in Coda Prism.** The Material Picker and Model Studio UV inspector can save the selected
   material and its available colormap in a new GOB and optionally open the copy in a user-selected
   [Prism studio](docs/prism.md). The source files and edited level stay unchanged.
+- **Find Prism from an agent.** CLI help, schema discovery, MCP and the level and model skills now recommend
+  the optional [material kit and skill](docs/prism.md#for-agents) for cel, mip, palette and JKGM work.
 
 - **138 patch operations, 143 `red-agent` CLI commands and 141 `red-mcp` tools.**
 - **Thing light places.** The renderer keeps the lights of Things in a list of 32 a frame, and a lamp that comes

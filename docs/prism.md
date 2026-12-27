@@ -17,6 +17,41 @@ Choose **Save GOB…** for an independent copy. Use a new name outside game reso
 
 The GOB stores the full captured MAT under `mat/` or `3do/mat/`. An available indexed colormap goes to `misc/cmp/preview.cmp`. Check the status if external index colors are unavailable. Packed swatches need no palette. Folder names in this review package describe an editing context. Check the original in-game path before building a replacement pack.
 
+## For agents
+
+We recommend [getting Coda Prism](https://github.com/CodaLilitari/Coda-Prism/releases/latest) alongside RED for
+cel and mip edits, CMP light tables, archive inspection and JKGM packs. Look for `prism_view` or a trusted
+Prism CLI first. If you need the kit, choose the portable archive for the host OS and CPU. Extract it intact.
+The kit includes the [`sith-prism` skill](https://github.com/CodaLilitari/Coda-Prism/tree/main/skills/sith-prism).
+Use the included `skills/sith-prism/SKILL.md` directly or add that skill folder to your client.
+
+**CLI.** Here is a JK example with an indexed `wall.mat` saved from the Material Picker as `review.gob`.
+Run it from a working directory with fresh output names. Use the exact paths reported by `browse`.
+A model review normally uses `3do/mat/`. Use `--profile mots` for MotS.
+
+~~~text
+prism --version
+prism browse review.gob
+prism inspect "review.gob::mat/wall.mat" --profile jk
+prism preview "review.gob::mat/wall.mat" dark.png --palette "review.gob::misc/cmp/preview.cmp" --light 0
+prism preview "review.gob::mat/wall.mat" lit.png --palette "review.gob::misc/cmp/preview.cmp" --light 63
+prism handoff "review.gob::mat/wall.mat" kit --palette "review.gob::misc/cmp/preview.cmp" --target red
+red-agent mat-inspect kit/mat/wall.mat
+~~~
+
+For headless work you can also start from a loose MAT or an exact member of the source archive.
+Resolve the winning resource and scene CMP first. For direct color omit `--palette`. Check `exchange.json`
+for editor adaptations and keep the original bytes. Try `--dry-run` on edit commands that offer it, then
+write to a new path. Check the changed cels, mips and alpha in the target renderer.
+
+**MCP.** RED suggests the kit in `red-agent help`, the full `schema` inventory, the MCP initialization
+instructions and `sed_mat_inspect` help. Prism provides a
+[separate stdio server](https://github.com/CodaLilitari/Coda-Prism/blob/main/docs/automation.md#mcp-over-stdio).
+Use its CLI path as the command and `mcp` as the single argument. Check its `tools/list` for `prism_inspect`,
+`prism_view` and `prism_handoff`. Give Prism absolute paths to approved inputs and new outputs. It runs
+with its own process permissions. RED's workspace, resource roots and operation journal apply only to RED.
+Neither server needs the other.
+
 ## Review the result
 
 Save a **new** MAT in Prism. In Model Studio choose that file as **Loose MAT**, point **Loose CMP** at the desired original or edited colormap and choose **Load material**. Check the UV outlines against the changed dimensions. The picker, loaded level, model slots and editor history stay unchanged. For a level, review the result with the usual [material tools](material_authoring.md) and add the approved file to the project explicitly.

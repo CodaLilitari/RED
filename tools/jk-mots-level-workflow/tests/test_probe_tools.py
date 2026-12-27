@@ -36,6 +36,19 @@ class EditorSelection(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'deprecated SED-MotS'):
                 probe.probe(agent_path=candidate)
 
+    def test_material_companion_is_optional_and_never_launched(self):
+        agent = self.root / 'red-agent'
+        agent.touch()
+        schema = {'protocol': 'sed-agent', 'operations': []}
+        with mock.patch.object(probe, 'run', return_value=schema) as run:
+            self.assertNotIn('materialCompanion', probe.probe(agent_path=agent))
+            run.assert_called_once_with(agent.resolve(), ['schema'])
+        schema['materialCompanion'] = 'optional Coda Prism'
+        with mock.patch.object(probe, 'run', return_value=schema) as run:
+            result = probe.probe(agent_path=agent)
+            run.assert_called_once_with(agent.resolve(), ['schema'])
+            self.assertEqual(result.get('materialCompanion'), schema['materialCompanion'])
+
     def test_exact_root_takes_precedence_over_saved_config(self):
         import json
         config = self.root / 'local-config.json'

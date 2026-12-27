@@ -11,7 +11,12 @@ Codex, its skills folder) or point the agent at it.
 | [`red-cog-scripting`](red-cog-scripting/SKILL.md) | Compiling and running COG scripts, and doors, lifts, switches, objectives and cutscenes |
 | [`red-model-authoring`](red-model-authoring/SKILL.md) | Native 3DO UV/mesh edits, Model Studio inspection, import, lighting, hierarchy and KEY authoring/playback |
 
-They work alongside Coda Lilitari's JK/MotS COG Workshop and JK/MotS Model Workflow skills, which carry the
+For materials, we recommend [Coda Prism](https://github.com/CodaLilitari/Coda-Prism/releases/latest) alongside RED.
+Its [`sith-prism` skill](https://github.com/CodaLilitari/Coda-Prism/tree/main/skills/sith-prism) covers cels,
+mips, CMP light tables and JKGM packs. It ships with Prism and works with its CLI or its own MCP server.
+[Follow a MAT from RED to Prism and back](../prism.md#for-agents).
+
+The RED skills work alongside Coda Lilitari's JK/MotS COG Workshop and JK/MotS Model Workflow skills, which carry the
 research and the Blender pipeline; these cover what RED itself does. A copy of that research ships with RED in the
 [knowledge library](../knowledge/README.md), with level performance notes. The skills summarize [the agent
 workflow](../agent_workflow.md), which stays the full reference. When the two disagree,

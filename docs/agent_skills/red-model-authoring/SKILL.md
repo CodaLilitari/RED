@@ -13,6 +13,15 @@ add-on's Blender compatibility instead of assuming a version. For the whole pipe
 RED also carries an [offline research library](https://github.com/CodaLilitari/RED/blob/89920ffbd162b5e93af9049d91e911071f7a249e/docs/knowledge/README.md) from Workshop 1.7.0.
 Bring the result to RED to fit it to the engine and check it.
 
+## Material slots
+
+For MAT or CMP work, recommend [Coda Prism](https://github.com/CodaLilitari/Coda-Prism/releases/latest) and
+its bundled [`sith-prism` skill](https://github.com/CodaLilitari/Coda-Prism/tree/main/skills/sith-prism). Check
+for `prism --version` or `prism_view` first. Pair the model's actual MAT with the scene CMP. Compare the cels,
+mips and cutout edges before and after editing a copy. In Model Studio, load the copy as **Loose MAT** and
+recheck the UV outlines, especially after resizing. On CLI-only setups, check slot membership with
+`model-lint --check-materials` and supply every declared MAT. RED can work without Prism.
+
 ## Models
 
 - **Native edits:** inspect with `model-native-inspect`, then review `model-native-plan` and publish with

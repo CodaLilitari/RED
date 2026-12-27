@@ -16023,6 +16023,7 @@ Json cmdSchema(const std::vector<std::string>& args)
     out.set("schemaVersion", Json::makeNumber(1));
     out.set("note", Json::makeString(
         "This is a tool-neutral CLI and does not claim to implement MCP."));
+    out.set("materialCompanion", Json::makeString(kMaterialCompanion));
     Json cmds = Json::makeArray();
     for ( const auto& command : agentCommandDescriptors() )
     {

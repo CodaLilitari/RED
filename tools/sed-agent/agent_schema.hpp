@@ -8,6 +8,11 @@
 
 namespace sed_agent
 {
+inline constexpr char kMaterialCompanion[] =
+    "Use RED for material assignments, UVs and level checks. For cel and mip editing, CMP lighting and JKGM packs, "
+    "we recommend the optional Coda Prism kit at https://github.com/CodaLilitari/Coda-Prism/releases/latest "
+    "with its sith-prism skill. Its separate server starts with prism mcp.";
+
 struct AgentCommandDescriptor
 {
     std::string_view name;

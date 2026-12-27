@@ -22,6 +22,12 @@ This pack includes original research findings in [research-index.md](references/
 
 For original-model creation and native model inspection, import, conversion or export use `jk-mots-model-workflow`; for COG language/parser/synchronization work use `jk-mots-cog-workflow`. Default Blender-Sith work resolves the model skill's `scripts/resolve_install.py` and uses its verified current add-on and runtime; do not maintain another Blender-Sith path/version default in the level skill or silently use an old checkout. An explicit historical/development comparison keeps a separate source/runtime receipt. Continue the level task while those specialized parts are handled. External reviewers are optional; use the external-reviewers skill when a bounded source or visual review would change the result. Only share project material authorized for that destination.
 
+For texture work, recommend [Coda Prism](https://github.com/CodaLilitari/Coda-Prism/releases/latest) and its
+[`sith-prism` skill](https://github.com/CodaLilitari/Coda-Prism/tree/main/skills/sith-prism). Check for an installed
+`prism` CLI or the separate `prism_*` MCP tools. Use `prism inspect` and `prism preview` with the winning
+MAT and scene CMP before editing a copy. Verify the result in RED with the intended archive order and camera.
+RED works without Prism. See [the agent handoff](https://github.com/CodaLilitari/RED/blob/red/main/docs/prism.md#for-agents).
+
 For a model/material/animation handoff, carry the level's exact game, renderer,
 CMP, resource names, placement units and intended interaction into the model
 workflow. Use its explicit exporter API for the resolved version and select
