@@ -2954,6 +2954,64 @@ END
                 && refused(replace("z.wav\nEND", "z.wav")) && refused(source + "\nSECTION: MODELS\nWorld models 0\nEND\n"),
             "DroidWorks JKL: malformed resource framing, values and duplicate sections fail before output");
 
+        // A mounted script's unused defaults and a listed sound class's
+        // alternates are not additional authored mission slots.
+        const auto scripts = sed::assets::buildGobBytes({
+            { "mission/cog/z.cog", "symbols\nint axis=2\nsound noise=fall.wav\nend\ncode\nend\n" },
+            { "mission/snd/z.snd", "moving roll.wav 0x40 0.5 2.5 1\n" },
+        });
+        const auto* payload = reinterpret_cast<const std::byte*>(scripts.data());
+        sed::assets::ResourceLocator resources;
+        resources.setArchivesOnly(true);
+        resources.setDroidWorksLayout(true);
+        resources.mountGob(sed::assets::GobArchive::fromBytes(
+            std::vector<std::byte>(payload, payload + scripts.size())));
+        const auto boundSource = replace("zbase none type=cog", "zbase none type=cog soundclass=z.snd")
+            + "\nSECTION: COGS\nWorld cogs 3\n0: z.cog 7\nEND\n";
+        std::istringstream data(boundSource);
+        sed::assets::JklLoadOptions dwLoad{};
+        dwLoad.projectType = sed::ProjectType::DroidWorks;
+        dwLoad.resources = &resources;
+        auto bound = sed::assets::loadFromJKL(data, dwLoad);
+        sed::assets::JklSaveOptions dwSave{};
+        dwSave.resources = &resources;
+        bound.header.gravity = 5.25;
+        const auto hydrated = sed::assets::buildJklExport(bound, dwSave);
+        check(bound.cogs.size() == 1 && !bound.cogs.front().values.empty()
+                && bound.cogs.front().values.front().intValue == 7
+                && hydrated.text.find("0:\tz.cog\t7\n") != std::string::npos
+                && hydrated.text.find("fall.wav") == std::string::npos
+                && hydrated.text.find("roll.wav") == std::string::npos,
+            "DroidWorks JKL: mounting unedited mission scripts and sound classes keeps omitted arguments and preloads");
+        if ( !bound.cogs.empty() && !bound.cogs.front().values.empty() )
+        {
+            bound.cogs.front().values.front().intValue = 9;
+            const auto changedCog = sed::assets::buildJklExport(bound, dwSave);
+            check(changedCog.text.find("0:\tz.cog\t9\n") != std::string::npos,
+                "DroidWorks JKL: serialize a new explicit script argument without appending later defaults");
+        }
+
+        std::string implicitSource = boundSource;
+        implicitSource.replace(implicitSource.find("z.cog 7"), 7, "z.cog 7 implicit.wav");
+        std::istringstream implicitInput(implicitSource);
+        auto implicit = sed::assets::loadFromJKL(implicitInput, dwLoad);
+        const auto implicitOut = sed::assets::buildJklExport(implicit, dwSave).text;
+        const auto single = [](const std::string& text, const char* name)
+        {
+            return text.find(name) != std::string::npos && text.find(name) == text.rfind(name);
+        };
+        check(implicit.cogs.size() == 1 && implicit.cogs.front().values.size() == 2
+                && single(implicitOut, "implicit.wav"),
+            "DroidWorks JKL: resolving an unchanged script sound keeps a deliberate omission from SOUNDS");
+        if ( !implicit.cogs.empty() && implicit.cogs.front().values.size() == 2 )
+        {
+            implicit.cogs.front().values.back().stringValue = "fresh.wav";
+            const auto changed = sed::assets::buildJklExport(implicit, dwSave).text;
+            check(changed.find("fresh.wav") != std::string::npos
+                    && changed.find("fresh.wav") != changed.rfind("fresh.wav"),
+                "DroidWorks JKL: a new script sound adds a preload");
+        }
+
         // Retail portals with no material store -1 texture references and
         // retain per-corner light values independently from the UV register.
         auto portal = replace("0: 0 0x0 0x0 0 3 3 -1 0 3 0,0 1,1 2,2 1 1 1",

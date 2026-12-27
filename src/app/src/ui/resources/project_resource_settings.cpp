@@ -621,7 +621,10 @@ void configureResourceLocator(
     const std::filesystem::path& levelPath,
     const std::optional<ProjectType> archiveKindFilter)
 {
-    (void)archiveKindFilter;
+    if ( archiveKindFilter )
+    {
+        locator.setDroidWorksLayout(*archiveKindFilter == ProjectType::DroidWorks);
+    }
     const std::filesystem::path levelDir = levelPath.parent_path();
     if (levelDir.empty())
     {
@@ -631,10 +634,12 @@ void configureResourceLocator(
     const auto& roots = locator.roots();
     const auto project = levelDir.parent_path();
     const auto folder = QString::fromStdU16String(levelDir.filename().u16string());
-    if ( !project.empty() && folder.compare(QStringLiteral("jkl"), Qt::CaseInsensitive) == 0
+    const bool levelFolder = folder.compare(QStringLiteral("jkl"), Qt::CaseInsensitive) == 0
+        || (locator.droidWorksLayout() && folder.compare(QStringLiteral("mission"), Qt::CaseInsensitive) == 0);
+    if ( !project.empty() && levelFolder
         && std::find(roots.begin(), roots.end(), project) == roots.end() )
     {
-        // In an episode, cog/ and 3do/ are siblings of jkl/. Lookups search
+        // Allow sibling resource trees beside jkl/ or mission/. Lookups search
         // roots in reverse order, so prepend the fallback below all existing roots.
         auto staged = locator;
         staged.clearRoots();

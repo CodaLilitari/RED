@@ -2128,6 +2128,7 @@ set_tests_properties(sed_model_uv_material PROPERTIES
   RESOURCE_LOCK sed_gui_settings TIMEOUT 45)
 
 add_executable(sed_prism_review_tests tests/prism_review_tests.cpp
+  src/ui/resources/project_resource_settings.cpp
   src/ui/resources/prism_review.cpp
   src/ui/resources/model_uv_material.cpp)
 target_include_directories(sed_prism_review_tests PRIVATE src)

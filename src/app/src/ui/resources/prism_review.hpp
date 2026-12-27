@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <optional>
+#include <utility>
 
 class QWidget;
 
@@ -23,9 +24,22 @@ struct PrismSelection
     std::optional<std::filesystem::path> preferred{};
 };
 
-ModelUvMaterialCapture capturePrismSelection(const PrismSelection& selection);
+// Model Studio reuses the exact reviewed swatch. The picker can additionally
+// capture a DroidWorks paint pair and its separate light table.
+struct PrismCapture : ModelUvMaterialCapture
+{
+    PrismCapture(ModelUvMaterialCapture source) : ModelUvMaterialCapture(std::move(source)) {}
 
-// Local review copy. No source paths, project content or commands are stored alongside the MAT and optional CMP.
+    QString droidFolder;
+    QString peerName;
+    ModelUvMaterialSource peer;
+    ModelUvMaterialSource texturePalette;
+    QStringList notes;
+};
+
+PrismCapture capturePrismSelection(const PrismSelection& selection);
+
+// Local review copy. No source paths, project content or commands are stored in the GOB.
 struct PrismReview
 {
     QByteArray gob;
@@ -34,13 +48,13 @@ struct PrismReview
     QString details;
 };
 
-PrismReview preparePrismReview(const ModelUvMaterialCapture& capture, const QString& name, bool model);
+PrismReview preparePrismReview(const PrismCapture& capture, const QString& name, bool model);
 void savePrismReview(const PrismReview& review, const QString& destination);
 QStringList prismArguments(const QString& destination);
 void checkPrismExecutable(const QString& path);
 
 // capture runs in the preview pool. isCurrent runs on the GUI thread, including after any file dialog.
 void reviewInPrism(QWidget* parent, const QString& name, bool model,
-    std::function<ModelUvMaterialCapture()> capture, std::function<bool()> isCurrent);
+    std::function<PrismCapture()> capture, std::function<bool()> isCurrent);
 
 }

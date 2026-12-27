@@ -2639,6 +2639,12 @@ bool finalizeJklImportCogValuesImpl(
         {
             if (index >= candidateValues.size())
             {
+                if ( level.kind == ProjectType::DroidWorks )
+                {
+                    // Missing trailing arguments use the script's own defaults.
+                    // Turning them into explicit overrides on import freezes them.
+                    break;
+                }
                 // The parser intentionally stores only tokens present on the
                 // wire.  A missing trailing token therefore receives the
                 // already-normalized script declaration/default.
@@ -5886,6 +5892,16 @@ static void saveToJklImpl(
         }
     }
 
+    std::optional<ImportedResourceLists> importedListsCache{};
+    const auto importedLists = [&]() -> const ImportedResourceLists&
+    {
+        if ( !importedListsCache )
+        {
+            importedListsCache = readImportedResourceLists(level.retainedJklSourceText, level.kind);
+        }
+        return *importedListsCache;
+    };
+
     for (const Cog& cog : level.cogs)
     {
         enqueueCog(cog.name, true);
@@ -5918,7 +5934,12 @@ static void saveToJklImpl(
                 enqueueTpl(v.stringValue);
                 break;
             case CogType::wav:
-                usedWavs.add(v.stringValue);
+                // Some mission sounds are script arguments only. Do not
+                // invent a preload on resolving a previously untyped value.
+                if ( !importedDroidWorks || !importedLists().asksFor(v.stringValue) )
+                {
+                    usedWavs.add(v.stringValue);
+                }
                 break;
             default:
                 break;
@@ -6108,6 +6129,14 @@ static void saveToJklImpl(
         }
     };
 
+    // The imported bank already declares its preloads. A mounted game may
+    // supply alternates and unused defaults absent from a mission. Only
+    // discover dependencies for additions to these tables.
+    const auto listedInBank = [&](std::string_view section, const std::string& name)
+    {
+        return importedDroidWorks && importedLists().lists(section, name);
+    };
+
     auto processCog = [&](const CogWorkItem& item)
     {
         const std::string key = upperAscii(trimView(item.name));
@@ -6154,6 +6183,10 @@ static void saveToJklImpl(
                 + "'" + (loadedSymbols.diagnostic.empty() ? std::string() : " (" + loadedSymbols.diagnostic + ")")
                 + "; export buffers may be underestimated";
             sed::diagnosticEmit(options.onDiagnostic, sed::DiagnosticSeverity::warning, msg);
+        }
+        if ( listedInBank("COGSCRIPTS", item.name) )
+        {
+            return;
         }
         const std::vector<CogValue>& symbols = loadedSymbols.symbols;
         for (const CogValue& v : symbols)
@@ -6244,7 +6277,7 @@ static void saveToJklImpl(
         for (const std::string& pupName : usedPups.items)
         {
             const auto text = tryReadTextWithExt(pupName, ".pup");
-            if (!text)
+            if ( !text || listedInBank("ANIMCLASS", pupName) )
             {
                 continue;
             }
@@ -6269,7 +6302,7 @@ static void saveToJklImpl(
         for (const std::string& sndName : usedSnds.items)
         {
             const auto text = tryReadTextWithExt(sndName, ".snd");
-            if (!text)
+            if ( !text || listedInBank("SOUNDCLASS", sndName) )
             {
                 continue;
             }
@@ -6294,7 +6327,7 @@ static void saveToJklImpl(
         for (const std::string& sprName : usedSprs.items)
         {
             const auto text = tryReadTextWithExt(sprName, ".spr");
-            if (!text)
+            if ( !text || listedInBank("SPRITES", sprName) )
             {
                 continue;
             }
@@ -6338,7 +6371,7 @@ static void saveToJklImpl(
         for (const std::string& modelName : used3DOs.items)
         {
             const auto text = tryReadTextWithExt(modelName, ".3do");
-            if (!text)
+            if ( !text || listedInBank("MODELS", modelName) )
             {
                 continue;
             }
@@ -6361,15 +6394,6 @@ static void saveToJklImpl(
         }
     }
 
-    std::optional<ImportedResourceLists> importedListsCache{};
-    const auto importedLists = [&]() -> const ImportedResourceLists&
-    {
-        if ( !importedListsCache )
-        {
-            importedListsCache = readImportedResourceLists(level.retainedJklSourceText, level.kind);
-        }
-        return *importedListsCache;
-    };
     if ( !importedDroidWorks && (options.resources == nullptr || buffersMayBeUnderestimated) )
     {
         // Some of what the level uses could not be read, so nothing shows that a row of the imported file has lost its last

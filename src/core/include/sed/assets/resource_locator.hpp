@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -54,6 +55,13 @@ public:
     void clearPrimaryResourceOverride() noexcept;
     /** Cheap immutable payload revision. Never invokes the lazy reader. */
     std::optional<std::uint64_t> primaryResourceOverrideRevision(std::string_view name) const;
+
+    /** Enable only for a DroidWorks project. Additional directory names
+     * are lower-case and have no trailing slash. Other games keep the
+     * standard layout. Bind the layout before pinning an override. */
+    void setDroidWorksLayout(bool enabled);
+    bool droidWorksLayout() const noexcept;
+    std::span<const std::string_view> additionalFolders(std::string_view extension) const noexcept;
 
     void clearRoots();
     /** Throws std::logic_error while the locator is archive-only. */

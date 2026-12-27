@@ -101,7 +101,8 @@ std::vector<std::filesystem::path> collectGobsInDir(
     const std::filesystem::path& dir,
     std::optional<ProjectType> kindFilter);
 
-/// Append the level directory and, for a level in jkl/, its episode root once each.
+/// Select the project's lookup layout even for an untitled document.
+/// Append the level directory and the parent of jkl/ or DroidWorks mission/ once each.
 void configureResourceLocator(
     assets::ResourceLocator& locator,
     const std::filesystem::path& levelPath,

@@ -44,12 +44,25 @@ The same operations are available through RED's [MCP interface](agent_workflow.m
 MATs, CMPs and part paint, use [Coda Prism](prism.md#for-agents). A material review copy carries
 no mission edits.
 
+## Resource lookup
+
+RED searches the usual project folders, then also recognizes the game's `mission` and `parts`
+trees. Material lookup includes `mission/mat`, `mission/3do/mat` and `parts/mat`. The catalog
+also covers mission scripts, AI, sprites, puppets, sound classes, sounds, voice and keyframes,
+plus part sounds and the model and animation folders for both libraries. The game's CMPs live
+in `misc`. Check the source in the [picker](prism.md#droidworks-parts-and-indy-fonts) before
+reviewing a part with a name shared by another resource.
+
 ## What survives
 
 - Authored sound rows retain their order and repetitions. The MAT prefix keeps its indices and
   per-slot scale pair, including non-unit scales. AI classes, models, sprites, keyframes, puppets,
   sound classes and scripts retain unreferenced entries. New dependencies follow the original rows.
-  The writer includes the retained rows in its capacity report.
+  The writer includes the retained rows in its capacity report. Mounting the game keeps omitted
+  trailing COG arguments implicit. A sound already named by a script argument can be absent from
+  the preload table. RED preserves that choice. New script sounds and newly added classes still
+  contribute dependencies. Changing a dependency inside an already listed file requires reviewing
+  its preloads separately.
 - Unplaced templates remain available. A static resource bank with no world remains a bank.
 - When world slots and geometry still agree, the writer keeps the original sector vertex lists,
   including unused entries, centers, radii, bounds, explicit collision boxes, face normals and
@@ -66,7 +79,9 @@ The structural check covered all 15 mission files and the shared bank from one r
 It compared an unedited export, a direct gravity edit, and the same edit through a native project.
 The two edit paths produced identical JKL bytes for every input. The independent comparison ignored
 comments, normalized spelling and whitespace and compared numeric fields at single precision.
-The writer generated its own copyright notice. Only the requested gravity field changed in level data.
+The writer generated its own copyright notice. Repeating the comparison with the three game GOBs
+mounted also preserved the sound lists and COG argument counts. Only the requested gravity field
+changed in level data.
 
 This check covers those inputs and operations. It does not establish that arbitrary topology,
 resource or script changes play correctly. Check reference targets after structural changes.

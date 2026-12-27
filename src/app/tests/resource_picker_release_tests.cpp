@@ -6,6 +6,7 @@
 #include "thing/thing_light_authoring_utils.hpp"
 #include "sed/level/thing.hpp"
 #include "ui/resources/resource_picker.hpp"
+#include "ui/resources/project_resource_settings.hpp"
 #include "ui/components/preview_resource_disk_watcher.hpp"
 #include "ui/components/template_model_preview_icon.hpp"
 #include "sed/assets/resource_locator.hpp"
@@ -1735,6 +1736,37 @@ void runResourcePickerArchiveNotificationTests()
 
 void runResourcePickerReleaseTests()
 {
+    {
+        QTemporaryDir temp;
+        check(temp.isValid(), "DroidWorks picker fixture");
+        const auto root = std::filesystem::path(temp.path().toStdWString());
+        const auto packed = assets::buildGobBytes({
+            {"mission/3do/mat/horn.mat", "horn"}, {"mission/mat/lab.mat", "lab"},
+            {"parts/mat/palm.mat", "part"}, {"mission/cog/hit.cog", "hit"}, {"misc/mission.cmp", "colors"},
+            {"mission/voice/line.wav", "line"}, {"parts/sound/turn.wav", "turn"},
+        });
+        std::ofstream(root / "source.gob", std::ios::binary).write(packed.data(), packed.size());
+        assets::ResourceLocator locator;
+        locator.mountGob(root / "source.gob");
+        const auto list = [&](const ui::ResourcePickerKind kind, const ProjectType project)
+        {
+            ui::resources::configureResourceLocator(locator, {}, project);
+            ui::ResourcePickerOptions opts{};
+            opts.kind = kind;
+            opts.previewProjectType = project;
+            return ui::resourcePickerSourceNamesForTest(locator, opts, 2, 0);
+        };
+        using K = ui::ResourcePickerKind;
+        constexpr auto dw = ProjectType::DroidWorks;
+        check(list(K::material, ProjectType::JKDF2).empty()
+                && list(K::material, dw) == std::vector<std::string>{"horn.mat", "lab.mat", "palm.mat"}
+                && list(K::cog, dw) == std::vector<std::string>{"hit.cog"}
+                && list(K::cmp, dw) == std::vector<std::string>{"mission.cmp"}
+                && list(K::wav, dw) == std::vector<std::string>{"line.wav", "turn.wav"}
+                && list(K::material, ProjectType::IJIM).empty(),
+            "Resource picker lists mission and parts rows only for a DroidWorks project");
+    }
+
     runResourcePickerStorageMetadataTests();
     runArchiveReloadRetryTests();
     runNestedResourcePickerArchiveRefreshTests();

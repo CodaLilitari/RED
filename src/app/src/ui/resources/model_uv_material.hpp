@@ -46,6 +46,9 @@ struct ModelUvMaterialCapture
     QString colorsUnavailable;
 };
 
+// Capture a full project CMP with the same byte budget and origin reporting.
+ModelUvMaterialSource captureProjectPalette(const assets::ResourceLocator& resources, const std::string& name);
+
 // Nonempty native paths explicitly override the corresponding project resource.
 // Bad MAT input throws. A missing or invalid CMP leaves the decoded source geometry available.
 ModelUvMaterialCapture captureModelUvMaterial(const ModelUvMaterialRequest& request);

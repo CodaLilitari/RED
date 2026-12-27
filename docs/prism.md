@@ -15,7 +15,26 @@ Choose **Save GOB…** for an independent copy. Use a new name outside game reso
 | Linux | `prism` from the unpacked distribution |
 | macOS | The distribution's `prism` launcher or `Coda Prism.app/Contents/MacOS/prism` |
 
-The GOB stores the full captured MAT under `mat/` or `3do/mat/`. An available indexed colormap goes to `misc/cmp/preview.cmp`. Check the status if external index colors are unavailable. Packed swatches need no palette. Folder names in this review package describe an editing context. Check the original in-game path before building a replacement pack.
+The GOB stores the full captured MAT under `mat/` or `3do/mat/` for ordinary projects. An available indexed colormap goes to `misc/cmp/preview.cmp`. Check the status if external index colors are unavailable. Packed swatches need no palette. Folder names in this review package describe an editing context. Check the original in-game path before building a replacement pack.
+
+## DroidWorks parts and Indy fonts
+
+In a **DroidWorks** project, the picker also recognizes `mission/mat/`, `mission/3do/mat/` and
+`parts/mat/`. A review preserves that folder. For an indexed part select either the base or its
+`color.mat` mask. RED looks for a matching indexed sibling of the same size in the very same
+archive or loose directory. An unrelated copy from another root would change the result.
+A missing companion leaves the selected MAT available on its own. Check the list before saving.
+
+The project supplies `misc/textures.cmp` for the paint rows and the preview CMP for scene
+colors when available. Save into a clean folder and use **DroidWorks paint** in Prism 0.3 or
+later. Check the chosen mask and palette before saving your own separate output. For a quick
+inventory with the CLI, use `prism droid-parts review.gob`. Model Studio sends the material
+and its captured preview palette. Use the picker to collect paint companions.
+
+An Infernal Machine font atlas can contain spaces inside its name. Keep the complete member
+path in quotes on the command line. This private review copy has no effect on the stricter
+filename rules for runtime packaging. Embedded CND material slots are available in Prism
+directly from a separate local copy of the CND.
 
 ## For agents
 

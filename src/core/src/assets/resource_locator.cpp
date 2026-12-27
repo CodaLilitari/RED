@@ -334,6 +334,7 @@ struct ResourceLocator::Configuration
     std::vector<std::filesystem::path> roots;
     std::vector<GobArchive> gobs;
     bool archivesOnly{ false };
+    bool droidWorks{};
 };
 
 struct ResourceLocator::PrimaryResourceOverride
@@ -434,6 +435,56 @@ void ResourceLocator::setArchivesOnly(const bool archivesOnly)
 bool ResourceLocator::archivesOnly() const noexcept
 {
     return configuration_ && configuration_->archivesOnly;
+}
+
+void ResourceLocator::setDroidWorksLayout(const bool enabled)
+{
+    if ( droidWorksLayout() == enabled )
+    {
+        return;
+    }
+    auto replacement = writableConfiguration();
+    replacement->droidWorks = enabled;
+    configuration_.swap(replacement);
+    previewCacheIdentity_ = nextPreviewCacheIdentity();
+}
+
+bool ResourceLocator::droidWorksLayout() const noexcept
+{
+    return configuration_ && configuration_->droidWorks;
+}
+
+std::span<const std::string_view> ResourceLocator::additionalFolders(const std::string_view extension) const noexcept
+{
+    if ( !droidWorksLayout() )
+    {
+        return {};
+    }
+    // The mission and part libraries use separate trees. Keep these after
+    // ordinary project overrides and share one order with the resource picker.
+    static constexpr std::string_view materials[]{ "mission/mat", "mission/3do/mat", "parts/mat" };
+    static constexpr std::string_view models[]{ "mission/3do", "parts/3do" };
+    static constexpr std::string_view sounds[]{ "mission/sound", "mission/voice", "parts/sound" };
+    static constexpr std::string_view keys[]{ "mission/key", "parts/key" };
+    static constexpr std::string_view cmps[]{ "misc" };
+    static constexpr std::string_view maps[]{ "mission" };
+    static constexpr std::string_view cogs[]{ "mission/cog" };
+    static constexpr std::string_view puppets[]{ "mission/pup" };
+    static constexpr std::string_view classes[]{ "mission/snd" };
+    static constexpr std::string_view sprites[]{ "mission/spr" };
+    static constexpr std::string_view ai[]{ "mission/ai" };
+    if ( extension == ".mat" ) return materials;
+    if ( extension == ".3do" ) return models;
+    if ( extension == ".wav" ) return sounds;
+    if ( extension == ".key" ) return keys;
+    if ( extension == ".cmp" ) return cmps;
+    if ( extension == ".jkl" ) return maps;
+    if ( extension == ".cog" ) return cogs;
+    if ( extension == ".pup" ) return puppets;
+    if ( extension == ".snd" ) return classes;
+    if ( extension == ".spr" ) return sprites;
+    if ( extension == ".ai" || extension == ".ai0" || extension == ".ai2" ) return ai;
+    return {};
 }
 
 void ResourceLocator::addRoot(const std::filesystem::path& root)
@@ -606,6 +657,10 @@ std::vector<std::string> ResourceLocator::candidates(const std::string_view name
     {
         addUnique("misc/" + base);
         addUnique("ui/" + base);
+    }
+    for ( const auto folder : additionalFolders(ext) )
+    {
+        addUnique(std::string(folder) + "/" + base);
     }
 
     return out;

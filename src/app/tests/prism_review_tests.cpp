@@ -1,5 +1,6 @@
 #include "ui/resources/prism_review.hpp"
 #include "sed/assets/gob.hpp"
+#include "ui/resources/project_resource_settings.hpp"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -49,6 +50,138 @@ void write(const QString& path, const QByteArray& bytes)
     expect(file.open(QIODevice::WriteOnly | QIODevice::NewOnly) && file.write(bytes) == bytes.size(), "fixture");
 }
 
+void checkDroidWorks(const QByteArray& mat, const QByteArray& cmp)
+{
+    using Locator = sed::assets::ResourceLocator;
+    using Kind = sed::ProjectType;
+    QTemporaryDir temp;
+    expect(temp.isValid(), "isolated mission resources");
+    const auto root = QFileInfo(temp.path()).filesystemFilePath();
+    const auto arm = mat.toStdString();
+    const auto paint = cmp.toStdString();
+    write(temp.filePath("dwCD.gob"), QByteArray::fromStdString(sed::assets::buildGobBytes({
+        {"mission/mat/hall.mat", arm}, {"mission/3do/mat/hatch.mat", arm},
+        {"misc/mission.cmp", paint}, {"misc/textures.cmp", paint},
+        {"mission/cog/ship.cog", "script"}, {"mission/3do/ship.3do", "ship"},
+        {"mission/ai/unit.ai", "unit"}, {"mission/key/loop.key", "loop"},
+        {"mission/pup/base.pup", "puppet"}, {"mission/snd/wheel.snd", "snd"},
+        {"mission/spr/glow.spr", "spr"}, {"mission/voice/speaker.wav", "voice"},
+        {"mission/sound/on.wav", "sound"}, {"mission/test.jkl", "map"},
+        {"parts/mat/bodycolor.mat", arm},
+    })));
+    write(temp.filePath("dwHD.gob"), QByteArray::fromStdString(sed::assets::buildGobBytes({
+        {"parts/mat/Arm.mat", arm}, {"parts/mat/ArmCOLOR.MAT", arm},
+        {"parts/mat/Body.mat", arm}, {"parts/3do/head.3do", "head"},
+        {"parts/sound/gear.wav", "gear"}, {"parts/key/move.key", "move"},
+    })));
+    auto all = std::make_shared<Locator>();
+    all->mountGob(root / "dwHD.gob");
+    all->mountGob(root / "dwCD.gob");
+    const Locator classic = *all;
+    configureResourceLocator(*all, {}, Kind::DroidWorks);
+    expect(all->tryReadText("hall.mat") == arm && all->tryReadText("hatch.mat") == arm
+        && all->tryReadText("arm.mat") == arm && all->tryReadText("mission.cmp") == paint
+        && all->tryReadText("ship.cog") == "script" && all->tryReadText("ship.3do") == "ship"
+        && all->tryReadText("unit.ai") == "unit" && all->tryReadText("loop.key") == "loop"
+        && all->tryReadText("base.pup") == "puppet" && all->tryReadText("wheel.snd") == "snd"
+        && all->tryReadText("glow.spr") == "spr" && all->tryReadText("speaker.wav") == "voice"
+        && all->tryReadText("on.wav") == "sound" && all->tryReadText("test.jkl") == "map"
+        && all->tryReadText("head.3do") == "head" && all->tryReadText("gear.wav") == "gear"
+        && all->tryReadText("move.key") == "move", "DroidWorks mission and parts lookups use retail folders");
+    expect(all->previewCacheIdentity() != classic.previewCacheIdentity()
+        && !classic.tryReadText("arm.mat") && !classic.tryReadText("mission.cmp"),
+        "DroidWorks lookup detaches without changing other project snapshots");
+    auto switched = *all;
+    configureResourceLocator(switched, {}, Kind::IJIM);
+    expect(!switched.tryReadText("hall.mat") && switched.tryReadText("mission/mat/hall.mat") == arm,
+        "Switching games clears inferred DroidWorks names, explicit paths still work");
+
+    PrismSelection item{all, "hall.mat", "mission.cmp"};
+    const auto mission = preparePrismReview(capturePrismSelection(item), "hall.mat", false);
+    expect(mission.material == "mission/mat/hall.mat" && mission.hasPalette, "All keeps the mission path");
+    item.name = "hatch.mat";
+    item.archive = 1;
+    const auto door = preparePrismReview(capturePrismSelection(item), "hatch.mat", false);
+    expect(door.material == "mission/3do/mat/hatch.mat" && door.hasPalette, "archive keeps mission model path");
+    item.archive = 0;
+    refuses([&] { capturePrismSelection(item); }, "no substitution for another archive's mission MAT");
+
+    for ( const auto& name : { "Arm.mat", "ArmCOLOR.MAT", "Body.mat" } )
+    {
+        item.name = name;
+        const auto review = preparePrismReview(capturePrismSelection(item), name, false);
+        const auto output = temp.filePath(QString::fromLatin1(name) + ".gob");
+        savePrismReview(review, output);
+        const auto package = sed::assets::GobArchive::open(QFileInfo(output).filesystemFilePath());
+        expect(package.contains("parts/mat/" + item.name) && package.contains("misc/textures.cmp")
+            && package.contains("misc/cmp/preview.cmp"), "part includes the paint and project palettes under separate names");
+        if ( item.name == "Body.mat" )
+        {
+            expect(!package.contains("parts/mat/bodycolor.mat") && package.entries().size() == 3,
+                "missing mask must never be imported from a different archive");
+        }
+        else
+        {
+            expect(package.contains("parts/mat/arm.mat") && package.contains("parts/mat/armcolor.mat")
+                && package.entries().size() == 4, "part and COLOR mask pair both ways in the same archive");
+        }
+    }
+    expect(QDir(temp.path()).mkpath("parts/mat"), "loose parts directory");
+    write(temp.filePath("parts/mat/kit.mat"), mat);
+    write(temp.filePath("parts/mat/kitCOLOR.MAT"), mat);
+    item.root = root;
+    item.archive.reset();
+    item.name = "kit.mat";
+    auto part = capturePrismSelection(item);
+    expect(QFile::remove(temp.filePath("parts/mat/kitCOLOR.MAT")), "remove after capture");
+    const auto kit = preparePrismReview(part, "kit.mat", false);
+    const auto output = temp.filePath("kit.gob");
+    savePrismReview(kit, output);
+    const auto loose = sed::assets::GobArchive::open(QFileInfo(output).filesystemFilePath());
+    expect(loose.contains("parts/mat/kitcolor.mat") && loose.contains("misc/textures.cmp"),
+        "loose case-insensitive pair is captured before any review");
+    auto changed = part;
+    changed.peer.payload.append('x');
+    refuses([&] { preparePrismReview(changed, "kit.mat", false); }, "verify the frozen paint sibling");
+    changed = part;
+    changed.texturePalette.payload.append('x');
+    refuses([&] { preparePrismReview(changed, "kit.mat", false); }, "verify the frozen paint palette");
+    refuses([&] { preparePrismReview(part, "wrong.mat", false); }, "a stale name cannot split a paint pair");
+    write(temp.filePath("parts/mat/kitcolor.mat"), "broken");
+    const auto missing = capturePrismSelection(item);
+    expect(missing.peer.payload.isEmpty() && !missing.notes.empty() && !missing.texturePalette.payload.isEmpty(),
+        "a broken mask leaves the selected MAT and palette available");
+    item.name = "hall.mat";
+    refuses([&] { capturePrismSelection(item); }, "no substitution for a missing loose mission MAT");
+
+    // The retail Indy menu uses internal spaces in several MAT filenames.
+    const auto indy = temp.filePath("indy.gob");
+    write(indy, QByteArray::fromStdString(sed::assets::buildGobBytes({
+        { "mat/Book Serif 24.mat", arm },
+    })));
+    auto menus = std::make_shared<Locator>();
+    menus->mountGob(QFileInfo(indy).filesystemFilePath());
+    configureResourceLocator(*menus, {}, Kind::IJIM);
+    PrismSelection font{menus, "Book Serif 24.mat", ""};
+    font.archive = 0;
+    const auto atlas = preparePrismReview(capturePrismSelection(font), "Book Serif 24.mat", false);
+    expect(atlas.material == "mat/book serif 24.mat", "Indy review GOB retains spaces inside font atlas names");
+    for ( const auto name : { " leading.mat", "bad\tname.mat", "old*.mat", "..\\bad.mat", "a:bad.mat" } )
+    {
+        refuses([&] { preparePrismReview(part, name, false); }, "review keeps strict path and control checks");
+    }
+
+    Locator files;
+    configureResourceLocator(files, root / "mission" / "test.jkl", Kind::DroidWorks);
+    expect(files.tryReadText("kit.mat") == arm, "opening a loose mission adds its game root below the level folder");
+    Locator pinned;
+    pinned.setArchivesOnly(true);
+    pinned.mountGob(root / "dwCD.gob");
+    configureResourceLocator(pinned, {}, Kind::DroidWorks);
+    expect(pinned.tryReadText("unit.ai") == "unit" && !pinned.tryReadText("kit.mat")
+        && pinned.roots().empty(), "DroidWorks aliases do not bypass archive-only reads");
+}
+
 void checkReview()
 {
     QTemporaryDir temp;
@@ -65,6 +198,7 @@ void checkReview()
     write(cmpPath, cmp);
     const auto capture = captureModelUvMaterial({locator, "relay_skin.mat", {}, {}, QFileInfo(cmpPath).filesystemFilePath()});
     expect(capture.palette.payload == cmp && !capture.material.payload.isEmpty(), "exact captured bytes");
+    checkDroidWorks(capture.material.payload, cmp);
     const auto review = preparePrismReview(capture, "relay_skin.mat", true);
     expect(review.material == "3do/mat/relay_skin.mat" && review.hasPalette, "3DO namespace and valid palette");
     expect(QFile::remove(cmpPath), "remove private fixture after capture");

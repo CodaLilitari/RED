@@ -995,6 +995,24 @@ int main(int argc, char** argv)
               && contains(readFile(exported), "WORLD SOUNDS 8\nalpha.wav\nbeta.wav\nalpha.wav\nEND")
               && contains(readFile(exported), "WORLD GRAVITY 5.25") && readFile(testImport) == withPreloads,
               "DroidWorks SED: keep ordered sound slots and edited gravity through native apply and re-export");
+
+        const auto robot = root / "droid-with-sound.jkl";
+        const auto soundBank = root / "mission.gob";
+        const auto result = root / "droid-with-preload.jkl";
+        std::string withSound = droidWorksText;
+        const std::string tpl = "World templates 0";
+        withSound.replace(withSound.find(tpl), tpl.size(),
+            "World templates 1\nwalkplayer none type=player soundclass=turn.snd");
+        writeFile(robot, withSound);
+        check(writeGobV2(soundBank, { { "mission\\snd\\turn.snd", "moving turn.wav 0x40 0.5 2.5 1\n" } }),
+            "DroidWorks mission sound class bank");
+        const std::string scan = "{\"schemaVersion\":1,\"resourceArchives\":[{\"path\":\""
+            + jsonPath(soundBank) + "\",\"sha256\":\"" + sha256HexOf(readFile(soundBank))
+            + "\"}],\"operations\":[{\"op\":\"setGravity\",\"value\":5.25}]}";
+        check(runAgent({ "apply", robot.string(), "-", result.string() }, scan, out, root) == 0
+                && contains(out, "\"dependencyScan\":\"complete\"")
+                && contains(readFile(result), "WORLD SOUNDS 1\nturn.wav\nEND"),
+            "DroidWorks hash-bound export resolves mission/snd and preloads its referenced WAV");
         check(runAgent({ "new", (root / "bad.txt").string() }, "", out, root) == 2,
               "new with bad extension -> 2 usage");
         check(runAgent({ "new", (root / "wrong.ndy").string(), "mots" }, "", out, root) == 5

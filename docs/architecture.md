@@ -1204,8 +1204,9 @@ Dialog startup contract:
   Metadata refresh follows the existing silent WAV path and does not start or restart audio
 
 Optional [Prism material review](prism.md) starts only on explicit request. The picker captures one bounded
-winner in the preview worker pool. A specific root or archive scopes only the MAT, retaining the project CMP
-lookup. Model Studio reuses the immutable payload and hash from the UV capture. The UI checks the current
+winner in the preview worker pool. A specific root or archive scopes the MAT and an optional DroidWorks
+part or mask sibling. Both scene and paint palettes use the project CMP lookup. The resource locator and
+picker share the extra mission and parts folders only in the DroidWorks profile. Model Studio reuses the immutable payload and hash from the UV capture. The UI checks the current
 selection or capture generation at completion and after choosing a destination. A create-only GOB goes through
 the existing staged file writer. An optional user-selected CLI receives two arguments without a shell.
 The launcher owns no Level edits, history or runtime resources.

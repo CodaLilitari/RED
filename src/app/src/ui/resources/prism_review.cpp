@@ -44,7 +44,42 @@ void verify(const ModelUvMaterialSource& source, qsizetype limit)
     }
 }
 
-QString memberName(const ModelUvMaterialCapture& capture, QString name, bool model)
+QString physicalFolder(const ModelUvMaterialSource& source)
+{
+    using Kind = assets::ResourceReadOrigin::Kind;
+    const auto& origin = source.origin;
+    if ( origin.kind == Kind::Archive )
+    {
+        const auto name = QString::fromStdString(origin.archiveEntry).replace('\\', '/');
+        return name.contains('/') ? name.section('/', 0, -2).toLower() : QString{};
+    }
+    if ( origin.kind == Kind::LooseFile )
+    {
+        const auto folder = QFileInfo(origin.path).absolutePath().toLower();
+        for ( const auto* key : { "mission/3do/mat", "mission/mat", "parts/mat", "3do/mat", "mat" } )
+        {
+            if ( folder.endsWith("/" + QString::fromLatin1(key)) ) return QString::fromLatin1(key);
+        }
+    }
+    return {};
+}
+
+// A private review archive also holds Indy font atlases. Their spaces
+// belong to the filename. Keep runtime package validation unchanged.
+QString reviewMember(const QString& prefix, const QString& leaf)
+{
+    if ( !leaf.endsWith(".mat", Qt::CaseInsensitive) || leaf.size() <= 4
+        || leaf.startsWith(' ') || leaf.chopped(4).endsWith(' ')
+        || leaf.contains('/') || leaf.contains('\\') )
+    {
+        throw std::invalid_argument("Select a MAT filename.");
+    }
+    auto checked = leaf;
+    assets::canonicalRuntimeGobEntryName((prefix + checked.replace(' ', '_')).toStdString());
+    return (prefix + leaf).toLower();
+}
+
+QString memberName(const PrismCapture& capture, QString name, bool model)
 {
     name.replace('\\', '/');
     const QString leaf = name.section('/', -1);
@@ -53,19 +88,86 @@ QString memberName(const ModelUvMaterialCapture& capture, QString name, bool mod
     {
         throw std::invalid_argument("Select a relative MAT resource.");
     }
-    const auto& origin = capture.material.origin;
-    const auto physical = origin.kind == assets::ResourceReadOrigin::Kind::Archive
-        ? QString::fromStdString(origin.archiveEntry).replace('\\', '/') : name;
-    const bool looseModel = origin.kind == assets::ResourceReadOrigin::Kind::LooseFile
-        && QFileInfo(origin.path).absolutePath().endsWith("/3do/mat", Qt::CaseInsensitive);
-    const auto prefix = model || looseModel || physical.startsWith("3do/mat/", Qt::CaseInsensitive)
-        ? QStringLiteral("3do/mat/") : QStringLiteral("mat/");
-    return QString::fromStdString(assets::canonicalRuntimeGobEntryName((prefix + leaf).toStdString())).replace('\\', '/');
+    const auto prefix = !capture.droidFolder.isEmpty()
+        ? capture.droidFolder + '/'
+        : (model || physicalFolder(capture.material) == "3do/mat" || name.startsWith("3do/mat/", Qt::CaseInsensitive)
+            ? QStringLiteral("3do/mat/") : QStringLiteral("mat/"));
+    return reviewMember(prefix, leaf);
+}
+
+// Use the same case-aware file matching on Linux as a normal loose lookup.
+// An alias in a child folder is not the named sibling.
+std::optional<std::filesystem::path> sibling(const std::filesystem::path& directory, const std::string& name)
+{
+    assets::ResourceLocator local;
+    local.addRoot(directory);
+    const auto file = local.findOnDisk(name);
+    if ( file && file->parent_path().lexically_normal() == directory.lexically_normal()
+        && !std::filesystem::is_symlink(*file) )
+    {
+        return file;
+    }
+    return {};
+}
+
+QString paintSibling(const QString& name)
+{
+    return name.endsWith("color.mat", Qt::CaseInsensitive)
+        ? name.chopped(9) + ".mat" : name.chopped(4) + "color.mat";
+}
+
+void capturePaint(PrismCapture& result, const ModelUvMaterialRequest& request, const QString& name)
+{
+    // The paint transform always needs textures.cmp. A mission CMP can
+    // still supply scene colors but is not a substitute for the light rows.
+    try
+    {
+        result.texturePalette = captureProjectPalette(*request.paletteResources, "textures.cmp");
+    }
+    catch ( const std::exception& e )
+    {
+        result.notes << QObject::tr("No usable textures.cmp for painting. %1").arg(QString::fromUtf8(e.what()));
+    }
+    try
+    {
+        const QString mate = paintSibling(name);
+        if ( mate.size() <= 4 ) throw std::invalid_argument("Empty paint basename.");
+        const auto member = memberName(result, mate, false);
+        const auto& origin = result.material.origin;
+        ModelUvMaterialRequest peer{};
+        if ( origin.kind == assets::ResourceReadOrigin::Kind::Archive )
+        {
+            const auto& archive = request.resources->gobs().at(origin.archiveIndex);
+            auto scoped = std::make_shared<assets::ResourceLocator>();
+            scoped->setArchivesOnly(true);
+            scoped->mountGob(archive);
+            peer.resources = std::move(scoped);
+            peer.materialName = member.toStdString();
+        }
+        else
+        {
+            const auto path = sibling(origin.path.parent_path(), mate.toStdString());
+            if ( !path ) throw std::runtime_error("No matching loose file.");
+            peer.materialPath = *path;
+        }
+        const auto other = captureModelUvMaterial(peer);
+        if ( physicalFolder(other.material) != "parts/mat" || other.kind != assets::MatPreviewKind::Indexed
+            || other.sourceSize != result.sourceSize )
+        {
+            throw std::runtime_error("Expected a matching indexed part in the same folder.");
+        }
+        result.peerName = member;
+        result.peer = other.material;
+    }
+    catch ( const std::exception& e )
+    {
+        result.notes << QObject::tr("No matching base and COLOR pair. %1").arg(QString::fromUtf8(e.what()));
+    }
 }
 
 }
 
-ModelUvMaterialCapture capturePrismSelection(const PrismSelection& selection)
+PrismCapture capturePrismSelection(const PrismSelection& selection)
 {
     const auto& locator = selection.resources;
     const auto& name = selection.name;
@@ -74,16 +176,18 @@ ModelUvMaterialCapture capturePrismSelection(const PrismSelection& selection)
     {
         throw std::invalid_argument("Select a single MAT in the current resource section.");
     }
-    assets::canonicalRuntimeGobEntryName(name);
+    reviewMember({}, QString::fromStdString(name));
     ModelUvMaterialRequest request{locator, name, selection.palette, {}, {}, locator};
+    const auto candidates = locator->candidates(name);
     const auto resolveRoot = [&](const std::filesystem::path& root)
     {
-        for ( const auto* prefix : {"mat", "3do/mat"} )
+        for ( const auto& candidate : candidates )
         {
-            const auto path = root / prefix / name;
-            if ( std::filesystem::is_regular_file(path) )
+            const auto folder = std::filesystem::path(candidate).parent_path();
+            if ( folder.empty() ) continue;
+            if ( const auto path = sibling(root / folder, name) )
             {
-                request.materialPath = path;
+                request.materialPath = *path;
                 return;
             }
         }
@@ -104,25 +208,50 @@ ModelUvMaterialCapture capturePrismSelection(const PrismSelection& selection)
         scoped->setArchivesOnly(true);
         scoped->mountGob(archive);
         request.resources = std::move(scoped);
-        for ( const auto* prefix : {"mat/", "3do/mat/"} )
+        for ( const auto& candidate : candidates )
         {
-            if ( archive.contains(prefix + name) )
+            if ( candidate != name && archive.contains(candidate) )
             {
-                request.materialName = prefix + name;
-                return captureModelUvMaterial(request);
+                request.materialName = candidate;
+                break;
             }
         }
-        throw std::runtime_error("The selected archive has no matching material.");
+        if ( request.materialName == name )
+        {
+            throw std::runtime_error("The selected archive has no matching material.");
+        }
     }
     else if ( selection.preferred && !locator->primaryResourceOverrideRevision(name)
         && !locator->findSelectedOnDisk(name) && !locator->findInGobs(name) )
     {
         resolveRoot(*selection.preferred);
     }
-    return captureModelUvMaterial(request);
+    PrismCapture result = captureModelUvMaterial(request);
+    if ( selection.archive && QString::fromStdString(result.material.origin.archiveEntry).replace('\\', '/')
+        .compare(QString::fromStdString(request.materialName), Qt::CaseInsensitive) != 0 )
+    {
+        throw std::runtime_error("The selected entry changed. Refresh the resource picker.");
+    }
+    if ( locator->droidWorksLayout() )
+    {
+        const auto folder = physicalFolder(result.material);
+        for ( const auto candidate : locator->additionalFolders(".mat") )
+        {
+            if ( folder == QString::fromLatin1(candidate.data(), static_cast<qsizetype>(candidate.size())) )
+            {
+                result.droidFolder = folder;
+                break;
+            }
+        }
+        if ( result.droidFolder == "parts/mat" && result.kind == assets::MatPreviewKind::Indexed )
+        {
+            capturePaint(result, request, QString::fromStdString(name));
+        }
+    }
+    return result;
 }
 
-PrismReview preparePrismReview(const ModelUvMaterialCapture& capture, const QString& name, bool model)
+PrismReview preparePrismReview(const PrismCapture& capture, const QString& name, bool model)
 {
     verify(capture.material, 16 * 1024 * 1024);
     PrismReview result;
@@ -137,10 +266,29 @@ PrismReview preparePrismReview(const ModelUvMaterialCapture& capture, const QStr
         result.hasPalette = true;
         details << QObject::tr("Colormap") << capture.palette.description << capture.palette.sha256;
     }
-    else if ( capture.kind != assets::MatPreviewKind::TrueColor )
+    else if ( capture.kind != assets::MatPreviewKind::TrueColor && capture.texturePalette.payload.isEmpty() )
     {
         details << QObject::tr("No usable CMP. Prism will show external indices in grayscale.");
     }
+    if ( !capture.peer.payload.isEmpty() )
+    {
+        verify(capture.peer, 16 * 1024 * 1024);
+        if ( capture.droidFolder != "parts/mat" || paintSibling(result.material) != capture.peerName
+            || memberName(capture, capture.peerName, false) != capture.peerName )
+        {
+            throw std::invalid_argument("Invalid DroidWorks peer name.");
+        }
+        members.emplace_back(capture.peerName.toStdString(), capture.peer.payload.toStdString());
+        details << capture.peerName << capture.peer.description << capture.peer.sha256;
+    }
+    if ( !capture.texturePalette.payload.isEmpty() )
+    {
+        verify(capture.texturePalette, 1024 * 1024);
+        members.emplace_back("misc/textures.cmp", capture.texturePalette.payload.toStdString());
+        result.hasPalette = true;
+        details << QObject::tr("Paint palette") << capture.texturePalette.description << capture.texturePalette.sha256;
+    }
+    details += capture.notes;
     result.details = details.join('\n');
     result.gob = QByteArray::fromStdString(assets::buildGobBytes(members));
     return result;
@@ -183,7 +331,7 @@ void checkPrismExecutable(const QString& path)
 }
 
 void reviewInPrism(QWidget* parent, const QString& name, bool model,
-    std::function<ModelUvMaterialCapture()> capture, std::function<bool()> isCurrent)
+    std::function<PrismCapture()> capture, std::function<bool()> isCurrent)
 {
     QDialog dialog(parent);
     dialog.setWindowTitle(QObject::tr("Review in Coda Prism"));
@@ -195,7 +343,7 @@ void reviewInPrism(QWidget* parent, const QString& name, bool model,
     status->setTextInteractionFlags(Qt::TextSelectableByMouse);
     status->setWordWrap(true);
     layout->addWidget(status);
-    auto* note = new QLabel(QObject::tr("Save a new GOB containing this MAT and its available CMP. "
+    auto* note = new QLabel(QObject::tr("Save the listed materials and colormaps to a new GOB. "
         "Review edits as a loose MAT before assigning them. The current project stays unchanged."));
     note->setWordWrap(true);
     layout->addWidget(note);

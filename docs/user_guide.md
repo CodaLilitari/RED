@@ -1867,6 +1867,8 @@ where supported; text and audio resources use their corresponding preview pages.
 
 In the Material Picker, choose **Prism…** to [review a copy in Coda Prism](prism.md). Check the source
 and hashes, then save a fresh GOB or open it with a trusted Prism CLI. The selection stays in the picker.
+For a DroidWorks part, check the [paint pair and palettes](prism.md#droidworks-parts-and-indy-fonts)
+in the review before you save. Selecting a particular archive scopes the base and mask together.
 
 #### Sound preview
 

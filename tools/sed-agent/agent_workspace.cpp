@@ -867,7 +867,7 @@ CogArchiveSet loadCogArchives(const Json& request, bool utf8Paths = false)
 // marks the scan incomplete. Each archive's payloads are admitted against
 // the expansion budget first, as COG resolution does, so index rows that
 // alias one payload cannot multiply the scan's work without bound.
-sed::assets::ResourceLocator exportResourceLocator(const Json& request, bool utf8Paths = false)
+sed::assets::ResourceLocator exportResourceLocator(const Json& request, sed::ProjectType kind, bool utf8Paths = false)
 {
     const Json* list = request.find("resourceArchives");
     if (!list || list->type != Json::Type::Array || list->array.empty())
@@ -886,6 +886,7 @@ sed::assets::ResourceLocator exportResourceLocator(const Json& request, bool utf
     }
     sed::assets::ResourceLocator locator;
     locator.setArchivesOnly(true);
+    locator.setDroidWorksLayout(kind == sed::ProjectType::DroidWorks);
     for (auto it = archives.rbegin(); it != archives.rend(); ++it) locator.mountGob(std::move(*it));
     return locator;
 }
@@ -1521,7 +1522,7 @@ void applyPanelSwitchOp(sed::Level& level, const Json& op, const Json& request)
     panel.v = number("v", 0);
     const auto name = sed::level::panelOwnerModel(level, nullptr, panel.owner);
     if ( name.empty() ) failCoded(kExitRefusal, "panelOwner", "The selected Thing has no 3DO model.");
-    const auto locator = exportResourceLocator(request);
+    const auto locator = exportResourceLocator(request, level.kind);
     const auto bytes = locator.tryReadBinary(name, 16 * 1024 * 1024);
     if ( !bytes ) failCoded(kExitRefusal, "panelModel", "The owner's 3DO is missing or exceeds 16 MiB.");
     sed::assets::Model3do model;
@@ -1962,7 +1963,7 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
         }
         if ( !archResources )
         {
-            archResources = exportResourceLocator(request);
+            archResources = exportResourceLocator(request, level.kind);
         }
         bool exceededBudget{};
         // Reuse the shared candidate order (including explicit 3do/ names),
@@ -2845,6 +2846,7 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
             if (!sed::level::emissiveProfileValid(intensity, range))
                 fail(kExitUsage, "bakeLighting intensity/range must be finite and positive");
             sed::assets::ResourceLocator locator;
+            locator.setDroidWorksLayout(level.kind == sed::ProjectType::DroidWorks);
             if (const Json* roots = op.find("resourceRoots"))
             {
                 if (roots->type != Json::Type::Array)
@@ -3576,7 +3578,7 @@ Json cmdQuery(const std::vector<std::string>& args)
             fail(kExitUsage, "thingModelSector requires a valid Thing index");
         if (doc.level.kind != sed::ProjectType::JKDF2 && doc.level.kind != sed::ProjectType::MOTS)
             fail(kExitUsage, "thingModelSector requires a JK or MotS level");
-        auto out = queryThingModelSector(doc.level, static_cast<std::size_t>(thing), exportResourceLocator(request, true));
+        auto out = queryThingModelSector(doc.level, static_cast<std::size_t>(thing), exportResourceLocator(request, doc.level.kind, true));
         out.set("inputSha256", Json::makeString(doc.inputSha256));
         out.set("sourceRevision", Json::makeString(doc.sourceRevision));
         return out;
@@ -4030,7 +4032,7 @@ void prepareExportScan(const OpenedDocument& doc, const Json& request, ExportSca
                 [](const Json& op) { return op.isObject() && op.find("resourceArchives") != nullptr; });
     }
     if (!setup.resolve) return;
-    setup.resources = exportResourceLocator(request);
+    setup.resources = exportResourceLocator(request, doc.level.kind);
     // A patch-root templateSource is the master template file. With it the
     // writer emits the static templates every level carries and resolves
     // templates that only scripts name, as the editor does on save.
@@ -7697,6 +7699,7 @@ Json cmdExportSectorsModel(const std::vector<std::string>& args)
             sectors.push_back(static_cast<std::int32_t>(i));
     }
     sed::assets::ResourceLocator locator;
+    locator.setDroidWorksLayout(doc.level.kind == sed::ProjectType::DroidWorks);
     bool hasResources = false;
     if ( const Json* roots = request.find("resourceRoots") )
     {
@@ -8084,6 +8087,7 @@ Json cmdCraftAudit(const std::vector<std::string>& args)
     }
 
     sed::assets::ResourceLocator locator;
+    locator.setDroidWorksLayout(doc.level.kind == sed::ProjectType::DroidWorks);
     bool hasResources = false;
     if ( const Json* roots = request.find("resourceRoots") )
     {
@@ -9262,9 +9266,10 @@ sed::SurfaceRef parseSurfaceRefObject(const Json& obj, const char* context)
     return sed::SurfaceRef{ static_cast<std::int32_t>(sec->number), static_cast<std::int32_t>(surf->number) };
 }
 
-sed::assets::ResourceLocator buildOptionalResourceLocator(const Json& request, bool& hasSources)
+sed::assets::ResourceLocator buildOptionalResourceLocator(const Json& request, bool& hasSources, sed::ProjectType kind)
 {
     sed::assets::ResourceLocator locator;
+    locator.setDroidWorksLayout(kind == sed::ProjectType::DroidWorks);
     hasSources = false;
     if ( const Json* roots = request.find("resourceRoots") )
     {
@@ -9346,6 +9351,7 @@ Json cmdRideAudit(const std::vector<std::string>& args)
         isKnown = true;
     };
     sed::assets::ResourceLocator locator;
+    locator.setDroidWorksLayout(doc.level.kind == sed::ProjectType::DroidWorks);
     const auto paths = [&request](const char* const name)
     {
         std::vector<fs::path> out;
@@ -9400,7 +9406,7 @@ Json cmdPlayerViewAudit(const std::vector<std::string>& args)
     auto parsed = parsePlayerViewRequest(request, doc.level);
     const auto templates = loadOptionalTemplatesFromRequest(request);
     bool hasResources = false;
-    const auto resources = buildOptionalResourceLocator(request, hasResources);
+    const auto resources = buildOptionalResourceLocator(request, hasResources, doc.level.kind);
     parsed.options.templates = &templates;
     parsed.options.resources = hasResources ? &resources : nullptr;
     Json out = playerViewReportJson(sed::level::auditPlayerView(doc.level, parsed.options), doc.level, parsed);
@@ -9518,7 +9524,7 @@ Json cmdCoopAudit(const std::vector<std::string>& args)
     auto parsed = parseCoopAuditRequest(request);
     const auto templates = loadOptionalTemplatesFromRequest(request);
     bool hasResources = false;
-    const auto resources = buildOptionalResourceLocator(request, hasResources);
+    const auto resources = buildOptionalResourceLocator(request, hasResources, doc.level.kind);
     parsed.options.templates = &templates;
     parsed.options.resources = hasResources ? &resources : nullptr;
     Json out = coopAuditReportJson(sed::level::auditCoopReadiness(doc.level, parsed.options), parsed.limit);
@@ -9721,7 +9727,7 @@ Json cmdThingResize(const std::vector<std::string>& args)
     sed::Level edited = doc.level;
     sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
     bool hasLocator = false;
-    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator, doc.level.kind);
     (void)hasLocator;
 
     const auto plan = sed::assets::planScaledThingFamily(edited, templates, locator, thingIndex, opts);
@@ -9900,7 +9906,7 @@ Json cmdSurfaceStampDecal(const std::vector<std::string>& args)
     }
 
     bool hasLocator = false;
-    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator, doc.level.kind);
     std::optional<sed::assets::CmpPalette> palette;
     if ( const Json* cp = request.find("cmpPath") )
     {
@@ -10364,7 +10370,7 @@ Json cmdPresetCapture(const std::vector<std::string>& args)
 
     const auto doc = openDocument(inputPath);
     bool hasLocator = false;
-    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator, doc.level.kind);
 
     const auto cap = sed::level::captureAssemblyPreset(
         doc.level, hasLocator ? &locator : nullptr, sectors, mountingFace, things, opts);
@@ -11856,7 +11862,7 @@ Json cmdMergeStaticThings(const std::vector<std::string>& args)
     sed::Level edited = doc.level;
     sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
     bool hasLocator = false;
-    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator, doc.level.kind);
 
     const auto plan = sed::level::planStaticWorldThingMerge(edited, templates, locator, opts);
     if ( !plan.ok )
@@ -11947,7 +11953,7 @@ Json cmdAuditRuntimeHeadroom(const std::vector<std::string>& args)
     const bool hasTpls = request.find("templateSource") != nullptr;
     sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
     bool hasLocator = false;
-    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator, doc.level.kind);
     opts.resources = hasLocator ? &locator : nullptr;
 
     bool clamped = false;
@@ -12375,7 +12381,7 @@ Json cmdRetailPortalHygiene(const std::vector<std::string>& args)
     const auto doc = openDocument(inputPath);
     sed::Level edited = doc.level;
     bool hasLocator = false;
-    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator, doc.level.kind);
 
     const double maxUseReach = request.find("maxUseReach") ? numberField(request, "maxUseReach", 0) : 0.165;
     const double eyeHeight = request.find("eyeHeightAboveFloor") ? numberField(request, "eyeHeightAboveFloor", 0) : 0.102;
@@ -12678,7 +12684,7 @@ Json cmdSkyPanoramaOp(const std::vector<std::string>& args)
         if ( levelArg.empty() ) fail(kExitUsage, "sky-panorama-op op='validate' requires a level path");
         const auto doc = openDocument(levelArg);
         bool hasLocator = false;
-        sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+        sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator, doc.level.kind);
         std::optional<sed::level::EngineProfileId> skyProfile{};
         if ( const Json* ep = request.find("engineProfile") )
         {
@@ -12828,7 +12834,7 @@ Json cmdGameplaySightJump(const std::vector<std::string>& args)
         const bool hasTpls = request.find("templateSource") != nullptr;
         sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
         bool hasLocator = false;
-        sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+        sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator, doc.level.kind);
 
         const auto rep = sed::level::evaluateAiSightAlongSamples(
             doc.level, hasTpls ? &templates : nullptr, hasLocator ? &locator : nullptr, aiThing, path, opts);
@@ -12900,7 +12906,7 @@ Json cmdGameplaySightJump(const std::vector<std::string>& args)
     {
         sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
         bool hasLocator = false;
-        sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+        sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator, doc.level.kind);
         const auto blockers = sed::level::collectStaticLevelGeoBlockers(doc.level, templates, locator);
         out.set("blockerCount", Json::makeNumber(static_cast<double>(blockers.size())));
         out.set("triangleCount", Json::makeNumber(static_cast<double>(blockers.size())));
@@ -13129,7 +13135,7 @@ Json cmdExportLevelGlb(const std::vector<std::string>& args)
     const bool hasTpls = request.find("templateSource") != nullptr;
     sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
     bool hasLocator = false;
-    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator, doc.level.kind);
 
     const auto glb = sed::assets::exportLevelSceneToGlb(
         doc.level, hasTpls ? &templates : nullptr, hasLocator ? &locator : nullptr, opts);
@@ -16147,7 +16153,7 @@ Json cmdEngineBudgetAudit(const std::vector<std::string>& args)
     const bool hasTpls = request.find("templateSource") != nullptr;
     sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
     bool hasLocator = false;
-    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator);
+    sed::assets::ResourceLocator locator = buildOptionalResourceLocator(request, hasLocator, doc.level.kind);
     parsed.options.resources = hasLocator ? &locator : nullptr;
     parsed.options.catalogTemplates = hasTpls ? &templates : nullptr;
 

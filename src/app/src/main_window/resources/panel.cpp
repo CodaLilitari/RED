@@ -200,11 +200,7 @@ MainWindow::StagedProjectResourceState MainWindow::stageProjectResources(
                     .arg(ui::nativeDisplayPath(gob)));
         }
     }
-    if (!sourcePath.empty())
-    {
-        ui::resources::configureResourceLocator(
-            staged.locator, sourcePath, kind);
-    }
+    ui::resources::configureResourceLocator(staged.locator, sourcePath, kind);
 
     QString rootsText{};
     for (const std::filesystem::path& root : staged.locator.roots())
@@ -703,10 +699,7 @@ void MainWindow::rebuildResourceLocator(const std::filesystem::path& levelPath)
         }
     }
 
-    if (!levelPath.empty())
-    {
-        ui::resources::configureResourceLocator(resources_, levelPath, resourceKind_);
-    }
+    ui::resources::configureResourceLocator(resources_, levelPath, resourceKind_);
 
     publishResourceLocatorSnapshot();
 }

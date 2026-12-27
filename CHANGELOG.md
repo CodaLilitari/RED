@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Review DroidWorks parts with their masks.** The Material Picker recognizes mission and part
+  folders and can send the selected pair, paint rows and scene palette to [Prism](docs/prism.md).
+  Indy font atlases keep their internal spaces. Opening game archives preserves implicit DroidWorks
+  script arguments and the level's preload choices.
+
 - **Reopen and export DroidWorks missions.** Direct JKL edits and native RED working copies keep the
   original resource tables, MAT scales, sound preloads, unused templates and unchanged geometry records.
   See [the editing guide](docs/droidworks.md) for a checked first edit and compatibility limits.

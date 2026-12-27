@@ -454,6 +454,26 @@ ResourceKindSpec specForKind(const ResourcePickerKind kind)
     };
 }
 
+ResourceKindSpec projectSpec(const ResourcePickerKind kind, const assets::ResourceLocator* resources)
+{
+    auto spec = specForKind(kind);
+    if ( resources && resources->droidWorksLayout() )
+    {
+        for ( const auto& extension : spec.extensions )
+        {
+            for ( const auto folder : resources->additionalFolders(extension) )
+            {
+                if ( std::find(spec.folders.begin(), spec.folders.end(), folder) == spec.folders.end() )
+                {
+                    spec.folders.emplace_back(folder);
+                }
+            }
+        }
+        spec.includeConfiguredDiskRoots = true;
+    }
+    return spec;
+}
+
 bool isBaseTemplateName(const QString& name)
 {
     const QString trimmed = name.trimmed();
@@ -3248,7 +3268,7 @@ public:
         , resources_(std::move(resources))
         , thumbnailResources_(resources_)
         , options_(options)
-        , spec_(specForKind(options.kind))
+        , spec_(projectSpec(options.kind, resources_.get()))
     {
         if (!resources_)
         {
@@ -7653,7 +7673,7 @@ QString resourcePickerSourceDescriptionForTest(const assets::ResourceLocator& re
     const std::string& name)
 {
     QString description;
-    (void)tryReadBinaryFromSource(resources, specForKind(options.kind), static_cast<SourceKind>(sourceKind),
+    (void)tryReadBinaryFromSource(resources, projectSpec(options.kind, &resources), static_cast<SourceKind>(sourceKind),
         sourceIndex, options.preferredDiskRoot, name, &description);
     return description;
 }
@@ -7684,7 +7704,7 @@ std::vector<std::string> resourcePickerSourceNamesForTest(
     const assets::ResourceLocator& resources, const ResourcePickerOptions& options,
     const int sourceKind, const int sourceIndex)
 {
-    const auto names = collectResourcesForSource(resources, specForKind(options.kind),
+    const auto names = collectResourcesForSource(resources, projectSpec(options.kind, &resources),
         static_cast<SourceKind>(sourceKind), sourceIndex, options.preferredDiskRoot);
     std::vector<std::string> result;
     for (const auto& name : names) result.push_back(name.toStdString());

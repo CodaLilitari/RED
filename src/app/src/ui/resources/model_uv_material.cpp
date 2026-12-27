@@ -137,6 +137,17 @@ std::vector<std::byte> captureBytes(const assets::ResourceLocator* resources, co
 
 } // namespace
 
+ModelUvMaterialSource captureProjectPalette(const assets::ResourceLocator& resources, const std::string& name)
+{
+    ModelUvMaterialSource source;
+    const auto bytes = captureBytes(&resources, name, {}, kPaletteByteLimit, source);
+    if ( !assets::parseCmp(bytes) )
+    {
+        throw std::runtime_error("The captured CMP is invalid or incomplete.");
+    }
+    return source;
+}
+
 ModelUvMaterialCapture captureModelUvMaterial(const ModelUvMaterialRequest& request)
 {
     ModelUvMaterialCapture result;
