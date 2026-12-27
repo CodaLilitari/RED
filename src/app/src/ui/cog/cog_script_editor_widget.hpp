@@ -4,6 +4,8 @@
 #include "ui/cog/cog_script_assignment_utils.hpp"
 #include "ui/cog/cog_script_theme_utils.hpp"
 
+#include "sed/level.hpp"
+
 #include <functional>
 #include <optional>
 #include <vector>
@@ -81,7 +83,7 @@ public:
     explicit CogScriptCodeEditor(QWidget* parent = nullptr);
 
     void setIndentationStyle(bool useTabs, int indentWidth);
-    void setMessageWords(QStringList words);
+    void setProjectType(ProjectType project);
     void applyTheme(const CogScriptTheme& theme);
     void setWhitespaceVisible(bool visible);
     /** Reserve an internal bottom strip for a compact editor accessory. */
@@ -122,6 +124,7 @@ private:
     CogScriptLineNumberArea* lineNumberArea_{};
     QStringListModel* completionModel_{};
     QCompleter* completer_{};
+    std::optional<ProjectType> project_{};
     QStringList messageWords_{};
     QList<QTextEdit::ExtraSelection> diagnosticSelections_{};
     std::vector<CogScriptDiagnostic> diagnosticEntries_{};

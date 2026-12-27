@@ -6,6 +6,7 @@
 
 #include "sed/assets/cog_compiler.hpp"
 
+#include "sed/assets/cog_disc_registry_tables.hpp"
 #include "sed/assets/cog_registry_tables.hpp"
 #include "sed/assets/cog_verb_signatures.hpp"
 #include "sed/update/updater.hpp"
@@ -93,10 +94,13 @@ constexpr std::size_t kLocalSymbolLimit = 256;   // SITHCOG_LINKED_SYMBOL_LIMIT
 constexpr std::size_t kLinkLimit = 128;          // SithCogScript::aSymRefs
 constexpr std::size_t kHandlerLimit = 32;        // SithCogScript::aHandlers
 constexpr std::size_t kJkLabelLimit = 0x200;     // SITHCOG_NODE_STACKDEPTH in JK 1.01
-constexpr std::size_t kMotsLabelLimit = 0x400;   // and in MotS
+constexpr std::size_t kExpandedLabelLimit = 0x400; // MotS and Infernal Machine
 constexpr std::size_t kConfLineBuffer = 1024;    // STDCONF_LINEBUFFER_LEN
 constexpr std::size_t kConfArgLimit = 128;       // StdConffileEntry::aArgs
 constexpr std::size_t kLinkValueLength = 31;     // SithCogSymbolRef::value[32]
+// OpenJones3D Libs/sith/types.h and Cog/sithCogParse.c (sources in docs/cog_compiler.md).
+constexpr std::size_t kIndyLinkLimit = 256;       // SITHCOGSCRIPT_MAXSYMREFS
+constexpr std::size_t kIndyLinkValueLength = 63;  // SithCogSymbolRef::aValue[64]
 
 std::string lower(std::string_view text)
 {
@@ -587,13 +591,13 @@ public:
     CogCompileResult run()
     {
         result_.limits.symbolLimit = kLocalSymbolLimit;
-        result_.limits.linkLimit = kLinkLimit;
+        const bool indy = target_ == CogPreflightTarget::ijim;
+        result_.limits.linkLimit = indy ? kIndyLinkLimit : kLinkLimit;
         result_.limits.handlerLimit = kHandlerLimit;
-        result_.limits.labelLimit = target_ == CogPreflightTarget::mots ? kMotsLabelLimit : kJkLabelLimit;
-        if (target_ == CogPreflightTarget::ijim)
+        result_.limits.labelLimit = indy || target_ == CogPreflightTarget::mots ? kExpandedLabelLimit : kJkLabelLimit;
+        if (!cogRegistryInfo(target_).measured)
         {
-            diag(CogDiagnosticSeverity::error, "targetUnmeasured", 0,
-                "Indiana Jones and the Infernal Machine has no measured COG registry, so its scripts can't be compiled here.");
+            diag(CogDiagnosticSeverity::error, "targetUnmeasured", 0, "Unknown COG registry.");
             return finish();
         }
         if (!readHeader()) return finish();
@@ -732,11 +736,11 @@ private:
         };
         if (const auto ref = refTypes.find(type); ref != refTypes.end())
         {
-            if (links_ >= kLinkLimit)
+            if (links_ >= result_.limits.linkLimit)
             {
                 diag(CogDiagnosticSeverity::error, "linkTableFull", line.line,
-                    "The script already has 128 linked symbols, so the engine skips this declaration; code that "
-                    "uses the name gets a new integer that is always 0.");
+                    "The script already has " + std::to_string(result_.limits.linkLimit)
+                        + " linked symbols. This declaration is skipped and uses of this name get a new integer with value 0.");
                 return;
             }
             if (line.args.size() < 2)
@@ -753,10 +757,12 @@ private:
             if (arg.hasValue)
             {
                 s.value = arg.value;
-                if (arg.value.size() > kLinkValueLength)
+                const auto maxBytes = target_ == CogPreflightTarget::ijim ? kIndyLinkValueLength : kLinkValueLength;
+                if (arg.value.size() > maxBytes)
                 {
                     diag(CogDiagnosticSeverity::warning, "defaultTooLong", line.line,
-                        "The default '" + arg.value + "' is longer than 31 characters; the engine keeps the first 31.");
+                        "The default '" + arg.value + "' exceeds the " + std::to_string(maxBytes)
+                            + " bytes available before the terminator.");
                 }
             }
             for (std::size_t i = 2; i < line.args.size(); ++i)
@@ -788,6 +794,12 @@ private:
             ConfArg arg;
             if (line.args.size() < 2)
             {
+                if (!cogHasClassicProfile(target_))
+                {
+                    diag(CogDiagnosticSeverity::error, "declarationWithoutName", line.line,
+                        "Missing name after '" + type + "' in this declaration.");
+                    return;
+                }
                 if (!previous || previous->args.size() < 2)
                 {
                     diag(CogDiagnosticSeverity::error, "declarationWithoutName", line.line,
@@ -854,13 +866,12 @@ private:
             s.local = isLocal;
             if (!isLocal)
             {
-                // Retail checks the link table only for resource symbols; a variable past the 128th
-                // link is written beyond the table (OpenJKDF2 added a check here).
-                if (links_ >= kLinkLimit)
+                // Classic retail checks the link table for resource symbols only.
+                if (links_ >= result_.limits.linkLimit)
                 {
                     diag(CogDiagnosticSeverity::error, "linkTableOverrun", line.line,
-                        "This is the script's 129th or later linked symbol; retail writes it past the end of its "
-                        "128-entry link table and corrupts the loaded script. Declare it 'local' if nothing links it.");
+                        "This variable exceeds the " + std::to_string(result_.limits.linkLimit)
+                            + "-entry link table. Declare it 'local' if nothing links it.");
                 }
                 ++links_;
             }
@@ -884,11 +895,10 @@ private:
             const std::int32_t g = symbols_.findGlobal(arg.value);
             if (g < 0)
             {
-                const bool other = target_ == CogPreflightTarget::jk ? cogMessageAvailable(CogPreflightTarget::mots, arg.value)
-                                                                     : cogMessageAvailable(CogPreflightTarget::jk, arg.value);
+                const std::string other = otherTargetName(arg.value, true);
                 diag(CogDiagnosticSeverity::error, "unknownMessage", line.line,
-                    "'" + arg.value + "' isn't a " + targetName() + " message, so the engine skips the declaration"
-                        + (other ? " (it is one in " + otherTargetName() + ")." : "."));
+                    "'" + arg.value + "' is absent from the " + targetName() + " message registry"
+                        + (!other.empty() ? " (it is one in " + other + ")." : "."));
                 return;
             }
             const Symbol* global = symbols_.byId(0x100 + g);
@@ -938,8 +948,30 @@ private:
         return id;
     }
 
-    [[nodiscard]] std::string targetName() const { return target_ == CogPreflightTarget::mots ? "MotS" : "JK"; }
-    [[nodiscard]] std::string otherTargetName() const { return target_ == CogPreflightTarget::mots ? "JK" : "MotS"; }
+    [[nodiscard]] static std::string gameName(const CogPreflightTarget target)
+    {
+        switch (target)
+        {
+            case CogPreflightTarget::jk: return "JK";
+            case CogPreflightTarget::mots: return "MotS";
+            case CogPreflightTarget::ijim: return "Infernal Machine";
+            case CogPreflightTarget::droidworks: return "DroidWorks";
+            case CogPreflightTarget::unknown: break;
+        }
+        return "unknown";
+    }
+
+    [[nodiscard]] std::string targetName() const { return gameName(target_); }
+    [[nodiscard]] std::string otherTargetName(const std::string_view name, const bool message = false) const
+    {
+        for (const auto other : { CogPreflightTarget::jk, CogPreflightTarget::mots,
+                CogPreflightTarget::ijim, CogPreflightTarget::droidworks })
+        {
+            if (other != target_ && (message ? cogMessageAvailable(other, name) : cogVerbAvailable(other, name)))
+                return gameName(other);
+        }
+        return {};
+    }
 
     // ---- the lexer (cog.l: case-insensitive, longest match, earlier rule on a tie) ----
     static bool isLetter(const char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
@@ -1766,8 +1798,7 @@ private:
         if (!s->global)
         {
             const bool here = cogVerbAvailable(target_, s->name);
-            const bool elsewhere = cogVerbAvailable(target_ == CogPreflightTarget::jk ? CogPreflightTarget::mots
-                                                                                      : CogPreflightTarget::jk, s->name);
+            const std::string elsewhere = otherTargetName(s->name);
             if (here)
             {
                 diag(CogDiagnosticSeverity::error, "verbShadowed", callee.line,
@@ -1777,8 +1808,8 @@ private:
             else
             {
                 diag(CogDiagnosticSeverity::error, "unknownVerb", callee.line,
-                    "'" + s->name + "' isn't a " + targetName() + " verb, so the engine calls nothing"
-                        + (elsewhere ? " (it is a verb in " + otherTargetName() + ")." : "."));
+                    "'" + s->name + "' is absent from the " + targetName() + " verb registry"
+                        + (!elsewhere.empty() ? " (it is a verb in " + elsewhere + ")." : "."));
                 s->warnedUndeclared = true;
             }
             return;
@@ -1790,6 +1821,9 @@ private:
                     + ", not a verb; the engine calls nothing.");
             return;
         }
+        // A shared spelling says nothing about stack effects or the
+        // function behind the registration on another engine branch.
+        if (!cogHasClassicProfile(target_)) return;
         const std::optional<CogVerbInfo> sig = cogVerbSignature(s->name);
         if (!sig) return;
         call.returnsNothing = sig->result.empty();
@@ -1842,10 +1876,11 @@ private:
     void syntaxError(const Token& t)
     {
         result_.loads = false;
-        diag(CogDiagnosticSeverity::error, "syntax", t.line,
-            "Syntax error at " + describe(t) + ". The engine refuses the whole script (its console says "
-                "\"PARSER syntax error: line " + std::to_string(t.engineLine) + "\", counting from the line after "
-                "'code').");
+        const std::string explanation = cogHasClassicProfile(target_)
+            ? "The engine refuses the whole script (its console says \"PARSER syntax error: line "
+                + std::to_string(t.engineLine) + "\", counting from the line after 'code')."
+            : "RED could not parse the script with its shared grammar.";
+        diag(CogDiagnosticSeverity::error, "syntax", t.line, "Syntax error at " + describe(t) + ". " + explanation);
         if (t.kind == Tok::Break || t.kind == Tok::Continue)
         {
             diag(CogDiagnosticSeverity::note, "noBreak", t.line,
@@ -2021,8 +2056,7 @@ private:
         for (const Symbol& s : symbols_.locals())
         {
             if (s.kind != "implicit" || !s.firstUseLine || s.warnedUndeclared) continue;
-            const bool verbElsewhere = cogVerbAvailable(target_ == CogPreflightTarget::jk ? CogPreflightTarget::mots
-                                                                                          : CogPreflightTarget::jk, s.name);
+            const std::string verbElsewhere = otherTargetName(s.name);
             if (s.assigned)
             {
                 diag(CogDiagnosticSeverity::note, "undeclared", s.firstUseLine,
@@ -2033,7 +2067,7 @@ private:
             {
                 diag(CogDiagnosticSeverity::warning, "undeclaredNeverSet", s.firstUseLine,
                     "'" + s.name + "' isn't declared or assigned anywhere, so it is always 0"
-                        + (verbElsewhere ? " (it is a verb in " + otherTargetName() + "; did you mean to call it?)."
+                        + (!verbElsewhere.empty() ? " (it is a verb in " + verbElsewhere + "; did you mean to call it?)."
                                          : "; a misspelling?"));
             }
         }
@@ -2119,30 +2153,33 @@ std::optional<CogCompileResult> compileCogForValidation(std::string_view fileNam
 
 const std::vector<CogGlobalSymbol>& cogGlobalSymbols(const CogPreflightTarget target)
 {
-    static const auto build = [](const bool mots) {
+    static const auto build = [](const auto& verbs, const auto& messages, const auto& globals) {
         std::vector<CogGlobalSymbol> out;
         std::unordered_map<std::string, bool> seen;
         const auto add = [&](const std::string_view name, const char* kind, const std::int32_t id) {
             if (!seen.emplace(std::string(name), true).second) return;
             out.push_back(CogGlobalSymbol{ std::string(name), kind, id });
         };
-        if (mots)
-        {
-            for (const auto name : cog_registry::kMotsVerbs) add(name, "verb", 0);
-            for (const auto& m : cog_verbs::kMotsMessageIds) add(m.name, "message", m.id);
-            for (const auto name : cog_registry::kMotsGlobalFloats) add(name, "global", 0);
-        }
-        else
-        {
-            for (const auto name : cog_registry::kJkVerbs) add(name, "verb", 0);
-            for (const auto& m : cog_verbs::kJkMessageIds) add(m.name, "message", m.id);
-            for (const auto name : cog_registry::kJkGlobalFloats) add(name, "global", 0);
-        }
+        for (const auto name : verbs) add(name, "verb", 0);
+        for (const auto& m : messages) add(m.name, "message", m.id);
+        for (const auto name : globals) add(name, "global", 0);
         return out;
     };
-    static const std::vector<CogGlobalSymbol> jk = build(false);
-    static const std::vector<CogGlobalSymbol> mots = build(true);
-    return target == CogPreflightTarget::mots ? mots : jk;
+    using namespace cog_registry;
+    static const auto jk = build(kJkVerbs, cog_verbs::kJkMessageIds, kJkGlobalFloats);
+    static const auto mots = build(kMotsVerbs, cog_verbs::kMotsMessageIds, kMotsGlobalFloats);
+    static const auto ijim = build(kIjimVerbs, kIjimMessageIds, kIjimGlobalFloats);
+    static const auto droidworks = build(kDroidWorksVerbs, kDroidWorksMessageIds, kDroidWorksGlobalFloats);
+    static const std::vector<CogGlobalSymbol> empty;
+    switch (target)
+    {
+        case CogPreflightTarget::jk: return jk;
+        case CogPreflightTarget::mots: return mots;
+        case CogPreflightTarget::ijim: return ijim;
+        case CogPreflightTarget::droidworks: return droidworks;
+        case CogPreflightTarget::unknown: break;
+    }
+    return empty;
 }
 
 std::string_view cogDiagnosticSeverityName(const CogDiagnosticSeverity severity) noexcept

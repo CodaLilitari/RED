@@ -1,5 +1,8 @@
 #include "ui/cog/placed_cog_bindings_dialog.hpp"
 #include "ui/cog/cog_gui_wiring_utils.hpp"
+#include "ui/cog/cog_preflight_dialog.hpp"
+#include <QCheckBox>
+#include <QPlainTextEdit>
 #include <QApplication>
 #include <QComboBox>
 #include <QPushButton>
@@ -11,6 +14,24 @@ int main(int argc, char** argv)
 {
     QApplication app(argc, argv);
     using namespace sed;
+    ui::cog::CogPreflightDialog review("part.cog",
+        "symbols\nmessage laserhit\nend\ncode\nlaserhit: DWEnableEscape(); return;\nend\n",
+        ProjectType::DroidWorks);
+    auto* profile = review.findChild<QComboBox*>("cogCheck.target");
+    auto* report = review.findChild<QPlainTextEdit*>("cogCheck.findings");
+    auto* listing = review.findChild<QCheckBox*>("cogCheck.listing");
+    if (!profile || !report || !listing || !report->isReadOnly() || profile->count() != 4
+        || !profile->currentText().contains("DroidWorks") || !report->toPlainText().contains("b72a09c416994291")
+        || report->toPlainText().contains("unknownVerb") || report->toPlainText().contains("unknownMessage"))
+    {
+        std::cerr << "DroidWorks preflight did not select the measured profile\n";
+        return 16;
+    }
+    listing->setChecked(true);
+    if (!report->toPlainText().contains("callfunc")) return 17;
+    profile->setCurrentIndex(profile->findData(static_cast<int>(assets::CogPreflightTarget::ijim)));
+    if (!report->toPlainText().contains("unknownVerb") || !report->toPlainText().contains("unknownMessage")
+        || !report->toPlainText().contains("3fbaf8cd401b4af8")) return 18;
     Level level;
     level.newThing();
     level.newSector().surfaces.resize(1);

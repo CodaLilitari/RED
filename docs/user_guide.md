@@ -1896,9 +1896,10 @@ matching icons on their docks, floating windows, and grouped dock tabs. They are
 The same Tools menu also provides **COG Preflight (selected COG)**, **COG Bindings (selected COG)**,
 **Workbench**, **ARCH Inspector**, **3DO Hierarchy…**, **Model Studio…**, **Model Lighting**, **Material Authoring**, **Import Model…**, **Import JO/JA Map…**, **Dependencies…**,
 **Engine Capture…**, and **Archive and Package Authoring…** after those four editor commands.
-**COG Preflight (selected COG)** compiles the selected COG's script for JK or MotS. The dialog says whether that game
-loads the script, and lists every finding with its line. It also shows the preflight inventory, and can list the
-compiled code. To check all placed JK/MotS scripts from an exported project, run `red-agent validate` with the
+**COG Preflight (selected COG)** starts with your project's game. JK and MotS have loader and signature checks.
+Infernal Machine and DroidWorks use their own measured verbs and message IDs with RED's shared grammar.
+The dialog shows the preflight inventory, findings and an optional listing. To check all placed scripts from
+an exported project, run `red-agent validate` with the
 archives that supply them. Each compiler finding names the script and source line. Read `cogCompileStatus` for
 coverage. See [the COG compiler](cog_compiler.md) and [placed COG validation](headless_validation.md#placed-cog-scripts).
 In **COG Bindings (selected COG) > Wiring**, expand the possible event senders and the Thing/surface

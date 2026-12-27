@@ -36,8 +36,11 @@ CogPreflightDialog::CogPreflightDialog(
         QStringLiteral("MotS (measured)"),
         static_cast<int>(assets::CogPreflightTarget::mots));
     targetCombo_->addItem(
-        QStringLiteral("IJIM (target-unmeasured)"),
+        QStringLiteral("Infernal Machine (measured registry)"),
         static_cast<int>(assets::CogPreflightTarget::ijim));
+    targetCombo_->addItem(
+        QStringLiteral("DroidWorks (measured registry)"),
+        static_cast<int>(assets::CogPreflightTarget::droidworks));
     const int initial = targetCombo_->findData(
         static_cast<int>(cogPreflightTargetForProject(project)));
     targetCombo_->setCurrentIndex(initial >= 0 ? initial : 0);

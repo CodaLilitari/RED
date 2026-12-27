@@ -2914,9 +2914,9 @@ Json toolCatalog()
         schema({ "path" }, { "path" })));
     tools.array.push_back(tool("sed_dxf_import", "Import DXF outlines at an explicit numeric height into a fresh level (agent dxf-import).",
         schema({ "path", "height", "output" }, { "path", "height", "output", "operationId" })));
-    tools.array.push_back(tool("sed_cog_check", "Check a COG against the selected game target (agent cog-check).",
+    tools.array.push_back(tool("sed_cog_check", "Check a COG against the measured jk, mots, ijim or droidworks registry (agent cog-check).",
         schema({ "path", "game" }, { "path", "game", "strict" })));
-    tools.array.push_back(tool("sed_cog_compile", "Compile a COG the way retail JK or MotS loads it, with diagnostics and an optional listing (agent cog-compile).",
+    tools.array.push_back(tool("sed_cog_compile", "Compile a COG for jk or mots, or review ijim or droidworks using the shared grammar and measured message IDs (agent cog-compile).",
         schema({ "path", "game" }, { "path", "game", "strict", "listing" })));
     tools.array.push_back(tool("sed_model_hierarchy", "List a 3DO's hierarchy as a tree and what the engine would trip over (agent model-hierarchy).",
         schema({ "path" }, { "path" })));

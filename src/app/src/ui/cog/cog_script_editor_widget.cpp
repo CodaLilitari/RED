@@ -1,4 +1,5 @@
 #include "sed/assets/cog_compiler.hpp"
+#include "sed/assets/cog_target.hpp"
 #include "ui/cog/cog_script_editor_widget.hpp"
 
 #include "ui/cog/cog_script_format_utils.hpp"
@@ -625,9 +626,10 @@ void CogScriptCodeEditor::setIndentationStyle(const bool useTabs, const int inde
     setTabStopDistance(static_cast<qreal>(metrics.horizontalAdvance(QLatin1Char(' ')) * indentWidth_));
 }
 
-void CogScriptCodeEditor::setMessageWords(QStringList words)
+void CogScriptCodeEditor::setProjectType(const ProjectType project)
 {
-    messageWords_ = std::move(words);
+    project_ = project;
+    messageWords_ = cogScriptProjectMessageWords(project);
 }
 
 void CogScriptCodeEditor::applyTheme(const CogScriptTheme& theme)
@@ -719,7 +721,7 @@ void CogScriptCodeEditor::setInlineAssignmentCallbacks(
 
 void CogScriptCodeEditor::triggerCompletion()
 {
-    completionModel_->setStringList(buildCogScriptCompletionWords(toPlainText(), messageWords_));
+    completionModel_->setStringList(buildCogScriptCompletionWords(toPlainText(), messageWords_, project_));
     const QString prefix = textUnderCursor();
     completer_->setCompletionPrefix(prefix);
     if (QAbstractItemView* popup = completer_->popup())
@@ -831,7 +833,10 @@ bool CogScriptCodeEditor::event(QEvent* event)
         const QString word = wordCursor.selectedText().trimmed();
         if ( !word.isEmpty() )
         {
-            const auto sig = sed::assets::cogVerbSignature(word.toStdString());
+            const auto target = project_ ? sed::assets::cogTargetForProject(*project_)
+                                         : sed::assets::CogPreflightTarget::unknown;
+            const auto sig = sed::assets::cogHasClassicProfile(target) && sed::assets::cogVerbAvailable(target, word.toStdString())
+                ? sed::assets::cogVerbSignature(word.toStdString()) : std::nullopt;
             if ( sig.has_value() )
             {
                 QStringList argList{};

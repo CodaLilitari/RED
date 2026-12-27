@@ -206,6 +206,12 @@ void testCogBytecodeAndPerfHazards()
         "end\n";
 
     const auto issues = sed::level::lintCogBytecodeAndPerfHazards("hazard.cog", badCog);
+    const auto indy = sed::level::lintCogBytecodeAndPerfHazards("indy.cog",
+        "symbols\nend\ncode\nstatechange: return;\nplayeraction: return;\nend\n",
+        sed::assets::CogPreflightTarget::ijim);
+    check(indy.size() == 1 && indy.front().symbolOrLabel == "statechange"
+            && indy.front().code == "label_shadows_message_slot",
+        "cog-lint: checks Indy message slots without MotS substitution");
     bool hasShadow = false;
     bool hasOverflow = false;
     bool hasPulseScan = false;

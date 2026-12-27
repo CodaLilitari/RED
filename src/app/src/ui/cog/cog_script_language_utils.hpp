@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include <QList>
@@ -84,7 +85,8 @@ const QStringList& cogScriptGlobalWords();
 bool cogScriptTypeSupportsCodeLabel(const QString& typeName);
 
 /// Builds a sorted, de-duplicated completion list from built-ins plus identifiers in `text`.
-QStringList buildCogScriptCompletionWords(const QString& text, const QStringList& messageWords);
+QStringList buildCogScriptCompletionWords(const QString& text, const QStringList& messageWords,
+    std::optional<ProjectType> project = std::nullopt);
 
 /// Builds a sorted list of valid call targets from code labels and flex/float symbols.
 QStringList buildCogScriptCallableWords(const QString& text);

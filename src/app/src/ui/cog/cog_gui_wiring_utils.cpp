@@ -1,5 +1,7 @@
 #include "ui/cog/cog_gui_wiring_utils.hpp"
 
+#include "sed/assets/cog_target.hpp"
+
 #include <algorithm>
 #include <cctype>
 
@@ -195,13 +197,7 @@ std::string placedCogFallbackNote(
 assets::CogPreflightTarget cogPreflightTargetForProject(
     const ProjectType kind) noexcept
 {
-    switch (kind)
-    {
-        case ProjectType::JKDF2: return assets::CogPreflightTarget::jk;
-        case ProjectType::MOTS: return assets::CogPreflightTarget::mots;
-        case ProjectType::IJIM: return assets::CogPreflightTarget::ijim;
-    }
-    return assets::CogPreflightTarget::ijim;
+    return assets::cogTargetForProject(kind);
 }
 
 std::vector<std::string> formatCogCompileLines(
@@ -210,21 +206,28 @@ std::vector<std::string> formatCogCompileLines(
     std::vector<std::string> lines{};
     const std::size_t errors = result.count(assets::CogDiagnosticSeverity::error);
     const std::size_t warnings = result.count(assets::CogDiagnosticSeverity::warning);
-    const std::string target = result.target == assets::CogPreflightTarget::mots ? "MotS" : "JK";
-    if (result.target == assets::CogPreflightTarget::ijim)
+    std::string verdict;
+    if (assets::cogHasClassicProfile(result.target))
     {
-        lines.push_back("Compiler: no measured registry for Infernal Machine scripts; not compiled.");
-        return lines;
+        const std::string target = result.target == assets::CogPreflightTarget::mots ? "MotS" : "JK";
+        verdict = result.loads ? "Compiler: " + target + " loads this script"
+                               : "Compiler: " + target + " refuses to load this script";
     }
-    std::string verdict = result.loads ? "Compiler: " + target + " loads this script"
-                                       : "Compiler: " + target + " refuses to load this script";
+    else
+    {
+        const std::string target = result.target == assets::CogPreflightTarget::ijim ? "Infernal Machine" : "DroidWorks";
+        verdict = target + " shared grammar " + (result.loads ? "accepted this script" : "rejected this script");
+    }
     verdict += "; " + std::to_string(errors) + (errors == 1 ? " error, " : " errors, ") + std::to_string(warnings)
         + (warnings == 1 ? " warning." : " warnings.");
     lines.push_back(verdict);
+    if (!assets::cogHasClassicProfile(result.target))
+        lines.push_back("Names and message IDs come from the game. RED uses a shared grammar. "
+            "Native loading, execution and argument counts are unverified.");
     for (const assets::CogDiagnostic& d : result.diagnostics)
     {
         std::string line = d.line > 0 ? "line " + std::to_string(d.line) + ": " : std::string();
-        line += std::string(assets::cogDiagnosticSeverityName(d.severity)) + ": " + d.message;
+        line += std::string(assets::cogDiagnosticSeverityName(d.severity)) + ": " + d.message + " [" + d.code + "]";
         lines.push_back(line);
     }
     if (listing && !result.disassembly.empty())

@@ -6,8 +6,10 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <span>
 #include <utility>
 
+#include "sed/assets/cog_disc_registry_tables.hpp"
 #include "sed/assets/cog_registry_tables.hpp"
 #include "sed/text.hpp"
 
@@ -305,16 +307,45 @@ std::vector<std::int32_t> lineIndex(const std::string_view text)
     return lines;
 }
 
-template <std::size_t Size>
-bool tableContains(
-    const std::array<std::string_view, Size>& table,
-    const std::string_view lowerName)
+using Names = std::span<const std::string_view>;
+
+struct Registry
+{
+    Names verbs;
+    Names messages;
+    Names globals;
+    std::string_view binary;
+    std::string_view source;
+};
+
+constexpr Registry registry(const CogPreflightTarget target)
+{
+    using namespace cog_registry;
+    switch (target)
+    {
+        case CogPreflightTarget::jk:
+            return { kJkVerbs, kJkMessages, kJkGlobalFloats, kJkRetailBinarySha256, kJkRegistrySourceJsonSha256 };
+        case CogPreflightTarget::mots:
+            return { kMotsVerbs, kMotsMessages, kMotsGlobalFloats, kMotsRetailBinarySha256, kMotsRegistrySourceJsonSha256 };
+        case CogPreflightTarget::ijim:
+            return { kIjimVerbs, kIjimMessages, kIjimGlobalFloats, kIjimRetailBinarySha256, kIjimRegistrySourceJsonSha256 };
+        case CogPreflightTarget::droidworks:
+            return { kDroidWorksVerbs, kDroidWorksMessages, kDroidWorksGlobalFloats,
+                kDroidWorksRetailBinarySha256, kDroidWorksRegistrySourceJsonSha256 };
+        case CogPreflightTarget::unknown: break;
+    }
+    return {};
+}
+
+constexpr std::array kTargets = { CogPreflightTarget::jk, CogPreflightTarget::mots,
+    CogPreflightTarget::ijim, CogPreflightTarget::droidworks };
+
+bool tableContains(const Names table, const std::string_view lowerName)
 {
     return std::binary_search(table.begin(), table.end(), lowerName);
 }
 
-template <std::size_t Size>
-bool tableSorted(const std::array<std::string_view, Size>& table)
+bool tableSorted(const Names table)
 {
     return std::is_sorted(table.begin(), table.end())
         && std::adjacent_find(table.begin(), table.end()) == table.end();
@@ -360,91 +391,45 @@ std::string_view cogPreflightTargetName(const CogPreflightTarget target) noexcep
         case CogPreflightTarget::jk: return "jk";
         case CogPreflightTarget::mots: return "mots";
         case CogPreflightTarget::ijim: return "ijim";
+        case CogPreflightTarget::droidworks: return "droidworks";
+        case CogPreflightTarget::unknown: break;
     }
-    return "jk";
+    return "unknown";
 }
 
 std::optional<CogPreflightTarget> parseCogPreflightTarget(
     const std::string_view name) noexcept
 {
-    if (sed::text::iequalsAscii(name, "jk")) return CogPreflightTarget::jk;
-    if (sed::text::iequalsAscii(name, "mots")) return CogPreflightTarget::mots;
-    if (sed::text::iequalsAscii(name, "ijim")) return CogPreflightTarget::ijim;
+    for (const auto target : kTargets)
+    {
+        if (sed::text::iequalsAscii(name, cogPreflightTargetName(target))) return target;
+    }
     return std::nullopt;
 }
 
 CogRegistryInfo cogRegistryInfo(const CogPreflightTarget target) noexcept
 {
-    CogRegistryInfo info{};
-    info.target = target;
-    switch (target)
-    {
-        case CogPreflightTarget::jk:
-            info.measured = true;
-            info.retailBinarySha256 = cog_registry::kJkRetailBinarySha256;
-            info.registrySourceJsonSha256 = cog_registry::kJkRegistrySourceJsonSha256;
-            info.verbCount = cog_registry::kJkVerbs.size();
-            info.messageCount = cog_registry::kJkMessages.size();
-            info.globalFloatCount = cog_registry::kJkGlobalFloats.size();
-            break;
-        case CogPreflightTarget::mots:
-            info.measured = true;
-            info.retailBinarySha256 = cog_registry::kMotsRetailBinarySha256;
-            info.registrySourceJsonSha256 = cog_registry::kMotsRegistrySourceJsonSha256;
-            info.verbCount = cog_registry::kMotsVerbs.size();
-            info.messageCount = cog_registry::kMotsMessages.size();
-            info.globalFloatCount = cog_registry::kMotsGlobalFloats.size();
-            break;
-        case CogPreflightTarget::ijim:
-            break;
-    }
-    return info;
+    const Registry data = registry(target);
+    return { target, !data.binary.empty(), data.binary, data.source,
+        data.verbs.size(), data.messages.size(), data.globals.size() };
 }
 
-bool cogVerbAvailable(
-    const CogPreflightTarget target,
-    const std::string_view spelling) noexcept
+bool cogVerbAvailable(const CogPreflightTarget target, const std::string_view spelling) noexcept
 {
-    const std::string lower = sed::text::lowerAscii(spelling);
-    switch (target)
-    {
-        case CogPreflightTarget::jk:
-            return tableContains(cog_registry::kJkVerbs, lower);
-        case CogPreflightTarget::mots:
-            return tableContains(cog_registry::kMotsVerbs, lower);
-        case CogPreflightTarget::ijim:
-            return false;
-    }
-    return false;
+    return tableContains(registry(target).verbs, sed::text::lowerAscii(spelling));
 }
 
-bool cogMessageAvailable(
-    const CogPreflightTarget target,
-    const std::string_view spelling) noexcept
+bool cogMessageAvailable(const CogPreflightTarget target, const std::string_view spelling) noexcept
 {
-    const std::string lower = sed::text::lowerAscii(spelling);
-    switch (target)
-    {
-        case CogPreflightTarget::jk:
-            return tableContains(cog_registry::kJkMessages, lower);
-        case CogPreflightTarget::mots:
-            return tableContains(cog_registry::kMotsMessages, lower);
-        case CogPreflightTarget::ijim:
-            return false;
-    }
-    return false;
+    return tableContains(registry(target).messages, sed::text::lowerAscii(spelling));
 }
 
 bool cogRegistryTablesIntact()
 {
-    if (!tableSorted(cog_registry::kJkVerbs)
-        || !tableSorted(cog_registry::kJkMessages)
-        || !tableSorted(cog_registry::kMotsVerbs)
-        || !tableSorted(cog_registry::kMotsMessages)
-        || !tableSorted(cog_registry::kJkGlobalFloats)
-        || !tableSorted(cog_registry::kMotsGlobalFloats))
+    for (const auto target : kTargets)
     {
-        return false;
+        const auto data = registry(target);
+        if (!tableSorted(data.verbs) || !tableSorted(data.messages) || !tableSorted(data.globals)) return false;
     }
     // Canonical serialization shared with the generator: one section label
     // line, then each lower-case spelling on its own line.
@@ -465,7 +450,30 @@ bool cogRegistryTablesIntact()
     appendTable("mots-messages", cog_registry::kMotsMessages);
     appendTable("jk-global-floats", cog_registry::kJkGlobalFloats);
     appendTable("mots-global-floats", cog_registry::kMotsGlobalFloats);
-    return sha256Hex(canonical) == cog_registry::kCogRegistryTablesSha256;
+    if (sha256Hex(canonical) != cog_registry::kCogRegistryTablesSha256) return false;
+
+    canonical.clear();
+    const auto appendDisc = [&](const CogPreflightTarget target, const auto& ids)
+    {
+        const Registry data = registry(target);
+        canonical += cogPreflightTargetName(target);
+        canonical += '\n';
+        canonical += data.binary;
+        canonical += '\n';
+        canonical += data.source;
+        canonical += '\n';
+        appendTable("Verbs", data.verbs);
+        appendTable("Messages", data.messages);
+        appendTable("GlobalFloats", data.globals);
+        for (const auto& message : ids)
+        {
+            canonical += message.name;
+            canonical += "|" + std::to_string(message.id) + "\n";
+        }
+    };
+    appendDisc(CogPreflightTarget::ijim, cog_registry::kIjimMessageIds);
+    appendDisc(CogPreflightTarget::droidworks, cog_registry::kDroidWorksMessageIds);
+    return sha256Hex(canonical) == cog_registry::kDiscRegistryTablesSha256;
 }
 
 CogPreflightResult runCogPreflight(
@@ -708,33 +716,16 @@ CogPreflightResult runCogPreflight(
         }
     }
 
-    const bool jkTarget = target == CogPreflightTarget::jk;
-    const auto inVerbs = [target, jkTarget](const std::string_view lowerName)
+    const Registry data = registry(target);
+    const auto inVerbs = [data](const std::string_view name) { return tableContains(data.verbs, name); };
+    const auto inMessages = [data](const std::string_view name) { return tableContains(data.messages, name); };
+    const auto inFloatGlobals = [data](const std::string_view name) { return tableContains(data.globals, name); };
+    const auto inOtherVerbs = [target](const std::string_view name)
     {
-        if (target == CogPreflightTarget::ijim) return false;
-        return jkTarget
-            ? tableContains(cog_registry::kJkVerbs, lowerName)
-            : tableContains(cog_registry::kMotsVerbs, lowerName);
-    };
-    const auto inOtherVerbs = [jkTarget](const std::string_view lowerName)
-    {
-        return jkTarget
-            ? tableContains(cog_registry::kMotsVerbs, lowerName)
-            : tableContains(cog_registry::kJkVerbs, lowerName);
-    };
-    const auto inMessages = [target, jkTarget](const std::string_view lowerName)
-    {
-        if (target == CogPreflightTarget::ijim) return false;
-        return jkTarget
-            ? tableContains(cog_registry::kJkMessages, lowerName)
-            : tableContains(cog_registry::kMotsMessages, lowerName);
-    };
-    const auto inFloatGlobals = [target, jkTarget](const std::string_view lowerName)
-    {
-        if (target == CogPreflightTarget::ijim) return false;
-        return jkTarget
-            ? tableContains(cog_registry::kJkGlobalFloats, lowerName)
-            : tableContains(cog_registry::kMotsGlobalFloats, lowerName);
+        return std::any_of(kTargets.begin(), kTargets.end(), [&](const auto other)
+        {
+            return other != target && tableContains(registry(other).verbs, name);
+        });
     };
 
     if (result.measured)

@@ -303,24 +303,48 @@ void runCogPreflightTests()
         check(!hasAbsentCall(result, "settimer"), "CogPreflight.A36.knownCallClean");
     }
 
-    // A-37: IJIM has no measured registry; nothing is substituted for it.
+    // Both disc releases have their own measured registrations. The lexer
+    // must never accept a union of these sets, even for shared numeric IDs.
     {
-        const std::string text = scriptWithCalls("  TeleportPlayerHome(0);\n");
-        const sed::assets::CogPreflightResult result = sed::assets::runCogPreflight(
-            "a37.cog", text, CogPreflightTarget::ijim, { true });
-        check(result.status == sed::assets::CogPreflightStatus::targetUnmeasured
-                && !result.measured && result.targetName == "ijim",
-            "CogPreflight.A37.targetUnmeasured");
-        check(result.absentCalls.empty() && result.absentMessages.empty()
-                && result.availabilityFindings == 0 && !result.strictFailure,
+        const auto dw = sed::assets::parseCogPreflightTarget("DroidWorks");
+        check(dw.has_value(), "CogPreflight.DroidWorks.targetParse");
+        check(sed::assets::parseCogPreflightTarget("IJIM") == CogPreflightTarget::ijim,
+            "CogPreflight.Ijim.targetParse");
+        if (!dw) return;
+        const auto indy = CogPreflightTarget::ijim;
+        const auto i = sed::assets::cogRegistryInfo(indy);
+        const auto d = sed::assets::cogRegistryInfo(*dw);
+        check(i.measured && i.verbCount == 569 && i.messageCount == 48 && i.globalFloatCount == 16
+                && i.retailBinarySha256 == "3fbaf8cd401b4af80967cbe42e3420fb803288b336ebbe72a9a01b6dfd661a53",
+            "CogPreflight.Ijim.discRegistry");
+        check(d.measured && d.verbCount == 411 && d.messageCount == 49 && d.globalFloatCount == 16
+                && d.retailBinarySha256 == "b72a09c41699429118d184303a412897fb5c7f8e95ba61e4c64c4b797617e346",
+            "CogPreflight.DroidWorks.distinctNames");
+        const auto text = "symbols\nmessage Aim\nmessage Callback\nmessage statechange\nend\ncode\n"
+                          "Aim:\nCallback:\nstatechange:\nHealthDisplayOff(); global12 = 1; return;\nend\n";
+        const auto a = sed::assets::runCogPreflight("a.cog", text, indy, { true });
+        const auto b = sed::assets::runCogPreflight("a.cog", text, *dw, { true });
+        check(a.measured && !a.strictFailure && a.availabilityFindings == 0
+                && a.undeclaredIdentifiers.empty() && a.registrySourceJsonSha256 && a.retailBinarySha256,
+            "CogPreflight.Ijim.ownNames");
+        const auto* absent = findAbsentCall(b, "healthdisplayoff");
+        check(b.strictFailure && b.availabilityFindings == 4 && absent && absent->presentInOtherRetailTable
+                && b.targetName == "droidworks" && b.registrySourceJsonSha256 != a.registrySourceJsonSha256,
+            "CogPreflight.DroidWorks.noIndyLeak");
+        check(sed::assets::cogVerbAvailable(*dw, "DWEnableEscape")
+                && sed::assets::cogVerbAvailable(*dw, "SETINV")
+                && sed::assets::cogMessageAvailable(*dw, "LASERHIT")
+                && !sed::assets::cogVerbAvailable(indy, "DWEnableEscape")
+                && !sed::assets::cogMessageAvailable(indy, "autoselect")
+                && !sed::assets::cogMessageAvailable(indy, "skill")
+                && !sed::assets::cogMessageAvailable(jk, "laserhit")
+                && !sed::assets::cogMessageAvailable(mots, "boarded"),
+            "CogPreflight.fourIndependentRegistries");
+        const auto unknown = sed::assets::runCogPreflight("unmeasured.cog", text,
+            static_cast<CogPreflightTarget>(99), { true });
+        check(!unknown.measured && unknown.status == sed::assets::CogPreflightStatus::targetUnmeasured
+                && !unknown.registrySourceJsonSha256 && anyContains(unknown.warnings, "no measured registry"),
             "CogPreflight.A37.noSubstitutedTable");
-        check(!result.retailBinarySha256 && !result.registrySourceJsonSha256,
-            "CogPreflight.A37.noHashes");
-        check(anyContains(result.warnings, "no measured registry"),
-            "CogPreflight.A37.warning");
-        check(sed::assets::parseCogPreflightTarget("IJIM")
-                == CogPreflightTarget::ijim,
-            "CogPreflight.A37.targetParse");
     }
 }
 

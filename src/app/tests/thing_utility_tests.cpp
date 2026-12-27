@@ -11960,11 +11960,9 @@ void runThingUtilityTests()
             QStringLiteral("shutdown"),
             QStringLiteral("respawn"),
             QStringLiteral("removed"),
-            QStringLiteral("autoselect"),
             QStringLiteral("aim"),
             QStringLiteral("aievent"),
             QStringLiteral("callback"),
-            QStringLiteral("skill"),
             QStringLiteral("taken"),
             QStringLiteral("user0"),
             QStringLiteral("user1"),
@@ -12004,7 +12002,10 @@ void runThingUtilityTests()
         check(motsMessages == expectedMotsMessages,
             "cog_script_language.projectMessages adds only the OpenJKDF2 Main_bMotsCompat messages for MotS");
         check(ijMessages == expectedIjimMessages,
-            "cog_script_language.projectMessages preserves the established IJIM message table");
+            "cog_script_language.projectMessages matches all 48 measured IJIM names in registration order");
+        const auto dwMessages = sed::ui::cog::cogScriptProjectMessageWords(ProjectType::DroidWorks);
+        check(dwMessages == expectedJkMessages + dwCompatMessages,
+            "DroidWorks picker includes all 49 measured names in registration order");
         check(std::ranges::none_of(dwCompatMessages,
                   [&jkMessages, &motsMessages](const QString& message)
                   {
@@ -12031,12 +12032,12 @@ void runThingUtilityTests()
                   {
                       return broadMessages.contains(message);
                   })
-                && std::ranges::none_of(dwCompatMessages,
+                && std::ranges::all_of(dwCompatMessages,
                   [&broadMessages](const QString& message)
                   {
                       return broadMessages.contains(message);
                   }),
-            "cog_script_language broad fallback is the union of supported project messages without Main_bDwCompat names");
+            "cog_script_language broad fallback is the union of all supported project messages");
 
         const QString script = QStringLiteral(
             "symbols\n"

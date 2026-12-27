@@ -557,11 +557,8 @@ std::vector<CogBytecodePerfIssue> lintCogBytecodeAndPerfHazards(
     const assets::CogPreflightTarget target)
 {
     std::vector<CogBytecodePerfIssue> issues{};
-    const assets::CogPreflightTarget effTarget =
-        target == assets::CogPreflightTarget::ijim ? assets::CogPreflightTarget::mots : target;
-
     std::unordered_set<std::string> globalMessageNames{};
-    for ( const auto& g : assets::cogGlobalSymbols(effTarget) )
+    for ( const auto& g : assets::cogGlobalSymbols(target) )
     {
         if ( g.kind == "message" )
         {

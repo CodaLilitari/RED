@@ -112,4 +112,4 @@ has a result, and is logged as `unsimulated`, so the script carries on.
 - AI, weapons, the camera, music, force powers and multiplayer. Their verbs are logged as not simulated.
 - Template class scripts (`cog=` on a template) and link masks: an event reaches every script linked to the object.
 - Keyframe and surface animation run only as log entries.
-- Infernal Machine scripts.
+- Infernal Machine and DroidWorks simulation. Their [static checks](cog_compiler.md#four-measured-registries) use the recorded game-specific registrations.

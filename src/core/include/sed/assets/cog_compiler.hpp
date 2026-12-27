@@ -15,6 +15,10 @@ namespace sed::assets
  * The COG compiler: it reads a script the way retail JK 1.01 or MotS loads it
  * and reports what the engine would do with it.
  *
+ * Infernal Machine and DroidWorks use their measured vocabularies and
+ * handler numbers with RED's shared grammar and analysis limits. Here a
+ * successful parse does not predict the native loader or check signatures.
+ *
  * The header is read like the engine's config reader: comments, lowercasing,
  * continuation lines, and comma or blank separated arguments. The code
  * section is lexed and parsed with the retail grammar (OpenJKDF2's cog.l and
@@ -89,7 +93,7 @@ struct CogCompileResult
     std::string fileName{};
     std::string sourceSha256{};
     CogPreflightTarget target{ CogPreflightTarget::jk };
-    /** The engine's verdict: false when the retail loader refuses the script. */
+    /** Accepted by the selected parser. See the target-specific scope above. */
     bool loads{ false };
     std::uint32_t flags{};
     std::vector<CogDiagnostic> diagnostics{};
@@ -112,8 +116,7 @@ struct CogCompileResult
 };
 
 /**
- * Compiles one script for a retail target. `ijim` is refused: there is no
- * measured registry for it. The text is only read.
+ * Compiles one script for static review. The text is only read.
  */
 CogCompileResult compileCog(std::string_view fileName, std::string_view text, CogPreflightTarget target);
 

@@ -1256,7 +1256,7 @@ public:
             });
         editor_->setFont(cogScriptEditorFontAtZoom(baseEditorFont_, zoomPercent_));
         editor_->setIndentationStyle(formatUseTabs_, formatIndentWidth_);
-        editor_->setMessageWords(cogScriptProjectMessageWords(projectType_));
+        editor_->setProjectType(projectType_);
         editor_->setPlainText(initialText);
         editor_->document()->setModified(false);
         editor_->applyTheme(theme);

@@ -6,14 +6,98 @@ when it runs. Nothing is run.
 
 - In the app: select a placed COG and choose **Tools > COG Preflight (selected COG)**. The dialog shows the compiler's
   verdict and findings for the chosen game, then the preflight inventory. Tick **Show compiled code** for a listing.
-- From the agent: `red-agent cog-compile <file.cog> <jk|mots> [--strict] [--listing]`. MCP: `sed_cog_compile`.
+- From the agent: `red-agent cog-compile <file.cog> <jk|mots|ijim|droidworks> [--strict] [--listing]`. MCP: `sed_cog_compile`.
 
 With `--strict`, a loader rejection or any error exits 5 with `ok: false` and `errorCode: "cogCompileErrors"`.
 The JSON keeps the source hash, diagnostics, line numbers, handlers, table limits and requested listing. On MCP
 the same report appears in an error tool result. Warning-only compilations still succeed.
-[Headless level validation](headless_validation.md#placed-cog-scripts) also compiles placed JK/MotS scripts from captured archives.
+[Headless level validation](headless_validation.md#placed-cog-scripts) also checks placed scripts in all four profiles from captured archives.
 
-## How it reads a script
+## Four measured registries
+
+Choose the game that will load your script. Use `cog-check` for name availability and `cog-compile` for a listing,
+labels, parser diagnostics and handler numbers. Both commands read the source without executing it. MCP clients use
+`sed_cog_check` or `sed_cog_compile` with `path` and `game`. A selected COG in the editor starts on its project's
+game. The message picker, verb completions, and placement checks also use the project target.
+
+| Game | Target | Distinct verbs | Message names | Analysis |
+| --- | --- | ---: | ---: | --- |
+| Jedi Knight 1.01 | `jk` | 451 | 41 | Classic loader model and signatures |
+| Mysteries of the Sith | `mots` | 538 | 47 | Classic loader model and signatures |
+| Indiana Jones and the Infernal Machine | `ijim` | 569 | 48 | Shared grammar and Indy registry |
+| Star Wars DroidWorks | `droidworks` | 411 | 49 | Shared grammar and DroidWorks registry |
+
+Each profile has sixteen global floats. `activate` and `activated` both use ID 1. ID 19 means `aim` in Indy and
+`autoselect` in DroidWorks. ID 25 means `callback` and `skill` respectively. For ID 41 the two handlers are
+`statechange` and `laserhit`. DroidWorks registers `used` before `converse` but assigns IDs 48 and 47.
+The picker preserves registration order. The compiler reads the numbers separately.
+
+Try this original fixture in a new file called `part.cog`.
+
+~~~text
+symbols
+message laserhit
+end
+code
+laserhit:
+    DWEnableEscape();
+    return;
+end
+~~~
+
+~~~sh
+red-agent cog-check part.cog droidworks --strict
+red-agent cog-compile part.cog droidworks --listing
+red-agent cog-check part.cog ijim --strict
+~~~
+
+The second command returns a handler with `messageId` 41. The last command intentionally exits 5 and keeps both
+the absent message and absent call in its JSON report. A spelling in another game cannot satisfy the chosen profile.
+
+`analysisProfile: "shared-grammar"` means RED parsed the source with its shared parser. For these two targets
+`loads` describes that parser's decision. The listing, limits and warnings about stack or table behavior describe
+the model. Native loading, game-specific argument signatures, global symbol numbering and event delivery require
+separate evidence. RED suppresses JK/MotS signature checks and simulated execution for these profiles.
+
+### Disc script checks
+
+The input unit is one case-insensitive archive path per game. Identical files at the same path on the two
+Indy discs count once. Different paths can have identical bytes. No game assets are included with RED.
+
+| Target | Paths | Unique SHA-256 | No availability finding | Parsed | Parsed without errors | Handler IDs checked |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ijim` | 1,132 | 1,131 | 1,127 | 1,132 | 1,127 | 3,758 |
+| `droidworks` | 277 | 277 | 264 | 274 | 250 | 1,153 |
+
+For each file, run both commands without `--strict`. Check the source digest against the original bytes,
+check both registry hashes, then compare each registered handler's ID with the game's `messages` map.
+Count `availabilityFindings`, `loads` and `errors` independently. The three scripts rejected in the
+DroidWorks set contain an extra closing brace, an unclosed block, and an incomplete function call respectively.
+None of the sixteen mission JKLs names any of those three scripts. The counts describe the files on these
+discs. They say nothing about which script a game loads at runtime.
+
+The largest observed Indy script uses 174 reference slots. RED allows 256 for this profile, 63 bytes before
+the terminator in a resource default, 32 handlers and 1,024 label slots. See OpenJones3D's
+[reference limit](https://github.com/smlu/OpenJones3D/blob/a675b395a5d5cff238332d091368483b849e8b5b/Libs/sith/types.h#L20),
+[reference and script layouts](https://github.com/smlu/OpenJones3D/blob/a675b395a5d5cff238332d091368483b849e8b5b/Libs/sith/types.h#L2148-L2171)
+and [parser](https://github.com/smlu/OpenJones3D/blob/a675b395a5d5cff238332d091368483b849e8b5b/Libs/sith/Cog/sithCogParse.c#L28).
+The shared parser uses conservative JK table sizes for DroidWorks until there is independent evidence
+for its limits. Neither profile imports classic argument counts.
+
+### Reproducing the registry tables
+
+The new public inputs contain registrations measured in the two original Windows executables.
+[Indy](../tools/cog-registry/ijim-retail.json) and [DroidWorks](../tools/cog-registry/droidworks-retail.json)
+record each binary's SHA-256, the distinct spellings, repeated registrations, message IDs and globals.
+DroidWorks has 414 verb registrations. `SetInv`, `ChangeInv` and `SetInvAvailable` each occur twice.
+Membership counts a name once and makes no claim about which implementation wins. No game scripts or executable
+bytes are required to regenerate the tables.
+
+Run `python tools/cog-registry/generate_disc_registry.py --check` from the source root. Omit `--check` to regenerate.
+The core recomputes a digest that covers the ordered IDs as well as the names and source identities. Reports carry
+`retailBinarySha256` and `registrySourceJsonSha256`. Original JK and MotS tables retain their separate provenance.
+
+## How it reads a classic script
 
 - **The header** is read like the engine's config reader:
   - a line starting with `;` or `#` is a comment, and so is anything after a `#`;
@@ -33,7 +117,7 @@ the same report appears in an error tool result. Warning-only compilations still
   - a `for` loop needs all three parts;
   - the code needs at least one statement.
 
-## What it reports
+## What it reports for JK and MotS
 
 `loads` is the engine's own verdict. The game refuses a script only when the header is malformed (no `symbols`, no
 `end`, no `code`) or the code has a syntax error. For a syntax error RED gives the file line and the line the engine's
@@ -106,5 +190,5 @@ load, and the cases sampled were all real errors.
 
 - Running scripts: see [the COG runtime](cog_runtime.md).
 - Type checks beyond literals passed where a verb wants a different kind.
-- Infernal Machine scripts, for which there is no measured registry.
+- Native loading, verb signatures and gameplay for Infernal Machine and DroidWorks.
 - Global symbol numbers in the listing are RED's own numbering, not the engine's.

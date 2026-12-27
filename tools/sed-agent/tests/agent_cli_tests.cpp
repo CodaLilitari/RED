@@ -1620,8 +1620,9 @@ int main(int argc, char** argv)
         writeFile(cogLevel, cogLevelText() + "\nSECTION: COPYRIGHT\nLucas Learning Limited\nEND\n");
         check(runAgent({ "convert", cogLevel.string(), droid.string() }, "", out, root) == 0
               && runAgent({ "validate", droid.string(), vreq.string() }, "", out, root) == 0
-              && contains(out, "\"cogCompileStatus\":\"unsupported-target\"") && contains(out, "\"cogScripts\":[]"),
-              "native DroidWorks preserves binding inspection without assuming a JK compiler target");
+              && contains(out, "\"cogCompileStatus\":\"checked\"") && contains(out, "\"target\":\"droidworks\"")
+              && contains(out, "\"analysisProfile\":\"shared-grammar\"") && !contains(out, "\"target\":\"jk\""),
+              "native DroidWorks validates placed sources against its own measured registry");
         writeFile(cogLevel, std::string(kJkl) + "\nSECTION: COGS\nWORLD COGS 2\n0: large.cog\n1: storm.cog\nEND\n");
         const auto largeGob = root / "large.gob";
         std::string large = "symbols\nend\ncode\nreturn;\nend\n";
@@ -3823,8 +3824,32 @@ int main(int argc, char** argv)
               && contains(out, "\"code\":\"syntax\"") && contains(out, "\"line\":7")
               && contains(out, "\"listing\":") && extractSha(out, "sourceSha256").size() == 64,
               "strict compile retains its detailed report and refusal envelope");
-        check(runAgent({ "cog-compile", cogFile.string(), "ijim" }, "", out, root) == 2,
-              "cog-compile has no Infernal Machine target");
+        const fs::path indy = root / "indy.cog";
+        const fs::path droid = root / "droid.cog";
+        writeFile(indy, "symbols\nmessage statechange\nend\ncode\nstatechange:\nHealthDisplayOff();\nreturn;\nend\n");
+        writeFile(droid, "symbols\nmessage laserhit\nend\ncode\nlaserhit:\nDWEnableEscape();\nreturn;\nend\n");
+        for (const auto& [file, game] : { std::pair{ indy, "ijim" }, std::pair{ droid, "droidworks" } })
+        {
+            check(runAgent({ "cog-check", file.string(), game, "--strict" }, "", out, root) == 0
+                    && contains(out, "\"measured\":true") && contains(out, "\"availabilityFindings\":0")
+                    && contains(out, "\"retailBinarySha256\":\"") && contains(out, "\"registrySourceJsonSha256\":\""),
+                "game-specific call and handler are measured with provenance");
+            check(runAgent({ "cog-compile", file.string(), game, "--strict", "--listing" }, "", out, root) == 0
+                    && contains(out, "\"loads\":true") && contains(out, "\"messageId\":41")
+                    && contains(out, "\"analysisProfile\":\"shared-grammar\"") && contains(out, "\"listing\":"),
+                "Indy and DroidWorks use their own message 41 with an explicit grammar boundary");
+            check(runAgent({ "cog-run", "-" }, std::string("{\"schemaVersion\":1,\"target\":\"")
+                        + game + "\",\"cogs\":[]}", out, root) == 2 && contains(out, "target must be jk or mots"),
+                "shared grammar support never routes Indy or DroidWorks through JK simulation");
+        }
+        check(runAgent({ "cog-check", indy.string(), "droidworks", "--strict" }, "", out, root) == 5
+                && contains(out, "healthdisplayoff") && contains(out, "statechange"),
+            "crossed profiles fail strict review and keep the actionable report");
+        check(runAgent({ "cog-compile", droid.string(), "ijim", "--strict" }, "", out, root) == 5
+                && contains(out, "unknownVerb") && contains(out, "unknownMessage"),
+            "Indy rejects DroidWorks names without inheriting its table");
+        check(runAgent({ "cog-compile", cogFile.string(), "invalid" }, "", out, root) == 2,
+            "cog-compile rejects unknown targets");
 
         // cog-run: a door placed in a level opens, waits and closes.
         std::string doorLevel = kJkl;

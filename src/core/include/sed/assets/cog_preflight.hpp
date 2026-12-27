@@ -11,19 +11,22 @@ namespace sed::assets
 
 /**
  * Target whose measured retail registry a lexical preflight runs against.
- * `jk` is the original JK 1.01 executable and `mots` the original MotS
- * executable; the two measured tables stay distinct and are never merged.
- * `ijim` has no measured registry in this slice: preflight reports it as
- * target-unmeasured instead of substituting another target's table.
- * Enhanced-engine, cogext, and dynamic-POV spellings are not retail
- * availability and never appear in either retail table.
+ * Each game's verbs, message IDs and globals come from its own pinned
+ * executable. An enhanced port can expose additional names.
  */
 enum class CogPreflightTarget
 {
     jk,
     mots,
     ijim,
+    droidworks,
+    unknown,
 };
+
+inline constexpr bool cogHasClassicProfile(const CogPreflightTarget target) noexcept
+{
+    return target == CogPreflightTarget::jk || target == CogPreflightTarget::mots;
+}
 
 /** Whether measured findings exist for the requested target. */
 enum class CogPreflightStatus
@@ -129,20 +132,19 @@ struct CogPreflightResult
     bool strictFailure{ false };
 };
 
-/** Stable target spelling used in reports (`jk` / `mots` / `ijim`). */
+/** Stable target spelling for CLI and MCP reports. */
 std::string_view cogPreflightTargetName(CogPreflightTarget target) noexcept;
 
 /** Parses a target spelling, case-insensitively. */
 std::optional<CogPreflightTarget> parseCogPreflightTarget(
     std::string_view name) noexcept;
 
-/** Measured-registry provenance for one target (unmeasured for `ijim`). */
+/** Identity of the measured data for the selected target. */
 CogRegistryInfo cogRegistryInfo(CogPreflightTarget target) noexcept;
 
 /**
  * True only when the spelling occurs in the target's measured verb table.
- * Lookup folds ASCII case. Never true for `ijim`, cogext, dynamic-POV, or
- * enhanced-engine spellings, which are absent from both retail tables.
+ * Lookup folds ASCII case and only considers the selected retail profile.
  */
 bool cogVerbAvailable(CogPreflightTarget target, std::string_view spelling) noexcept;
 

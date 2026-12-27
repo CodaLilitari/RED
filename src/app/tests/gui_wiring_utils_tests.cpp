@@ -34,6 +34,22 @@ void runGuiWiringUtilsTests()
     check(cogScriptKeywordWords().contains(QStringLiteral("break")),
         "keyword list keeps break for highlighting/diagnostics");
 
+    const auto wordsFor = [](const ProjectType project)
+    {
+        return buildCogScriptCompletionWords(QString{}, cogScriptProjectMessageWords(project), project);
+    };
+    const auto indyNames = wordsFor(ProjectType::IJIM);
+    const auto droidNames = wordsFor(ProjectType::DroidWorks);
+    const auto jkNames = wordsFor(ProjectType::JKDF2);
+    check(indyNames.contains(QStringLiteral("statechange")) && indyNames.contains(QStringLiteral("healthdisplayoff"))
+            && !indyNames.contains(QStringLiteral("dwenableescape")) && !indyNames.contains(QStringLiteral("laserhit")),
+        "Indy completions use only the measured game vocabulary");
+    check(droidNames.contains(QStringLiteral("laserhit")) && droidNames.contains(QStringLiteral("dwenableescape"))
+            && !droidNames.contains(QStringLiteral("statechange")) && !droidNames.contains(QStringLiteral("healthdisplayoff")),
+        "DroidWorks completions use only the measured game vocabulary");
+    check(!jkNames.contains(QStringLiteral("dwenableescape")) && !jkNames.contains(QStringLiteral("healthdisplayoff")),
+        "new profiles do not alter classic completions");
+
     // Positional fallback: a missing schema never yields typed rows.
     level::CogBindingDescription missing{};
     missing.scriptName = "gone.cog";
@@ -56,20 +72,24 @@ void runGuiWiringUtilsTests()
         "typed mode has no fallback note");
 
     // Preflight lines always lead with the not-a-compiler qualifier, and
-    // IJIM reports target-unmeasured instead of a substituted table.
+    // IJIM carries its measured retail identity.
     const assets::CogPreflightResult ijim = assets::runCogPreflight(
         "x.cog", "symbols\nend\ncode\n", assets::CogPreflightTarget::ijim, {});
     const std::vector<std::string> ijimLines = formatCogPreflightLines(ijim);
     check(!ijimLines.empty()
             && ijimLines.front().find("not-a-compiler") != std::string::npos,
         "preflight lines carry the not-a-compiler qualifier");
-    bool sawUnmeasured = false;
+    bool sawHash = false;
     for (const std::string& line : ijimLines)
-    {
-        sawUnmeasured = sawUnmeasured
-            || line.find("target-unmeasured") != std::string::npos;
-    }
-    check(sawUnmeasured, "IJIM preflight reports target-unmeasured");
+        sawHash = sawHash || line.find("3fbaf8cd401b4af8") != std::string::npos;
+    check(sawHash && ijim.measured, "IJIM preflight identifies the actual measured executable");
+    const auto droid = cogPreflightTargetForProject(ProjectType::DroidWorks);
+    check(assets::cogPreflightTargetName(droid) == "droidworks", "DroidWorks has a dedicated target");
+    const auto shared = formatCogCompileLines(assets::compileCog("droid.cog",
+        "symbols\nmessage used\nend\ncode\nused: DWEnableEscape(); return;\nend\n", droid));
+    check(!shared.empty() && shared.front().find("DroidWorks") != std::string::npos
+            && shared.front().find("shared grammar") != std::string::npos,
+        "DroidWorks review explains what was checked");
 
     const assets::CogCompileResult broken = assets::compileCog("x.cog",
         "symbols\nmessage startup\nend\ncode\nstartup:\n  Sleep(1)\n  return;\nend\n", assets::CogPreflightTarget::jk);
@@ -86,7 +106,7 @@ void runGuiWiringUtilsTests()
         "a clean compile says so and lists its code on request");
     check(cogPreflightTargetForProject(ProjectType::IJIM)
             == assets::CogPreflightTarget::ijim,
-        "IJIM projects map to the unmeasured target");
+        "IJIM projects map to the measured Indy registry");
     check(cogPreflightTargetForProject(ProjectType::MOTS)
             == assets::CogPreflightTarget::mots,
         "MotS projects map to the mots registry");

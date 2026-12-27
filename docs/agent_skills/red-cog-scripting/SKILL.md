@@ -1,6 +1,6 @@
 ---
 name: red-cog-scripting
-description: Write, compile and test Jedi Knight and MotS COG scripts with RED, and build doors, lifts, switches, objectives, cutscenes and vehicles from its assistants and template library.
+description: Review Infernal Machine and DroidWorks COGs with RED, write and test Jedi Knight and MotS scripts, and build doors, lifts, switches, objectives, cutscenes and vehicles from its assistants and template library.
 ---
 
 # COG scripts with RED
@@ -10,14 +10,28 @@ Lilitari's JK/MotS COG Workshop and its `jk-mots-cog-workflow` skill when you ha
 https://richard-pemberton-research.darkahn.chatgpt.site/projects/jk-mots-cog-workshop/docs/GUIDE.html and its flag
 findings at .../docs/FLAG_DISCOVERIES.html. A copy of the workshop's guide, flag references and research notes is
 in RED's repository under `docs/knowledge/cog/`: start from `docs/knowledge/README.md` and read one topic at a time.
-RED is the checking end: it compiles what you write the way the game loads it, runs it, and builds the common
-scripted parts for you.
+Choose the game before editing. Run `red-agent cog-check <file.cog> <jk|mots|ijim|droidworks> --strict`
+or `sed_cog_check`. Keep the source and registry hashes and review every absent spelling. Look for a
+declaration that shadows a name before changing it. `--strict` preserves the report on exit 5.
 
-Choose the target first: retail JK 1.01, retail MotS, or a named enhanced engine. A familiar verb can belong to the
+## Infernal Machine and DroidWorks
+
+Use `ijim` for Indy and `droidworks` for DroidWorks. `red-agent cog-compile <file.cog> <target> --listing`
+or `sed_cog_compile` uses the measured message IDs. Handler 41 is `statechange` for Indy and `laserhit` for
+DroidWorks. Inspect `analysisProfile`, `signatureChecks`, `handlers` and `diagnostics`. In the
+`shared-grammar` profile, `loads` concerns RED's parser. Confirm native loading and behavior separately.
+Never apply a JK signature, flag meaning, assistant template or simulated result to another game solely on
+the basis of a shared spelling. Check [the profile tables](https://github.com/CodaLilitari/RED/blob/red/main/docs/cog_compiler.md) for evidence and limits.
+For a material named in a script, use the optional [Coda Prism kit](https://github.com/CodaLilitari/Coda-Prism/releases/latest)
+and `sith-prism` skill to inspect the exact archive entry, cel count and palette.
+
+## Jedi Knight and Mysteries of the Sith
+
+Select retail JK 1.01, retail MotS, or a named enhanced engine. A familiar verb can belong to the
 other game or behave differently there (`CreateThingAtPos`'s last vector is rotation angles in JK and a direction
 in MotS; `GetCurInvWeapon` is JK, `GetCurInvWeapon2` MotS).
 
-## Writing COG
+### Writing COG
 
 - Every message declared in `symbols` needs a label, and every handler path ends with `return;`. Labels aren't
   function boundaries.
@@ -34,10 +48,10 @@ in MotS; `GetCurInvWeapon` is JK, `GetCurInvWeapon2` MotS).
 - In multiplayer, `local` on a symbol doesn't stop network traffic, and the retail checksum compares each script's
   compiled size, so even a small edit can break a multiplayer match between versions.
 
-## Check a script
+### Check a script
 
 `red-agent cog-compile <file.cog> <jk|mots> --strict` reads the script the way the retail game loads it. `loads` is
-the engine's verdict. The diagnostics list what the game accepts silently but gets wrong: unknown verbs and
+the compiler's prediction. The diagnostics list what the game accepts silently but gets wrong: unknown verbs and
 messages, wrong argument counts, missing labels, ignored defaults, full engine tables. Fix every error; `--strict`
 exits 5 while any remain. `--listing` shows the compiled code.
 
@@ -46,7 +60,7 @@ The engine's tables per script: 256 symbols, 128 linked symbols, 32 handlers, an
 table. Split a big script into helpers that talk with `SendMessageEx`. A script that runs in OpenJKDF2 can still
 overrun retail: compile for the retail target.
 
-## Run a script
+### Run a script
 
 `red-agent cog-run <request.json>` runs scripts on a simulated clock against a stand-in world built from a level:
 
@@ -61,7 +75,7 @@ Events are `activate`, `enter`, `cross`, `damage` and `message`. Read the timed 
 `!=` compares ints, an empty stack reads -1). It has no physics, AI or weapons, so verbs it doesn't simulate are
 logged and return 0.
 
-## Build scripted parts with the assistants
+### Build scripted parts with the assistants
 
 Prefer the assistants to hand-written scripts for the common cases. They are patch operations, so plan and apply
 them like any edit:
@@ -80,7 +94,7 @@ project with `red-agent assistant-script <name> <new.cog>`. Then prove the resul
 `red-agent assistant-check {level, kind, cog, script?, strict:true}`: it runs the scenario for that kind and lists
 each expectation. Surfaces are `[sector, surface]`. Moving Things need a `move=path` template and no frames yet.
 
-## Vehicles, enemies and items
+### Vehicles, enemies and items
 
 Start from the COG template library. `red-agent cog-templates` lists the sets: the KnightCop swoops and Kells, the
 Demolition vehicles and arena hazards, and SOTE's space fighter, space gunner, jetpack and enemy classes.
@@ -88,7 +102,7 @@ Demolition vehicles and arena hazards, and SOTE's space fighter, space gunner, j
 `namedTemplates`. `red-agent cog-template-write <set> <project>` copies the scripts and rows in, never over a
 different file. The user supplies the templates, models, keys and sounds the set lists.
 
-## Test in the game
+### Test in the game
 
 The runtime has no collision, AI or physics: blocked doors, riding lifts and enemies are untested until you play
 them, in both renderers. For multiplayer, use two clients in separate processes; one hosted player proves nothing

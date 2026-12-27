@@ -1848,6 +1848,13 @@ Ownership and behavior:
 
 ### Docked COG authoring
 
+The [COG compiler](cog_compiler.md#four-measured-registries) owns all four verb inventories, message
+bindings and analysis profiles. The GUI takes the project kind through `cog_target.hpp` for editor hints,
+preflight, and placed scripts. The CLI and MCP take explicit game names for loose scripts. Registration order
+is independent of message ID. Each profile maps a handler by name before code generation. Only JK and MotS
+receive classic signatures and can enter the stand-in runtime. The other two profiles identify their shared
+grammar separately from registry evidence.
+
 Primary files:
 - `src/app/src/main_window/cog/editor.cpp`
 - `src/app/src/main_window/cog/scripts.cpp`

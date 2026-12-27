@@ -1466,6 +1466,16 @@ CogRuntime::~CogRuntime() = default;
 std::int32_t CogRuntime::addCog(const CogCompileResult& compiled, const std::string& name,
     const std::vector<CogRuntimeBinding>& bindings, std::string& error)
 {
+    if (compiled.target != impl_->target)
+    {
+        error = name + " uses a different COG target from the runtime.";
+        return -1;
+    }
+    if (!cogHasClassicProfile(impl_->target))
+    {
+        error = "COG simulation requires a JK or MotS runtime profile.";
+        return -1;
+    }
     if (!compiled.loads)
     {
         error = name + " doesn't load in the game, so it can't run.";

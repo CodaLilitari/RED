@@ -173,7 +173,10 @@ with ordinary and strict validation, and inside the `request` object of MCP `sed
 }
 ```
 
-For JK and MotS, validation compiles each distinct placed script name using the imported level's target. Classic
+Validation checks each distinct placed script name using the imported level's target.
+For JK and MotS, `analysisProfile` is `classic-retail`. For Infernal Machine and DroidWorks it is `shared-grammar`.
+The latter profiles use each game's measured registrations. `loads` then means RED accepted the source with
+its shared parser. Native loader behavior and signatures remain unverified. See [the four registries](cog_compiler.md#four-measured-registries). Classic
 `VERSION 1` alone defaults to JK. A MotS marker such as `ARCHLIGHTING` identifies MotS. Case variants of a placed
 name share a result. Both positional checking and compilation read the same captured source. Within each archive,
 resolution tries the `cog/` path, the exact authored path, then a unique basename. An ambiguous winning tier stops
@@ -187,7 +190,7 @@ Read `cogCompileStatus` alongside `valid`:
 | `checked` | Every distinct placed script produced a compiler verdict, including scripts with findings. |
 | `incomplete` | At least one placed script was unresolved or exceeded the automatic compile budget. Other verdicts remain available. |
 | `unverified-no-resources` | The level has placed scripts and no captured archives were supplied. |
-| `unsupported-target` | The level has placed scripts for a target outside the JK/MotS compiler. |
+| `unsupported-target` | The level has placed scripts for a target with no measured registry. |
 | `no-placed-cogs` | The level has no placed script instances to compile. |
 | `not-run-raw-structure` | Strict JKL preflight stopped before level import. |
 
@@ -216,7 +219,7 @@ at 64 and generated tree depth at 1024. The report admits up to 512 script summa
 4096 compiler findings within a separate 512 KiB. These allowances charge serialized JSON rows including their
 delimiters. Summaries and their findings stop at the first row that exceeds the corresponding allowance.
 Compare returned and total counts to detect shortened detail. Use
-`cog-compile <file.cog> <jk|mots>` for the individual source report.
+`cog-compile <file.cog> <jk|mots|ijim|droidworks>` for the individual source report.
 
 `cogReferenceStatus` describes the separate positional pass. Before parsing each distinct resolved name, this
 pass checks the source against limits of 256 KiB, 1024 physical lines and 16 MiB of estimated declaration and

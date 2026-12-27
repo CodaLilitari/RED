@@ -8,7 +8,7 @@ Codex, its skills folder) or point the agent at it.
 | Skill | Use it for |
 |---|---|
 | [`red-level-editing`](red-level-editing/SKILL.md) | Inspecting, editing, validating, previewing and packaging JK and MotS levels |
-| [`red-cog-scripting`](red-cog-scripting/SKILL.md) | Compiling and running COG scripts, and doors, lifts, switches, objectives and cutscenes |
+| [`red-cog-scripting`](red-cog-scripting/SKILL.md) | Checking COGs for all four games, plus JK/MotS simulation, doors, lifts, switches, objectives and cutscenes |
 | [`red-model-authoring`](red-model-authoring/SKILL.md) | Native 3DO UV/mesh edits, Model Studio inspection, import, lighting, hierarchy and KEY authoring/playback |
 
 For materials, we recommend [Coda Prism](https://github.com/CodaLilitari/Coda-Prism/releases/latest) alongside RED.

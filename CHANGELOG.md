@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Check COGs for all four games.** The editor, CLI and MCP now use the measured Infernal Machine and
+  DroidWorks verbs and message IDs. [The compiler reference](docs/cog_compiler.md) explains the shared
+  parser, Indy table sizes and separate JK/MotS simulation.
+
 - **Review MATs in Coda Prism.** The Material Picker and Model Studio UV inspector can save the selected
   material and its available colormap in a new GOB and optionally open the copy in a user-selected
   [Prism studio](docs/prism.md). The source files and edited level stay unchanged.

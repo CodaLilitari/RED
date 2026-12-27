@@ -14,6 +14,7 @@
 #include "sed/assets/model_parsec_lint.hpp"
 #include "sed/assets/model_topology_tools.hpp"
 #include "sed/assets/png.hpp"
+#include "sed/assets/cog_target.hpp"
 #include "sed/assets/runtime_cog_trace.hpp"
 #include "sed/assets/template_provenance.hpp"
 #include "sed/assets/thing_resize_variant.hpp"
@@ -908,8 +909,7 @@ void MainWindow::setupMapMenu(QMenu *mapMenu, QMenu *editMenu) {
       return std::string(reinterpret_cast<const char *>(bytes->data()), bytes->size());
     };
     level::CogLoweringOptions options{};
-    options.target = document_.level().kind == ProjectType::MOTS
-        ? assets::CogPreflightTarget::mots : assets::CogPreflightTarget::jk;
+    options.target = assets::cogTargetForProject(document_.level().kind);
     const auto lowered = level::lowerSplitCogBindings(document_.level(), resolver, options);
     if ( !lowered.ok )
     {

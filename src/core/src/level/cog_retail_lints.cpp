@@ -212,7 +212,7 @@ std::vector<assets::CogDiagnostic> lintCogSourceHazards(
                 diagnostics.push_back(assets::CogDiagnostic{
                     assets::CogDiagnosticSeverity::warning,
                     "nonAsciiSourceBytes",
-                    "COG source contains non-ASCII high bytes (0x80-0xFF), which can misparse or corrupt retail JK/MotS.",
+                    "COG source contains non-ASCII high bytes (0x80-0xFF). Verify the target's text encoding.",
                     lineNum });
                 reportedNonAscii = true;
             }
@@ -221,7 +221,7 @@ std::vector<assets::CogDiagnostic> lintCogSourceHazards(
     }
 
     // 2. Compile through retail compiler to catch undeclared implicit symbols
-    if ( target != assets::CogPreflightTarget::ijim )
+    if ( assets::cogRegistryInfo(target).measured )
     {
         const assets::CogCompileResult compiled = assets::compileCog(fileName, sanitized, target);
         for ( const assets::CogCompiledSymbol& sym : compiled.symbols )

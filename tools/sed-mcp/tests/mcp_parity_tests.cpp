@@ -968,6 +968,19 @@ void documentRoutes()
     strict.set("strict", Json::makeBool(false));
     const auto cog = call("sed_cog_check", strict);
     check(stringField(cog, "command") == "cog-check" && stringField(cog, "target") == "jk", "COG wrapper forwards real game target and boolean option");
+    writeFile(g_workspace / "part.cog", "symbols\nmessage laserhit\nend\ncode\nlaserhit: DWEnableEscape(); return;\nend\n");
+    Json part = args("part.cog");
+    part.set("game", Json::makeString("droidworks"));
+    part.set("strict", Json::makeBool(true));
+    const auto dw = call("sed_cog_compile", part);
+    check(stringField(dw, "target") == "droidworks" && stringField(dw, "analysisProfile") == "shared-grammar"
+            && stringField(dw, "retailBinarySha256").size() == 64,
+        "MCP exposes the DroidWorks registry, profile and identity");
+    part.set("game", Json::makeString("ijim"));
+    const auto crossed = call("sed_cog_check", part, true);
+    check(stringField(crossed, "errorCode") == "cogPreflightFindings" && crossed.find("absentMessages")
+            && crossed.find("absentCalls") && stringField(crossed, "target") == "ijim",
+        "MCP keeps game-specific strict preflight findings");
     Json snapshot = requestArgs("level.jkl", object(R"({"width":64,"height":64,"camera":{"position":[3,-3,3],"target":[0,0,0]},"fullbright":true})"));
     snapshot.set("output", Json::makeString("snapshot.png")); snapshot.set("operationId", Json::makeString("snapshot-output"));
     (void)call("sed_snapshot", snapshot);

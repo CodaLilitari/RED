@@ -71,7 +71,7 @@ std::vector<PlacedCogRowView> buildPlacedCogRows(
 std::string placedCogFallbackNote(
     const level::CogBindingDescription& description);
 
-/** Measured-registry target for one project kind; IJIM stays unmeasured. */
+/** Measured retail registry for one project kind. */
 assets::CogPreflightTarget cogPreflightTargetForProject(
     ProjectType kind) noexcept;
 

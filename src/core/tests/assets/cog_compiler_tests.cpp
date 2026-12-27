@@ -203,6 +203,20 @@ void testLimits()
     for (int i = 0; i < 129; ++i) ints += "int v" + std::to_string(i) + "\n";
     check(has(jk(script(ints, "return;\n")), "linkTableOverrun", CogDiagnosticSeverity::error),
         "cog compiler: a 129th linked variable overruns the engine's link table");
+    many += "thing boundary=" + std::string(63, 'b') + "\n";
+    const auto ijim = compileCog("references.cog", script(many, "return;\n"), CogPreflightTarget::ijim);
+    check(ijim.loads && ijim.limits.links == 130 && ijim.limits.linkLimit == 256
+            && ijim.limits.labelLimit == 1024 && !find(ijim, "linkTableFull") && !find(ijim, "defaultTooLong"),
+        "cog compiler: Indy accepts more than 128 references and 63-byte defaults");
+    const auto ivars = compileCog("variables.cog", script(ints, "return;\n"), CogPreflightTarget::ijim);
+    check(ivars.limits.links == 129 && !find(ivars, "linkTableOverrun"),
+        "cog compiler: Indy uses the larger table for variable references as well");
+    const auto longDefault = script("thing t=" + std::string(64, 'a') + "\n", "return;\n");
+    check(has(compileCog("long.cog", longDefault, CogPreflightTarget::ijim),
+            "defaultTooLong", CogDiagnosticSeverity::warning)
+            && has(jk(script("thing t=" + std::string(32, 'a') + "\n", "return;\n")),
+                "defaultTooLong", CogDiagnosticSeverity::warning),
+        "cog compiler: defaults reserve the final byte for the terminator in each target");
     std::string locals;
     for (int i = 0; i < 256; ++i) locals += "int l" + std::to_string(i) + " local\n";
     const CogCompileResult full = jk(script(locals, "x = 1;\nreturn;\n"));
@@ -254,9 +268,40 @@ void runCogCompilerTests()
     check(pos && pos->args == std::vector<std::string>{ "thing" } && pos->result == "vector",
         "cog compiler: GetThingPos takes a thing and returns a vector");
     check(!sed::assets::cogVerbSignature("notaverb"), "cog compiler: unknown names have no signature");
-    const auto ijim = compileCog("a.cog", script("", "return;\n"), CogPreflightTarget::ijim);
-    check(!ijim.loads && has(ijim, "targetUnmeasured", CogDiagnosticSeverity::error),
-        "cog compiler: Infernal Machine scripts are refused as unmeasured");
+    const auto indy = compileCog("indy.cog",
+        script("message statechange\nmessage aim\nmessage callback\n",
+            "statechange: HealthDisplayOff(); return;\naim: return;\ncallback: return;\n"), CogPreflightTarget::ijim);
+    check(indy.loads && indy.handlers.size() == 3 && indy.handlers[0].messageId == 41
+            && indy.handlers[1].messageId == 19 && indy.handlers[2].messageId == 25
+            && !find(indy, "unknownVerb") && !indy.disassembly.empty(),
+        "cog compiler: Infernal Machine uses its own handler IDs");
+    const auto dw = sed::assets::parseCogPreflightTarget("droidworks");
+    check(dw.has_value(), "cog compiler: DroidWorks target is available");
+    if (dw)
+    {
+        const auto droid = compileCog("dw.cog",
+            script("message laserhit\nmessage used\nmessage converse\n",
+                "laserhit: DWEnableEscape(); return;\nused: return;\nconverse: return;\n"), *dw);
+        check(droid.loads && droid.handlers.size() == 3 && droid.handlers[0].messageId == 41
+                && droid.handlers[1].messageId == 48 && droid.handlers[2].messageId == 47
+                && !find(droid, "unknownVerb"), "cog compiler: DroidWorks handler IDs are independent of source order");
+        const auto bad = compileCog("bad.cog", script("message boarded\n", "boarded: JonesEndLevel(); return;\n"), *dw);
+        check(find(bad, "unknownMessage") && find(bad, "unknownVerb"),
+            "cog compiler: rejects Indy-only declarations and verbs for DroidWorks");
+        for (const auto t : { *dw, CogPreflightTarget::ijim })
+        {
+            const auto shared = compileCog("shared.cog", script("", "Sleep(); return;\n"), t);
+            check(shared.loads && !find(shared, "argumentCount") && !find(shared, "unknownVerb"),
+                "cog compiler: shared spelling never borrows a JK signature");
+            const auto invalid = compileCog("bad.cog", script("int\n", "x = ;\n"), t);
+            const auto* syntax = find(invalid, "syntax");
+            const auto* unnamed = find(invalid, "declarationWithoutName");
+            check(!invalid.loads && syntax && syntax->message.find("console") == std::string::npos
+                    && syntax->message.find("shared grammar") != std::string::npos
+                    && unnamed && unnamed->message.find("engine") == std::string::npos,
+                "cog compiler: shared parser diagnostics must not invent native console output or loader behavior");
+        }
+    }
     testCodeGeneration();
     testSyntax();
     testHeader();

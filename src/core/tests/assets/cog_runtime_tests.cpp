@@ -313,6 +313,17 @@ void testWorldFromLevel()
 
 void runCogRuntimeTests()
 {
+    {
+        const auto indy = sed::assets::compileCog("indy.cog", script("message boarded\n", "boarded: return;\n"),
+            CogPreflightTarget::ijim);
+        CogRuntime classic(doorWorld(), CogPreflightTarget::jk);
+        CogRuntime unsupported(doorWorld(), CogPreflightTarget::ijim);
+        std::string error;
+        check(classic.addCog(indy, "indy.cog", {}, error) < 0 && error.find("target") != std::string::npos,
+            "cog runtime: cannot execute code using a different registry");
+        check(unsupported.addCog(indy, "indy.cog", {}, error) < 0 && error.find("simulation") != std::string::npos,
+            "cog runtime: the shared grammar alone cannot simulate Infernal Machine");
+    }
     testMachine();
     testDoor();
     testPairedDoor();

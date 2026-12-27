@@ -146,6 +146,7 @@
 #include "sed/assets/model_parsec_lint.hpp"
 #include "sed/assets/cog_template_library.hpp"
 #include "sed/assets/cog_preflight.hpp"
+#include "sed/assets/cog_target.hpp"
 #include "sed/assets/mat_recipe.hpp"
 #include "sed/assets/model_topology_tools.hpp"
 #include "sed/assets/runtime_cog_trace.hpp"
@@ -4385,6 +4386,21 @@ Json cogDiagnosticRow(const sed::assets::CogDiagnostic& diagnostic)
     return row;
 }
 
+void appendCogRegistry(Json& out, const sed::assets::CogPreflightTarget target)
+{
+    const auto registry = sed::assets::cogRegistryInfo(target);
+    out.set("target", Json::makeString(std::string(sed::assets::cogPreflightTargetName(target))));
+    out.set("retailBinarySha256", Json::makeString(std::string(registry.retailBinarySha256)));
+    out.set("registrySourceJsonSha256", Json::makeString(std::string(registry.registrySourceJsonSha256)));
+    out.set("registryVerbs", Json::makeNumber(static_cast<double>(registry.verbCount)));
+    out.set("registryMessages", Json::makeNumber(static_cast<double>(registry.messageCount)));
+}
+
+std::string cogAnalysisProfile(const sed::assets::CogPreflightTarget target)
+{
+    return sed::assets::cogHasClassicProfile(target) ? "classic-retail" : "shared-grammar";
+}
+
 struct PlacedCogCompilation
 {
     std::string status;
@@ -4507,6 +4523,7 @@ struct PlacedCogCompilation
             row.set("scriptNameSha256", Json::makeString(sha256Hex(name)));
         }
         row.set("target", Json::makeString(std::string(sed::assets::cogPreflightTargetName(target))));
+        row.set("analysisProfile", Json::makeString(cogAnalysisProfile(target)));
         row.set("status", Json::makeString(result ? "compiled" : source ? "budget-exceeded" : "unresolved"));
         if ( result )
         {
@@ -4615,7 +4632,8 @@ Json cmdValidate(const std::vector<std::string>& args)
     Json issues = Json::makeArray();
     bool hasErrors = false;
     std::string cogStatus = "unverified-no-resources";
-    const bool compilerSupported = doc.level.kind == sed::ProjectType::JKDF2 || doc.level.kind == sed::ProjectType::MOTS;
+    const auto cogTarget = sed::assets::cogTargetForProject(doc.level.kind);
+    const bool compilerSupported = sed::assets::cogRegistryInfo(cogTarget).measured;
     PlacedCogCompilation compilation;
     compilation.status = doc.level.cogs.empty() ? "no-placed-cogs"
         : compilerSupported ? "unverified-no-resources" : "unsupported-target";
@@ -4656,9 +4674,7 @@ Json cmdValidate(const std::vector<std::string>& args)
                 const auto match = sed::assets::findCogScript(name, set.archives);
                 if ( compilerSupported )
                 {
-                    const auto target = doc.level.kind == sed::ProjectType::MOTS
-                        ? sed::assets::CogPreflightTarget::mots : sed::assets::CogPreflightTarget::jk;
-                    compilation.inspect(name, match ? match->source : nullptr, target, issues, hasErrors);
+                    compilation.inspect(name, match ? match->source : nullptr, cogTarget, issues, hasErrors);
                 }
                 if ( !match ) return std::nullopt;
                 const auto cost = sed::assets::cogSchemaInspectionCost(match->source->text);
@@ -12418,9 +12434,13 @@ Json cmdRetailPortalHygiene(const std::vector<std::string>& args)
     {
         const fs::path cogFile(cp->str);
         const std::string text = readFileBytes(cogFile, 4u << 20);
-        auto target = sed::assets::CogPreflightTarget::jk;
-        if ( const Json* t = request.find("cogTarget"); t && t->type == Json::Type::String && lower(t->str) == "mots" )
-            target = sed::assets::CogPreflightTarget::mots;
+        auto target = sed::assets::cogTargetForProject(doc.level.kind);
+        if (request.find("cogTarget"))
+        {
+            const auto parsed = sed::assets::parseCogPreflightTarget(requiredString(request, "cogTarget", "cogTarget"));
+            if (!parsed) fail(kExitUsage, "cogTarget must be jk, mots, ijim or droidworks");
+            target = *parsed;
+        }
         const auto cogIssues = sed::level::lintCogBytecodeAndPerfHazards(cogFile.filename().string(), text, target);
         Json arr = Json::makeArray();
         for ( const auto& ci : cogIssues )
@@ -14636,7 +14656,7 @@ Json cmdArchiveCreate(const std::vector<std::string>& args)
 Json cmdCogCheck(const std::vector<std::string>& args)
 {
     if (args.size() < 2)
-        fail(kExitUsage, "cog-check requires <file.cog> <jk|mots|ijim> [--strict]");
+        fail(kExitUsage, "cog-check requires <file.cog> <jk|mots|ijim|droidworks> [--strict]");
     bool strict = false;
     for (std::size_t i = 2; i < args.size(); ++i)
     {
@@ -14645,7 +14665,7 @@ Json cmdCogCheck(const std::vector<std::string>& args)
     }
     const auto target = sed::assets::parseCogPreflightTarget(args[1]);
     if (!target)
-        fail(kExitUsage, "cog-check target must be jk, mots or ijim");
+        fail(kExitUsage, "cog-check target must be jk, mots, ijim or droidworks");
     const std::string text = readFileBytes(fs::path(args[0]));
     // E-11: lexical COG preflight against the measured verb/message
     // registries. This is not a compiler: it reports availability and
@@ -14675,7 +14695,7 @@ Json cmdCogCheck(const std::vector<std::string>& args)
     Json out = Json::makeObject();
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("cog-check"));
-    out.set("target", Json::makeString(std::string(sed::assets::cogPreflightTargetName(*target))));
+    appendCogRegistry(out, *target);
     out.set("measured", Json::makeBool(result.measured));
     out.set("method", Json::makeString(result.method));
     out.set("sourceSha256", Json::makeString(result.sourceSha256));
@@ -14703,15 +14723,22 @@ Json cmdCogCheck(const std::vector<std::string>& args)
     out.set("hazards", std::move(hazards));
     out.set("strictFailure", Json::makeBool(result.strictFailure));
     if (result.strictFailure)
-        failCoded(kExitRefusal, "cogPreflightFindings",
-            "cogPreflightFindings: strict preflight found absent verbs/messages (see report)");
+    {
+        const std::string message = "cogPreflightFindings: strict preflight found absent verbs or messages";
+        out.set("ok", Json::makeBool(false));
+        out.set("exitCode", Json::makeNumber(kExitRefusal));
+        out.set("code", Json::makeString("cogPreflightFindings"));
+        out.set("errorCode", Json::makeString("cogPreflightFindings"));
+        out.set("error", Json::makeString(message));
+        throw AgentError{ kExitRefusal, message, "cogPreflightFindings", std::move(out), true };
+    }
     return out;
 }
 
 Json cmdCogCompile(const std::vector<std::string>& args)
 {
     if (args.size() < 2)
-        fail(kExitUsage, "cog-compile requires <file.cog> <jk|mots> [--strict] [--listing]");
+        fail(kExitUsage, "cog-compile requires <file.cog> <jk|mots|ijim|droidworks> [--strict] [--listing]");
     bool strict = false;
     bool listing = false;
     for (std::size_t i = 2; i < args.size(); ++i)
@@ -14721,10 +14748,10 @@ Json cmdCogCompile(const std::vector<std::string>& args)
         else fail(kExitUsage, "cog-compile unknown option: " + args[i]);
     }
     const auto target = sed::assets::parseCogPreflightTarget(args[1]);
-    if (!target || *target == sed::assets::CogPreflightTarget::ijim)
-        fail(kExitUsage, "cog-compile target must be jk or mots");
+    if (!target)
+        fail(kExitUsage, "cog-compile target must be jk, mots, ijim or droidworks");
     const std::string text = readFileBytes(fs::path(args[0]));
-    // Compiles the script the way the retail engine loads it; nothing is run.
+    // Compile against the declared profile without running any code.
     const sed::assets::CogCompileResult result =
         sed::assets::compileCog(fs::path(args[0]).filename().string(), text, *target);
     Json diagnostics = Json::makeArray();
@@ -14755,7 +14782,12 @@ Json cmdCogCompile(const std::vector<std::string>& args)
     Json out = Json::makeObject();
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("cog-compile"));
-    out.set("target", Json::makeString(std::string(sed::assets::cogPreflightTargetName(*target))));
+    appendCogRegistry(out, *target);
+    out.set("analysisProfile", Json::makeString(cogAnalysisProfile(*target)));
+    out.set("signatureChecks", Json::makeBool(sed::assets::cogHasClassicProfile(*target)));
+    if (!sed::assets::cogHasClassicProfile(*target))
+        out.set("scope", Json::makeString("Measured registrations and RED's shared grammar. "
+            "Loads means parsed by RED. Native loader and execution are unverified."));
     out.set("sourceSha256", Json::makeString(result.sourceSha256));
     out.set("loads", Json::makeBool(result.loads));
     out.set("flags", Json::makeNumber(static_cast<double>(result.flags)));
@@ -15301,7 +15333,7 @@ Json cmdAssistantCheck(const std::vector<std::string>& args)
     if (!kind) fail(kExitUsage, "assistant-check kind must be door, elevator, switch, objectives or cutscene");
     const auto target = sed::assets::parseCogPreflightTarget(
         request.find("target") ? requiredString(request, "target", "assistant-check request") : "jk");
-    if (!target || *target == sed::assets::CogPreflightTarget::ijim) fail(kExitUsage, "assistant-check target must be jk or mots");
+    if (!target || !sed::assets::cogHasClassicProfile(*target)) fail(kExitUsage, "assistant-check target must be jk or mots");
     const Json* levelJson = request.find("level");
     if (!levelJson) fail(kExitUsage, "assistant-check requires 'level' {path, sha256}");
     const std::string path = requiredString(*levelJson, "path", "assistant-check level");
@@ -15379,7 +15411,7 @@ Json cmdCogRun(const std::vector<std::string>& args)
     checkSchemaVersion(request);
     const std::string targetName = request.find("target") ? requiredString(request, "target", "cog-run request") : "jk";
     const auto target = sed::assets::parseCogPreflightTarget(targetName);
-    if (!target || *target == sed::assets::CogPreflightTarget::ijim) fail(kExitUsage, "cog-run target must be jk or mots");
+    if (!target || !sed::assets::cogHasClassicProfile(*target)) fail(kExitUsage, "cog-run target must be jk or mots");
     const auto number = [&](const char* key, const double fallback, const double low, const double high) {
         const Json* j = request.find(key);
         if (!j) return fallback;
@@ -16414,8 +16446,7 @@ Json cmdLowerSplitCogs(const std::vector<std::string>& args)
     checkRevision(doc, request);
 
     sed::level::CogLoweringOptions options{};
-    options.target = doc.level.kind == sed::ProjectType::MOTS
-        ? sed::assets::CogPreflightTarget::mots : sed::assets::CogPreflightTarget::jk;
+    options.target = sed::assets::cogTargetForProject(doc.level.kind);
     if (const Json* fallback = request.find("allowRouterProxyFallback"))
     {
         if (fallback->type != Json::Type::Bool) fail(kExitUsage, "allowRouterProxyFallback must be boolean");

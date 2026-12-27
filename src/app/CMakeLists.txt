@@ -2083,7 +2083,8 @@ set_tests_properties(sed_app_ray_lighting_gpu PROPERTIES
   RESOURCE_LOCK sed_gui_settings)
 
 add_executable(sed_placed_cog_wiring_tests tests/placed_cog_wiring_tests.cpp
-  src/ui/cog/placed_cog_bindings_dialog.cpp src/ui/cog/cog_gui_wiring_utils.cpp)
+  src/ui/cog/placed_cog_bindings_dialog.cpp src/ui/cog/cog_gui_wiring_utils.cpp
+  src/ui/cog/cog_preflight_dialog.cpp)
 target_include_directories(sed_placed_cog_wiring_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(sed_placed_cog_wiring_tests PRIVATE sed_core Qt${QT_VERSION_MAJOR}::Widgets)
 add_test(NAME sed_placed_cog_wiring COMMAND sed_placed_cog_wiring_tests)

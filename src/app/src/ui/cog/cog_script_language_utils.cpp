@@ -7,6 +7,7 @@
 #include <QSet>
 
 #include "sed/assets/cog_compiler.hpp"
+#include "sed/assets/cog_target.hpp"
 #include "ui/cog/cog_script_assignment_utils.hpp"
 #include "ui/cog/cog_script_text_utils.hpp"
 
@@ -42,9 +43,7 @@ const QRegularExpression& identifierReferenceEndRx()
 
 const QStringList& jkdf2MessageWords()
 {
-    // OpenJKDF2 sithCog_Startup: common registrations before the
-    // Main_bDwCompat/Main_bMotsCompat branch. Main_bDwCompat registrations
-    // are intentionally not part of a supported SED project.
+    // Preserve the classic OpenJKDF2 picker and its existing order.
     static const QStringList kWords{
         QStringLiteral("activate"),
         QStringLiteral("activated"),
@@ -107,64 +106,26 @@ const QStringList& motsMessageWords()
     return kWords;
 }
 
+QStringList measuredMessages(const ProjectType project)
+{
+    QStringList words;
+    for (const auto& symbol : assets::cogGlobalSymbols(assets::cogTargetForProject(project)))
+    {
+        if (symbol.kind == "message") words.push_back(QString::fromStdString(symbol.name));
+    }
+    return words;
+}
+
 const QStringList& ijimMessageWords()
 {
-    // This is the established IJIM editor vocabulary. Keep it independent
-    // from the classic compatibility table so JKDF2/MotS corrections cannot
-    // silently remove IJIM-only handlers.
-    static const QStringList kWords{
-        QStringLiteral("activate"),
-        QStringLiteral("activated"),
-        QStringLiteral("startup"),
-        QStringLiteral("timer"),
-        QStringLiteral("blocked"),
-        QStringLiteral("entered"),
-        QStringLiteral("exited"),
-        QStringLiteral("crossed"),
-        QStringLiteral("sighted"),
-        QStringLiteral("damaged"),
-        QStringLiteral("arrived"),
-        QStringLiteral("killed"),
-        QStringLiteral("pulse"),
-        QStringLiteral("touched"),
-        QStringLiteral("created"),
-        QStringLiteral("loading"),
-        QStringLiteral("selected"),
-        QStringLiteral("deselected"),
-        QStringLiteral("changed"),
-        QStringLiteral("deactivated"),
-        QStringLiteral("shutdown"),
-        QStringLiteral("respawn"),
-        QStringLiteral("removed"),
-        QStringLiteral("autoselect"),
-        QStringLiteral("aim"),
-        QStringLiteral("aievent"),
-        QStringLiteral("callback"),
-        QStringLiteral("skill"),
-        QStringLiteral("taken"),
-        QStringLiteral("user0"),
-        QStringLiteral("user1"),
-        QStringLiteral("user2"),
-        QStringLiteral("user3"),
-        QStringLiteral("user4"),
-        QStringLiteral("user5"),
-        QStringLiteral("user6"),
-        QStringLiteral("user7"),
-        QStringLiteral("newplayer"),
-        QStringLiteral("fire"),
-        QStringLiteral("join"),
-        QStringLiteral("leave"),
-        QStringLiteral("splash"),
-        QStringLiteral("trigger"),
-        QStringLiteral("statechange"),
-        QStringLiteral("missed"),
-        QStringLiteral("boarded"),
-        QStringLiteral("unboarded"),
-        QStringLiteral("arrivedwpnt"),
-        QStringLiteral("initialized"),
-        QStringLiteral("updatewpnts"),
-    };
-    return kWords;
+    static const QStringList words = measuredMessages(ProjectType::IJIM);
+    return words;
+}
+
+const QStringList& droidWorksMessageWords()
+{
+    static const QStringList words = measuredMessages(ProjectType::DroidWorks);
+    return words;
 }
 
 } // namespace
@@ -261,7 +222,7 @@ const QStringList& cogScriptMessageWords()
     static const QStringList kWords = []()
     {
         QStringList words = motsMessageWords();
-        for (const QString& word : ijimMessageWords())
+        for (const QString& word : ijimMessageWords() + droidWorksMessageWords())
         {
             if (!words.contains(word))
             {
@@ -283,6 +244,8 @@ QStringList cogScriptProjectMessageWords(const ProjectType kind)
             return motsMessageWords();
         case ProjectType::IJIM:
             return ijimMessageWords();
+        case ProjectType::DroidWorks:
+            return droidWorksMessageWords();
     }
 
     return cogScriptMessageWords();
@@ -311,7 +274,8 @@ bool cogScriptTypeSupportsCodeLabel(const QString& typeName)
         || lower == QStringLiteral("float");
 }
 
-QStringList buildCogScriptCompletionWords(const QString& text, const QStringList& messageWords)
+QStringList buildCogScriptCompletionWords(const QString& text, const QStringList& messageWords,
+    const std::optional<ProjectType> project)
 {
     QSet<QString> words{};
     auto addWords = [&words](const QStringList& list)
@@ -336,8 +300,10 @@ QStringList buildCogScriptCompletionWords(const QString& text, const QStringList
     addWords(cogScriptAttributeWords());
     addWords(messageWords);
     addWords(cogScriptGlobalWords());
-    for ( const auto target : { sed::assets::CogPreflightTarget::jk, sed::assets::CogPreflightTarget::mots } )
+    for (const auto kind : { ProjectType::JKDF2, ProjectType::MOTS, ProjectType::IJIM, ProjectType::DroidWorks })
     {
+        if (project && kind != *project) continue;
+        const auto target = assets::cogTargetForProject(kind);
         for ( const sed::assets::CogGlobalSymbol& sym : sed::assets::cogGlobalSymbols(target) )
         {
             if ( sym.kind == "verb" && !sym.name.empty() )

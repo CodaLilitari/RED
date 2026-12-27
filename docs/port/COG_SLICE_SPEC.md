@@ -1,5 +1,9 @@
 # Guarded-COG-authoring port slice — target behaviour spec
 
+> Historical design. [Four measured registries](../cog_compiler.md#four-measured-registries)
+> supersede the unmeasured IJIM assumption in section 3.6.2 and A-37. See the [runtime](../cog_runtime.md)
+> for the current JK and MotS simulation scope.
+
 Status: **spec for implementation**, 2026-11-01. This document describes
 behaviour and contracts to reimplement originally in C++/Qt. It does not copy
 C# code. Fixtures are synthetic/original only; no retail assets are used or
