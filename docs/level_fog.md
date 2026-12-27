@@ -1,6 +1,6 @@
 # Level fog
 
-The OpenJKDF2-MotS-Fixes engine can draw distance fog in a Jedi Knight or Mysteries of the Sith level: haze in a
+The OpenJedaii engine can draw distance fog in a Jedi Knight or Mysteries of the Sith level: haze in a
 canyon, murk under water, a clear room inside a misty cave system. The fog is not in the level. It is in a JSON file
 beside it, `misc\fog.json`, that names the level by its JKL file name.
 
@@ -29,7 +29,7 @@ always `false`.
 
 ## Which games show it
 
-Only [OpenJKDF2-MotS-Fixes](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/6bf09821405ba0f30299050fa941e84c86d78669/docs/level-fog.md),
+Only [OpenJedaii](https://github.com/CodaLilitari/OpenJedaii/blob/6bf09821405ba0f30299050fa941e84c86d78669/docs/level-fog.md),
 in its accelerated renderers, and only for a player who has turned on **Enable Level Fog** in the engine's display
 setup. The option is off by default and a level cannot turn it on. Retail Jedi Knight, retail Mysteries of the Sith
 and JKWeb do not open the file, so the level must also look right without fog. Fog changes no level, savegame or
@@ -200,17 +200,17 @@ both over the same files. A level with a file from `fog-profile` was then run in
 
 Those rules are the engine's Classic OpenGL renderer, its default. Its modern world shader, which the Modern and
 Ultra presets draw the world with, is given less
-([source](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/6bf09821405ba0f30299050fa941e84c86d78669/src/Platform/GL/gl_modern_pbr.c#L809-L820)).
+([source](https://github.com/CodaLilitari/OpenJedaii/blob/6bf09821405ba0f30299050fa941e84c86d78669/src/Platform/GL/gl_modern_pbr.c#L809-L820)).
 It takes the mode, the colour, `start`, `end` and `density`. Whatever the file says, it fogs up to a `maxOpacity` of
 1, measures distance from the eye, and fades glow fully.
 
 It does not ask the two material lists either
-([source](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/6bf09821405ba0f30299050fa941e84c86d78669/src/Platform/GL/gl_modern_pbr.c#L1037)).
+([source](https://github.com/CodaLilitari/OpenJedaii/blob/6bf09821405ba0f30299050fa941e84c86d78669/src/Platform/GL/gl_modern_pbr.c#L1037)).
 Its sky is what the level itself flags as sky, and takes a `skyFogFactor` of 0.35. A surface whose material is in
 `skyMaterials` or `excludeMaterials` is fogged by its distance like any other.
 
 It also blends in linear light
-([source](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/6bf09821405ba0f30299050fa941e84c86d78669/resource/shaders/modern_world_f.glsl#L563-L587)),
+([source](https://github.com/CodaLilitari/OpenJedaii/blob/6bf09821405ba0f30299050fa941e84c86d78669/resource/shaders/modern_world_f.glsl#L563-L587)),
 where the brighter of two colours counts for more. Under the same half fog, a white wall stays paler than in Classic.
 The amounts in `probes` are the engine's blend factor, which is the share of the fog colour in the Classic picture
 only.

@@ -418,7 +418,8 @@ void focusedContracts()
             name + " has an exact operation discriminator");
         check(schema.find("additionalProperties") != nullptr, name + " explicitly documents unknown-field admission");
     }
-    check(operationNames.size() == 138 && operationNames.contains("makeMotsGeometryCopy")
+    check(operationNames.size() == 139 && operationNames.contains("removeIndyPvs")
+            && operationNames.contains("makeMotsGeometryCopy")
             && operationNames.contains("setExtraBuffers") && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("buildFlowingWater")
             && operationNames.contains("scatterThings") && operationNames.contains("setSpotlight")
@@ -427,7 +428,7 @@ void focusedContracts()
             && operationNames.contains("addOutdoorSector") && operationNames.contains("openOutdoorWindows")
             && operationNames.contains("buildRoad") && operationNames.contains("swoopAssistant")
             && operationNames.contains("raceAssistant"),
-        "all 138 patch operations including remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops, outdoor windows, roads, races, repairCoopReadiness and the community parity ops are discoverable");
+        "all 139 patch operations including removeIndyPvs, remapAxis, stitchConnected, addPrism, Lumen relief/fixture ops, outdoor windows, roads, races, repairCoopReadiness and the community parity ops are discoverable");
     fixture(sed_agent::runCommand("schema", { "repairCoopReadiness" }),
         R"({"op":"repairCoopReadiness","tagLethalPits":true,"widenStart0Clearance":true,"minWalkableLedgeClearance":0.3,"lethalFallDamageThreshold":100})",
         true, "repairCoopReadiness schema admits valid co-op auto-repair request");
@@ -530,6 +531,10 @@ void focusedContracts()
     fixture(scale, R"({"op":"scaleSectors","sectors":[0,0],"pivot":[0,0,0],"factors":[1,2,3]})", true,
         "duplicate transform selectors remain accepted and deduplicated");
     const auto uv = sed_agent::runCommand("schema", { "setSurfaceUv" });
+    fixture(uv, R"({"op":"setSurfaceUv","sector":0,"surface":0,"uvCoordinateSpace":"normalized","uv":[[0,0],[1,0],[1,1]]})", true,
+        "NDY edits can declare the coordinate space returned by query");
+    fixture(uv, R"({"op":"setSurfaceUv","sector":0,"surface":0,"uvCoordinateSpace":"guess","uv":[[0,0],[1,0],[1,1]]})", false,
+        "coordinate spaces require an exact supported name");
     fixture(uv, R"({"op":"setSurfaceUv","sector":0,"surface":0,"uv":[[0,0],[1,0],[1,"bad"]]})", false,
         "nested UV components are numeric");
     const auto material = sed_agent::runCommand("schema", { "registerMaterial" });
@@ -684,6 +689,12 @@ void recoveredSourceContracts()
     fixture(frames, R"({"op":"setThingFrames","thing":0,"frames":[{"position":[0,0,0],"orientation":[0,"bad",0]}]})", false,
         "frame orientation components remain typed");
     const auto fit = sed_agent::runCommand("schema", { "fitSurfaceTexture" });
+    fixture(fit, R"({"op":"fitSurfaceTexture","sector":0,"surface":0,"uvCoordinateSpace":"normalized"})", true,
+        "Fit accepts one normalized repeat without a guessed map size");
+    fixture(fit, R"({"op":"fitSurfaceTexture","sector":0,"surface":0,"uvCoordinateSpace":"normalized","width":64})", false,
+        "Fit refuses mixing declared normalized repeats with pixel dimensions");
+    fixture(fit, R"({"op":"fitSurfaceTexture","sector":0,"surface":0,"height":64})", false,
+        "Fit requires both pixel dimensions");
     fixture(fit, R"({"op":"fitSurfaceTexture","sector":0,"surface":0,"width":16384,"height":1})", true,
         "Fit includes its maximum integer dimension");
     fixture(fit, R"({"op":"fitSurfaceTexture","sector":0,"surface":0,"width":16385,"height":1})", false,

@@ -46,7 +46,8 @@ inline bool isLevelPathCommand(std::string_view command)
 inline bool isNewLevelKind(std::string_view kind)
 {
     return sed::text::iequalsAscii(kind, "jk") || sed::text::iequalsAscii(kind, "jkdf2")
-        || sed::text::iequalsAscii(kind, "mots") || sed::text::iequalsAscii(kind, "droidworks");
+        || sed::text::iequalsAscii(kind, "mots") || sed::text::iequalsAscii(kind, "droidworks")
+        || sed::text::iequalsAscii(kind, "ijim") || sed::text::iequalsAscii(kind, "indy");
 }
 
 // Reads a bounded request document (`path`, or stdin when path is "-").

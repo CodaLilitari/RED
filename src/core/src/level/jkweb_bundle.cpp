@@ -712,7 +712,7 @@ JkWebBundlePlan planJkWebBundle(const JkWebBundleRequest& request)
                 plan.strippedEntries.push_back("misc/fog.json");
                 addIssue("info", "StrippedUnsupportedTargetAsset", "misc/fog.json",
                     "Stripped misc/fog.json because target profile '" + std::string(profile.name)
-                        + "' does not support OpenJKDF2-MotS-Fixes Level Fog.");
+                        + "' does not support OpenJedaii Level Fog.");
             }
             else
             {

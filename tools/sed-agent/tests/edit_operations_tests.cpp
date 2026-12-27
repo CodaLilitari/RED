@@ -250,6 +250,59 @@ sed::Sector tetrahedron(const sed::Sector& prototype, const bool lower, const in
     return sector;
 }
 
+void missionVertexAndUv(const fs::path& root, const bool indy)
+{
+    const std::string game = indy ? "ijim" : "droidworks";
+    const auto starter = root / (indy ? "starter.ndy" : "starter-dw.jkl");
+    (void)sed_agent::runCommand("new", { starter.string(), game });
+    auto level = sed::assets::loadFromJKL(starter);
+    const std::string normalized = R"({"op":"fitSurfaceTexture","sector":0,"surface":0,"uvCoordinateSpace":"normalized"})";
+    const std::string pixel = R"({"op":"fitSurfaceTexture","sector":0,"surface":0,"width":64,"height":128})";
+    const auto fitted = apply(root, starter, indy ? normalized : pixel);
+    const auto& face = fitted.sectors.at(0).surfaces.at(0);
+    const auto& original = level.sectors.at(0).surfaces.at(0);
+    for ( std::size_t i = 0; i < face.vertices.size(); ++i )
+    {
+        const auto& uv = face.texVertices.at(i);
+        check((uv.u == 0 || uv.u == (indy ? 1 : 64)) && (uv.v == 0 || uv.v == (indy ? 1 : 128))
+                && uv.color == original.texVertices.at(i).color, game + " maps a single tile and keeps corner light");
+    }
+    refuse(root, starter, indy ? pixel : normalized, "editUvCoordinateSpaceUnsupported");
+    refuse(root, starter,
+        R"({"op":"fitSurfaceTexture","sector":0,"surface":0,"width":64,"height":128,"uvCoordinateSpace":"normalized"})",
+        "editOperationInvalid", sed_agent::kExitUsage);
+    const auto& sector = level.sectors.at(0);
+    const auto adjacent = std::find_if(sector.surfaces.begin() + 1, sector.surfaces.end(), [&](const auto& other) {
+        return std::count_if(other.vertices.begin(), other.vertices.end(), [&](int v) {
+            return std::find(original.vertices.begin(), original.vertices.end(), v) != original.vertices.end();
+        }) == 2;
+    });
+    const auto target = std::distance(sector.surfaces.begin(), adjacent);
+    const auto aligned = apply(root, starter, (indy ? normalized : pixel)
+        + R"(,{"op":"alignSurfaceTexture","sector":0,"surface":)" + std::to_string(target)
+        + R"(,"otherSector":0,"otherSurface":0})");
+    const auto& wall = aligned.sectors.at(0).surfaces.at(target);
+    int shared = 0;
+    for ( std::size_t j = 0; j < wall.vertices.size(); ++j )
+        for ( std::size_t i = 0; i < face.vertices.size(); ++i )
+            if ( face.vertices[i] == wall.vertices[j] )
+            {
+                ++shared;
+                check(near(wall.texVertices[j].u, face.texVertices[i].u)
+                        && near(wall.texVertices[j].v, face.texVertices[i].v), game + " alignment matches shared UVs");
+            }
+    check(shared == 2, game + " alignment uses a complete edge");
+
+    level.sectors = { tetrahedron(sector, false, 971) };
+    level.importedJklSurfaceRefs.clear();
+    level.importedJklCogRowsPresent = false;
+    const auto native = root / ("tetra-" + game + ".sed");
+    saveNative(native, level);
+    const auto moved = apply(root, native, R"({"op":"setVertexPosition","sector":0,"vertex":1,"position":[2.5,0,0]})");
+    check(moved.sectors.at(0).vertices.at(1).x == 2.5 && moved.kind == level.kind,
+        game + " moves a vertex in the native project");
+}
+
 void vertexPosition(const fs::path& root, const sed::Level& starter)
 {
     auto sourceLevel = starter;
@@ -656,6 +709,8 @@ int main()
         const auto starterPath = root / "starter.jkl";
         (void)sed_agent::runCommand("new", { starterPath.string(), "mots" });
         const auto starter = sed::assets::loadFromJKL(starterPath);
+        scenario("DroidWorks face and vertex edits", [&] { missionVertexAndUv(root, false); });
+        scenario("Indy face and vertex edits", [&] { missionVertexAndUv(root, true); });
         scenario("dimension-based texture fit", [&] { fitDimensions(root, starter); });
         scenario("crossed polygon refusal", [&] { crossedFaceRefusal(root, starter); });
         scenario("absolute vertex positioning", [&] { vertexPosition(root, starter); });

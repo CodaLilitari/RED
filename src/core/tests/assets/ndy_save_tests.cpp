@@ -68,10 +68,29 @@ void runNdySaveTests()
         sed::assets::saveToJKL(level, oss);
 
         const std::string saved = oss.str();
-        check(saved.find("BOUNDBOX ") != std::string::npos, "NDY save: writes BOUNDBOX");
-        check(saved.find("CENTER ") != std::string::npos, "NDY save: writes CENTER");
+        {
+            auto full = level;
+            auto& room = full.sectors.front();
+            room.tint = sed::ColorF{ 0.1f, 0.2f, 0.3f, 0.0f };
+            room.sound = "wind.wav";
+            room.thrust = { 1.0, 0.0, 0.0 };
+            room.flags |= sed::SECF_CollideBox;
+            room.collideBox = { 0, 0, 0, 1, 1, 1 };
+            for (bool compact : { false, true })
+            {
+                sed::assets::JklSaveOptions options{};
+                options.compact = compact;
+                const auto text = sed::assets::buildJklExport(full, options).text;
+                check(text.find("TINT\t") != std::string::npos && text.find("SOUND\twind.wav") != std::string::npos
+                        && text.find("THRUST\t") != std::string::npos && text.find("COLLIDEBOX\t") != std::string::npos
+                        && text.find("BOUNDBOX\t") != std::string::npos && text.find("CENTER\t") != std::string::npos,
+                    "NDY sector properties use tab separators accepted by cndtool, including compact output");
+            }
+        }
+        check(saved.find("BOUNDBOX\t") != std::string::npos, "NDY save: writes BOUNDBOX");
+        check(saved.find("CENTER\t") != std::string::npos, "NDY save: writes CENTER");
         check(saved.find("RADIUS ") != std::string::npos, "NDY save: writes RADIUS");
-        check(saved.find("COLLIDEBOX ") == std::string::npos, "NDY save: omits COLLIDEBOX when zero");
+        check(saved.find("COLLIDEBOX") == std::string::npos, "NDY save: omits COLLIDEBOX when zero");
         check(saved.find("AVERAGE LIGHT ") == std::string::npos,
             "NDY save: default black PointLight alpha does not serialize an absent average light");
 
@@ -99,11 +118,11 @@ void runNdySaveTests()
         std::ostringstream activeAtOriginStream;
         sed::assets::saveToJKL(level, activeAtOriginStream);
         const std::string activeAtOrigin = activeAtOriginStream.str();
-        check(activeAtOrigin.find("AVERAGE LIGHT INTENSITY ") != std::string::npos,
+        check(activeAtOrigin.find("AVERAGE LIGHT INTENSITY\t") != std::string::npos,
             "NDY save: active sector light at world origin writes its nonzero RGB");
-        check(activeAtOrigin.find("AVERAGE LIGHT FALLOFF ") != std::string::npos,
+        check(activeAtOrigin.find("AVERAGE LIGHT FALLOFF\t") != std::string::npos,
             "NDY save: active sector light at world origin writes its nonzero falloff pair");
-        check(activeAtOrigin.find("AVERAGE LIGHT POSITION ") == std::string::npos,
+        check(activeAtOrigin.find("AVERAGE LIGHT POSITION") == std::string::npos,
             "NDY save: active sector light at world origin omits the zero position record");
         std::istringstream activeAtOriginInput(activeAtOrigin);
         const sed::Level activeAtOriginReloaded =
@@ -121,9 +140,9 @@ void runNdySaveTests()
         std::ostringstream positionOnlyStream;
         sed::assets::saveToJKL(level, positionOnlyStream);
         const std::string positionOnly = positionOnlyStream.str();
-        check(positionOnly.find("AVERAGE LIGHT POSITION ") != std::string::npos
-                && positionOnly.find("AVERAGE LIGHT INTENSITY ") == std::string::npos
-                && positionOnly.find("AVERAGE LIGHT FALLOFF ") == std::string::npos,
+        check(positionOnly.find("AVERAGE LIGHT POSITION\t") != std::string::npos
+                && positionOnly.find("AVERAGE LIGHT INTENSITY") == std::string::npos
+                && positionOnly.find("AVERAGE LIGHT FALLOFF") == std::string::npos,
             "NDY save: independent position-only average-light parameters round-trip without synthetic fields");
         std::istringstream positionOnlyInput(positionOnly);
         const sed::Level positionOnlyReloaded =

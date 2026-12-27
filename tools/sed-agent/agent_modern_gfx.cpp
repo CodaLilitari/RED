@@ -185,7 +185,7 @@ Json fogAuthorRequestSchema()
     return parseJson(R"JSON({
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RED per-level depth fog (misc/fog.json) authoring request",
-  "description": "Shared fog-author and sed_fog_author request for validating, scaffolding, and evaluating OpenJKDF2-MotS-Fixes misc/fog.json (schemaVersion 1) depth fog profiles.",
+  "description": "Shared fog-author and sed_fog_author request for validating, scaffolding, and evaluating OpenJedaii misc/fog.json (schemaVersion 1) depth fog profiles.",
   "type": "object",
   "additionalProperties": false,
   "properties": {

@@ -22,6 +22,9 @@ void validateEntityAppendSource(const sed::Level& level);
 // Subsequent allocations use the core's constant-time capacity checks.
 void validateAppendIdentitySource(const sed::Level& level);
 
+// Check final placements on the reopened layout, after all topology edits.
+void appendMissionPlacementReview(Json& response, const sed::Level& source, const sed::Level& exported);
+
 // Source-light and Thing operations. The caller owns the isolated
 // transaction and must discard it on error before publishing any output.
 // An optional resolver must use the caller's captured, revision-bound inputs.

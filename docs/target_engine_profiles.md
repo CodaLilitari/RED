@@ -1,13 +1,16 @@
 # Target Engine Profiles, Budget Profiling, and JKWeb/JKZone Bundling
 
-RED supports four authoritative Sith-family target engine profiles so authors can keep retail 1997 compliance where
-required while targeting modern **OpenJKDF2-MotS-Fixes** (desktop) or **JKWeb / JKZone** (WebAssembly / WebGL2) without
-false retail errors or silent runtime overflows.
+RED checks JK and MotS levels against four engine profiles. Retail limits are the default.
+Choose [OpenJedaii](https://github.com/CodaLilitari/OpenJedaii) for the desktop fork or
+JKWeb / JKZone for the browser. The new OpenJedaii name also covers work on other games.
+The profile below describes its JK and MotS budgets only. It does not set limits for
+DroidWorks missions or the separate Indy runtime.
 
 ## Authoritative Engine Profile Table
 
-Canonical profile IDs (and accepted CLI/MCP aliases: `retail`, `jk`, `jkdf2`, `mots`, `openjkdf2`, `mots-fixes`,
-`jkweb`):
+The profile IDs in the table are stable. Use `openjedaii`, `openjkdf2` or `mots-fixes` for the
+desktop profile. Existing JSON consumers still receive `openjkdf2-mots-fixes`. Retail selectors
+include `retail`, `jk`, `jkdf2` and `mots`.
 
 | Limit / Capability | `retail-jk` | `retail-mots` | `openjkdf2-mots-fixes` | `jkweb` |
 | --- | ---: | ---: | ---: | ---: |

@@ -45,7 +45,7 @@ with the GOB reader before it becomes a publishable review.
 1. Choose an explicit exported `.jkl` file. Native `.red`, `.sed`, and `.jed`
    documents must be exported first.
 2. Set the level filename inside the package, episode title and type, optional target engine profile (`Retail (default)`,
-   `Retail JK`, `Retail MotS`, `OpenJKDF2-MotS-Fixes`, or `JKWeb / JKZone`), and GOB/GOO format. These are ordinary
+   `Retail JK`, `Retail MotS`, `OpenJedaii`, or `JKWeb / JKZone`), and GOB/GOO format. These are ordinary
    controls; no request JSON is required. Selecting `JKWeb / JKZone` checks the chosen output filename against the 10
    reserved retail episode names, the 31-character basename rule, `HOST_TYPES`, and the 1 GiB map cap.
 3. Add the GOB/GOO archives used to resolve references. Mark stock archives in the

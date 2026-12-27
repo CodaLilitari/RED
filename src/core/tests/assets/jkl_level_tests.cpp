@@ -959,7 +959,7 @@ void runJklLevelTests()
 
             std::ostringstream exported;
             sed::assets::saveToJKL(absent, exported);
-            check(exported.str().find("TINT ") == std::string::npos,
+            check(exported.str().find("TINT") == std::string::npos,
                 "IJIM sector tint: absent TINT is not synthesized on export");
         }
 
@@ -978,7 +978,7 @@ void runJklLevelTests()
                 "IJIM sector tint: explicit RGB preserves fixed wire values");
             std::ostringstream exported;
             sed::assets::saveToJKL(explicitTint, exported);
-            check(exported.str().find("TINT 0.00000010 0.00000000 0.00000000")
+            check(exported.str().find("TINT\t0.00000010 0.00000000 0.00000000")
                     != std::string::npos,
                 "IJIM sector tint: explicit small RGB remains serialized");
         }

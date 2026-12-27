@@ -10924,7 +10924,8 @@ void runEngineExportOptionsTests()
         const std::filesystem::path& target,
         const bool chosenClamp,
         bool& defaultClamp,
-        bool& contractValid) -> bool
+        bool& contractValid,
+        std::optional<bool> omitIndyPvs = std::nullopt) -> bool
     {
         bool pickerSeen = false;
         bool nativePickerValid = false;
@@ -11020,6 +11021,11 @@ void runEngineExportOptionsTests()
                     && clamp->toolTip()
                         == QStringLiteral(
                             "Clamp exported surface extra light to [-1, 1]. Clear to preserve authored values outside this range.");
+                auto* pvs = options->findChild<QCheckBox*>(QStringLiteral("engineExportOmitIndyPvs"));
+                contractValid = contractValid && (omitIndyPvs.has_value() == (pvs != nullptr))
+                    && (!pvs || !pvs->isChecked());
+                if (pvs)
+                    pvs->setChecked(omitIndyPvs.value_or(false));
                 clamp->setChecked(chosenClamp);
                 if (auto* exportButton = options->findChild<QPushButton*>(
                         QStringLiteral("engineExportOptionsExport")))
@@ -11163,6 +11169,31 @@ void runEngineExportOptionsTests()
             && closeColor(
                 liveAfterCapture,
                 ColorF{-40.0f, -41.0f, -42.0f, 0.19f});
+    }
+    if (exportRootDirectory.isValid())
+    {
+        const std::filesystem::path root(exportRootDirectory.path().toStdWString());
+        MainWindow indyWindow{};
+        indyWindow.setAttribute(Qt::WA_DontShowOnScreen);
+        indyWindow.setRecoveryDirectoryForTest(root / "indy-visibility");
+        auto state = makeSurfaceState();
+        std::ostringstream original;
+        assets::saveToJKL(state.level, original);
+        std::istringstream input(original.str() + "\nSECTION: PVS\nPVS size: 4\n0x01020304\n0x0\n");
+        state.level = assets::loadFromJKL(input);
+        indyWindow.setDocumentStateForTest(std::move(state));
+        for (const bool omit : {true, false})
+        {
+            const auto path = root / (omit ? "without-pvs.ndy" : "with-pvs.ndy");
+            bool clamp = false;
+            bool valid = false;
+            const bool seen = driveRuntimePicker(indyWindow, path, true, clamp, valid, omit);
+            const auto kept = [](const Level& level) { return level.retainedJklUnknownSections.size() == 1; };
+            check(seen && valid && std::filesystem::is_regular_file(path)
+                    && kept(assets::loadFromJKL(path)) == !omit
+                    && kept(indyWindow.documentStateForTest().level),
+                "main_window Indy PVS omission is explicit per export and leaves the project unchanged");
+        }
     }
     check(pickerDefaultsAndContract,
         "main_window engine export picker defaults Clamp extra light on with its exact label and RGB-range tooltip");

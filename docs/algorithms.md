@@ -3058,15 +3058,37 @@ Editor projects persist extras in the optional JED `SEC: EXPORTBUFFERS` section.
 as `declared capacity - parsed required records`, so a deliberately small, zero, or large allowance survives a
 native load/save round trip exactly, including an IJIM Materials value that must be repaired before runtime export.
 
+### Appending rooms in imported missions
+
+A DroidWorks JKL or Infernal Machine NDY can carry numerical references to world slots even
+when no visible face seems to use them. The export pass verifies the retained sector prefix
+and its corner counts. It maps appended rooms onto the existing vertex list, adding missing
+points at the end. New portal pairs get fresh slots and reciprocal indices. A changed corner
+that shares a UV slot gets a separate mapping. Equal appended UVs can share a slot. A face
+without a material can keep an absent texture index. Unchanged records retain their order.
+
+For a proposed convex room, a separating face can rule out overlap with a remote imported
+room even when the old room has a nonplanar face. Every old vertex must lie strictly outside
+that half-space by more than the tolerance. The old room still undergoes structural checks.
+A source archive can supply typed COG declarations for the reference check on an isolated
+copy. A dangling reference that would acquire a target blocks the append.
+
+Geometry edits cannot reuse an imported Indy visibility table. See
+[visibility and layout](indy.md#visibility-and-layout) for the export choices.
+[NDY sector parsing in Urgon](https://github.com/smlu/Urgon/blob/35b98178787c33957886d701f31e3a86ee0a8fd3/libraries/libim/content/asset/world/impl/serialization/ndy/ndy_section_sectors.cpp#L44-L114)
+uses a tab to separate optional sector keys from their values. Keep that boundary, spaces
+inside compound keys and the raw PVS body when compacting text.
+
 ### JKL/NDY presentation options
 
 The JKL/NDY Export and Export As actions first use Qt's native `QFileDialog` for
 path selection. After a matching runtime path is accepted, a separate modal Qt
 `QDialog` presents Include lights, Include layers, Compact output, Clamp extra
-light, Weld nearby vertices, and Max distance. The options dialog has only its
+light, Weld nearby vertices, and Max distance. NDY projects with a visibility table
+also offer **Omit Indy PVS**, initially unchecked on each export. The dialog has only its
 title and close controls in the window frame, plus explicit **Export** and
 **Cancel** buttons. It is fixed-size after its controls are laid out, hides
-minimize and maximize controls, stacks the four independent options vertically,
+minimize and maximize controls, stacks the independent options vertically,
 and keeps Weld nearby vertices with Max distance as the only horizontal control
 pair. The native chooser keeps its standard path, filter,
 overwrite, and recent-location behavior. Ordinary Open/Save actions (including

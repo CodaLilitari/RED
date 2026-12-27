@@ -44,6 +44,26 @@ The same operations are available through RED's [MCP interface](agent_workflow.m
 MATs, CMPs and part paint, use [Coda Prism](prism.md#for-agents). A material review copy carries
 no mission edits.
 
+## Rooms and player starts
+
+Use `red-agent new room.jkl droidworks` for a standalone room. It starts with a walkplayer in
+slot 0. Inspect Thing indices before editing an existing mission. A new room needs floor and wall
+materials, lighting and a route into the mission. Use
+[the geometry and material operations](agent_design.md#geometry-material-uv-and-vertex-light)
+to build it. DroidWorks uses texel coordinates and mono vertex light. For example,
+`{"op":"fitSurfaceTexture","sector":0,"surface":0,"width":64,"height":128}` fits a 64 by 128
+texture to a face. Use the dimensions of the actual MAT.
+
+To move an existing start, supply its Thing index, destination sector and a position strictly
+inside that sector with `setThingPosition`. Check collisions, the spawn height, scripted paths and
+the direction of view. Watch for `missionNoPortalRoute` in `missionPlacement` if the new room
+has no route from the original position.
+
+If the editor cannot determine whether adding a room would give a script parameter a new target,
+attach the corresponding GOB as a hash-checked `resourceArchives` entry. For Deployment this lets
+RED read the declaration of the floor reference in `dx_deployment.cog`. A real reference that
+would acquire a new target still blocks the edit.
+
 ## Resource lookup
 
 RED searches the usual project folders, then also recognizes the game's `mission` and `parts`
@@ -87,7 +107,19 @@ A separate comparison checked every byte of the 34 notice rows after both edit p
 the level comparison with the three game GOBs mounted also preserved the sound lists and COG
 argument counts. Only the requested gravity field changed in level data.
 
-This check covers those inputs and operations. It does not establish that arbitrary topology,
-resource or script changes play correctly. Check reference targets after structural changes.
-The [acceptance matrix](capability_matrix.md) tracks editor and actual-game checks separately.
+Separate tests changed a material, texel coordinates and light in each mission, then exercised
+room construction in a second copy. Adding, translating and texturing a box preserved 391,254
+original data rows across the 15 maps. Each pair of direct and native exports matched byte for
+byte with the same dependency settings. Deployment used the matching disc archive to check COG
+arguments, with `resolveExportDependencies` set to `false` for document-only export counts.
+
+In a private [OpenJedaii](https://github.com/CodaLilitari/OpenJedaii) test of Incline, the
+native export loaded with the requested gravity of 5.25. A second copy moved the player to a
+new room. It started in sector 137 and moved 0.95 world units there on input. In a separate
+[Prism material check](prism.md#review-the-result), replacing one indexed texture changed
+216,399 pixels in a 640 by 480 view. Restoring the file reproduced the initial image hash.
+
+Check reference targets and mission objectives after structural changes. These observations cover
+the OpenJedaii test engine. Full playthroughs and the original executable remain unverified.
+The [acceptance matrix](capability_matrix.md) tracks editor and game checks separately.
 No game files are distributed here.

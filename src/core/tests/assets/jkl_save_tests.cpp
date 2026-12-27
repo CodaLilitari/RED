@@ -383,7 +383,7 @@ ParsedJklGeometry parseJklGeometry(const std::string& text)
             }
         }
 
-        constexpr std::string_view kBoundBox = "BOUNDBOX ";
+        constexpr std::string_view kBoundBox = "BOUNDBOX";
         if (line.rfind(kBoundBox, 0) == 0)
         {
             std::istringstream boundsInput(line.substr(kBoundBox.size()));
@@ -393,7 +393,7 @@ ParsedJklGeometry parseJklGeometry(const std::string& text)
             parsed.sectorBounds.push_back(bounds);
         }
 
-        constexpr std::string_view kCollideBox = "COLLIDEBOX ";
+        constexpr std::string_view kCollideBox = "COLLIDEBOX";
         if (line.rfind(kCollideBox, 0) == 0)
         {
             std::istringstream collideInput(line.substr(kCollideBox.size()));
@@ -403,7 +403,7 @@ ParsedJklGeometry parseJklGeometry(const std::string& text)
             parsed.sectorCollideBoxes.push_back(bounds);
         }
 
-        constexpr std::string_view kCenter = "CENTER ";
+        constexpr std::string_view kCenter = "CENTER";
         if (line.rfind(kCenter, 0) == 0)
         {
             std::istringstream centerInput(line.substr(kCenter.size()));
@@ -1200,7 +1200,7 @@ void runJklSaveTests()
         std::ostringstream absentOutput;
         sed::assets::saveToJKL(level, absentOutput);
         const std::string absentText = absentOutput.str();
-        check(absentText.find("TINT ") == std::string::npos,
+        check(absentText.find("TINT") == std::string::npos,
             "JKL save IJIM tint: all-zero tint is omitted");
 
         sed::assets::JklLoadOptions loadOptions{};
@@ -1219,7 +1219,7 @@ void runJklSaveTests()
         std::ostringstream explicitOutput;
         sed::assets::saveToJKL(level, explicitOutput);
         const std::string explicitText = explicitOutput.str();
-        check(explicitText.find("TINT 0.00000010 0.00000000 0.00000000")
+        check(explicitText.find("TINT\t0.00000010 0.00000000 0.00000000")
                 != std::string::npos,
             "JKL save IJIM tint: explicit small RGB is serialized");
 
@@ -3046,6 +3046,35 @@ END
                 "DroidWorks JKL: a new script sound adds a preload");
         }
 
+        // A changed UV is local to a corner. When two corners share a
+        // wire slot, even an edit to the first one must not move the other.
+        for (const auto kind : { sed::ProjectType::DroidWorks, sed::ProjectType::IJIM })
+        {
+            auto shared = makeUvBoundaryLevel(kind);
+            shared.uvCoordinateSpace = kind == sed::ProjectType::IJIM
+                ? sed::UvCoordinateSpace::Normalized : sed::UvCoordinateSpace::TexturePixels;
+            auto& tex = shared.sectors[0].surfaces[0].texVertices;
+            tex[1] = tex[0];
+            std::istringstream seed(sed::assets::buildJklExport(shared).text);
+            auto split = sed::assets::loadFromJKL(seed);
+            const auto before = split.importedGeoTexVertexIndices.at(0).at(0);
+            check(before.at(0) == before.at(1), "mission UV fixture shares an imported slot");
+            const auto count = split.importedGeoWorldTexVertices.size();
+            split.sectors[0].surfaces[0].texVertices[0].u = -0.5f;
+            const auto edited = sed::assets::buildJklExport(split);
+            std::istringstream splitInput(edited.text);
+            const auto after = sed::assets::loadFromJKL(splitInput);
+            const auto& indices = after.importedGeoTexVertexIndices.at(0).at(0);
+            check(!edited.geoResourceRenumbered && after.importedGeoWorldTexVertices.size() == count + 1
+                    && indices.at(0) == static_cast<std::int32_t>(count)
+                    && indices.at(1) == before.at(1) && indices.at(2) == before.at(2)
+                    && after.sectors[0].surfaces[0].texVertices[0].u == -0.5f
+                    && after.sectors[0].surfaces[0].texVertices[1].u == 0.0f,
+                "mission UV: split a shared slot without renumbering unchanged corners");
+            check(sed::assets::buildJklExport(after).text == edited.text,
+                "mission UV: a second save creates no additional slots");
+        }
+
         // Retail portals with no material store -1 texture references and
         // retain per-corner light values independently from the UV register.
         auto portal = replace("0: 0 0x0 0x0 0 3 3 -1 0 3 0,0 1,1 2,2 1 1 1",
@@ -3062,6 +3091,21 @@ END
         check(face.texVertices.front().color.a == port.sectors.front().surfaces.front().texVertices.front().color.a
                 && face.texVertices[1].color.a == port.sectors.front().surfaces.front().texVertices[1].color.a,
             "DroidWorks JKL: corner intensities survive export without four-place rounding");
+
+        auto textured = port;
+        auto& wall = textured.sectors.front().surfaces.front();
+        wall.nMat = 0;
+        wall.material = textured.materials.at(0);
+        wall.texVertices[1].u = 0.5f;
+        const auto firstMap = sed::assets::buildJklExport(textured);
+        std::istringstream firstInput(firstMap.text);
+        const auto firstLevel = sed::assets::loadFromJKL(firstInput);
+        const auto& slotsAfter = firstLevel.importedGeoTexVertexIndices.at(0).at(0);
+        check(!firstMap.geoResourceRenumbered && slotsAfter[0] >= 0
+                && slotsAfter[0] == slotsAfter[2] && slotsAfter[1] != slotsAfter[0]
+                && firstLevel.importedGeoWorldTexVertices.size() == port.importedGeoWorldTexVertices.size() + 2
+                && firstLevel.sectors[0].surfaces[0].texVertices[1].color.a == face.texVertices[1].color.a,
+            "mission UV: assign missing texture slots once without replacing the imported table or lights");
 
         // The retail writer uses different bounds, normals, and ordering
         // than RED. An unrelated edit must not quietly replace those records.
@@ -3088,6 +3132,22 @@ END
                 && close(metrics.sectorCenters[0].x, 0.502) && intact.text.find("RADIUS 0.75015") != std::string::npos
                 && intact.text.find("VERTICES 9\n0: 7\n1: ") != std::string::npos,
             "DroidWorks JKL: preserve retail sector vertex order, bounds and collision for unchanged geometry");
+        {
+            auto enlarged = room;
+            auto second = enlarged.sectors[0];
+            second.id = 3182;
+            for ( auto& v : second.vertices )
+                v.x += 3;
+            enlarged.sectors.push_back(std::move(second));
+            const auto added = sed::assets::buildJklExport(enlarged);
+            const auto preserved = parseJklGeometry(added.text);
+            check(!added.geoResourceRenumbered && preserved.sectorCenters.size() == 2
+                    && close(preserved.sectorCenters[0].x, 0.502)
+                    && added.text.find("VERTICES 9\n0: 7\n1: ") != std::string::npos
+                    && added.geoVertexIndices.at(0) == room.importedGeoVertexIndices[0]
+                    && added.geoSurfaceIndices.at(0) == room.importedGeoSurfaceIndices[0],
+                "DroidWorks JKL: appending an unrelated room preserves authored vertex order, slots and bounds");
+        }
         room.sectors[0].collideBox.y2 = 0.95;
         const auto authored = parseJklGeometry(sed::assets::buildJklExport(room).text);
         check(authored.sectorCollideBoxes.size() == 1 && authored.sectorCollideBoxes[0].y2 <= 0.25,
@@ -3114,6 +3174,36 @@ END
         check(retained.adjoinDistances == std::vector<double>{ 8.25, 4.75 }
                 && !retained.surfaceNormals.empty() && close(retained.surfaceNormals.front().x, 0.00002),
             "DroidWorks JKL: preserve authored portal distances and normals without recomputing them");
+        {
+            auto enlarged = tuning;
+            const auto extraBox = makeBoxSectorLevel(sed::ProjectType::DroidWorks, 1, 1, 1);
+            for ( int n = 0; n < 2; ++n )
+            {
+                auto extra = extraBox.sectors[0];
+                extra.id = 3190 + n;
+                for ( auto& v : extra.vertices )
+                    v.x += 6 + n;
+                enlarged.sectors.push_back(std::move(extra));
+            }
+            const auto firstNew = static_cast<std::int32_t>(tuning.sectors.size());
+            enlarged.sectors[firstNew].surfaces[5].adjoin = sed::SurfaceRef{ firstNew + 1, 4 };
+            enlarged.sectors[firstNew + 1].surfaces[4].adjoin = sed::SurfaceRef{ firstNew, 5 };
+            const auto added = sed::assets::buildJklExport(enlarged);
+            const auto distances = parseJklGeometry(added.text).adjoinDistances;
+            check(!added.geoResourceRenumbered && distances.size() == 4
+                    && distances[0] == 8.25 && distances[1] == 4.75
+                    && added.geoAdjoinMirrors == std::vector<std::int32_t>{ 1, 0, 3, 2 }
+                    && added.geoAdjoinIndices.at(firstNew).at(5) == 2
+                    && added.geoAdjoinIndices.at(firstNew + 1).at(4) == 3,
+                "DroidWorks JKL: an appended portal pair preserves the original pair slots and distances");
+            std::istringstream reload(added.text);
+            const auto reopened = sed::assets::loadFromJKL(reload);
+            const auto again = sed::assets::buildJklExport(reopened);
+            check(!again.geoResourceRenumbered && again.geoAdjoinIndices == added.geoAdjoinIndices
+                    && again.geoWorldVertices.size() == added.geoWorldVertices.size()
+                    && again.geoWorldTexVertices.size() == added.geoWorldTexVertices.size(),
+                "DroidWorks JKL: appended slots stay stable on a second export");
+        }
         auto grouped = tunedPort;
         const auto first = grouped.find("0: 0.00002 0 1\n");
         grouped.erase(first, grouped.find('\n', first) + 1 - first);
@@ -3328,6 +3418,14 @@ PVS size: 4
                 && text.find("0: 2\n1: 0\n2: 1") != std::string::npos
                 && text.find("0x01020304") != std::string::npos,
             "Indy NDY: retain grouped normals, sector vertices and PVS");
+        sed::assets::JklSaveOptions small{};
+        small.compact = true;
+        const auto compact = sed::assets::buildJklExport(edited, small).text;
+        check(compact.find("PVS size: 4\n0x01020304\n0x0\n") != std::string::npos
+                && compact.find("WORLD GRAVITY\t") != std::string::npos
+                && compact.find("WORLD TEXTURE VERTICES\t") != std::string::npos
+                && compact.find("AMBIENT LIGHT\t") != std::string::npos,
+            "Indy NDY: compact preserves the PVS and compound CND conversion keys");
         std::istringstream reload(text);
         const auto copy = sed::assets::loadFromJKL(reload);
         check(copy.header.gravity == 5.25 && copy.templates.size() == 2 && copy.materials == edited.materials
@@ -3350,6 +3448,20 @@ PVS size: 4
                 && reviewed.text.find("unrelated.wav") == std::string::npos
                 && reviewed.buffers.sounds.total == 6,
             "Indy NDY: mounting inventory keeps spaced MAT names and adds no unrelated script defaults");
+        {
+            auto stale = edited;
+            stale.sectors[0].vertices[0].x += 0.25;
+            bool refused = false;
+            try
+            {
+                (void)sed::assets::buildJklExport(stale);
+            }
+            catch ( const std::runtime_error& error )
+            {
+                refused = std::string(error.what()).find("PVS") != std::string::npos;
+            }
+            check(refused, "Indy NDY: refuse a stale visibility table after a geometry edit");
+        }
         edited.sectors[0].surfaces[0].extraLight.r = 4.0f;
         const auto changed = sed::assets::buildJklExport(edited);
         std::istringstream changedInput(changed.text);
@@ -3974,10 +4086,10 @@ PVS size: 4
         sed::assets::saveToJKL(level, oss);
 
         const std::string saved = oss.str();
-        check(saved.find("BOUNDBOX ") != std::string::npos, "JKL save IJIM: writes BOUNDBOX");
-        check(saved.find("CENTER ") != std::string::npos, "JKL save IJIM: writes CENTER");
+        check(saved.find("BOUNDBOX\t") != std::string::npos, "JKL save IJIM: writes BOUNDBOX");
+        check(saved.find("CENTER\t") != std::string::npos, "JKL save IJIM: writes CENTER");
         check(saved.find("RADIUS ") != std::string::npos, "JKL save IJIM: writes RADIUS");
-        check(saved.find("COLLIDEBOX ") == std::string::npos, "JKL save IJIM: omits COLLIDEBOX when zero");
+        check(saved.find("COLLIDEBOX") == std::string::npos, "JKL save IJIM: omits COLLIDEBOX when zero");
 
         std::istringstream iss(saved);
         sed::assets::JklLoadOptions opts{};
@@ -4642,7 +4754,9 @@ PVS size: 4
                 && compactText.find("-1234.5") != std::string::npos
                 && (projectType == sed::ProjectType::IJIM
                     || compactText.find("PERSPECTIVE\tDISTANCE\t123\n") != std::string::npos)
-                && compactText.find("HORIZON\tSKY\tOFFSET\t-0\t-1234.5\n") != std::string::npos,
+                && compactText.find(projectType == sed::ProjectType::IJIM
+                    ? "HORIZON SKY OFFSET\t-0\t-1234.5\n"
+                    : "HORIZON\tSKY\tOFFSET\t-0\t-1234.5\n") != std::string::npos,
             "JKL compact export uses shortest exponent, integer, negative, and signed-zero spellings");
         check(compactText.find("#Num") == std::string::npos
                 && compactText.find("#Name:") == std::string::npos
@@ -4754,7 +4868,17 @@ PVS size: 4
                 // fixture; their spaces are data rather than separators.
                 const bool opaqueLayerText = trimmed == "Main Layer"
                 || trimmed == "user lvis 0.015";
-                if (!opaqueLayerText)
+                // Indy uses compound keys such as WORLD TEXTURE VERTICES.
+                // These words form one key, and the value follows one tab.
+                const auto keyEnd = trimmed.find('\t');
+                const bool indyKey = projectType == sed::ProjectType::IJIM
+                    && keyEnd != std::string::npos && keyEnd > 0 && trimmed[keyEnd - 1] != ' '
+                    && trimmed.find(' ', keyEnd) == std::string::npos
+                    && (upper.starts_with("WORLD ") || upper.starts_with("EDITOR ")
+                        || upper.starts_with("CEILING ") || upper.starts_with("HORIZON ")
+                        || upper.starts_with("AVERAGE LIGHT ") || upper.starts_with("AMBIENT LIGHT")
+                        || upper.starts_with("EXTRA LIGHT") || upper.starts_with("LOD DISTANCES"));
+                if (!opaqueLayerText && !indyKey)
                 {
                     compactSeparators = false;
                 }

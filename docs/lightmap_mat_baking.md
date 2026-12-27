@@ -4,7 +4,7 @@ This document describes two coupled lighting pipelines in `sed_core`, `red-agent
 
 1. **JKDF2 Extended RGB & `ARCHLIGHTING` Pipeline** — full authoring, ray-GI baking, software preview, `.sed`
    persistence, and `VERSION 1` JKL round-trip for JKDF2 levels with `Level::extendedRgbLightingForJk = true`
-   (targeting OpenJKDF2 / OpenJKDF2-MotS-Fixes, where `sithSurface.c`, `sithRender.c`, and `sithArchLighting.c`
+   (targeting OpenJKDF2 / OpenJedaii, where `sithSurface.c`, `sithRender.c`, and `sithArchLighting.c`
    consume 4-channel `mono R G B` rows and `Section: ARCHLIGHTING` on `0x8` `LEVELGEO` 3DO Things even in JKDF2
    mode).
 2. **Per-Surface Ray-Traced Lightmap-to-MAT Baking (`LIGHT-03`)** — baking per-texel direct illumination (including

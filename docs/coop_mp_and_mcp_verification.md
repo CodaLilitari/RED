@@ -2,7 +2,7 @@
 
 RED provides three portable, read-only audits/planners in `sed_core` (exposed through `red-agent`, `red-mcp`,
 `tools/engine-capture/openjkdf2_mcp_bridge.py`, and **Tools > Engine Capture…**), plus one safe opt-in patch operation
-(`repairCoopReadiness`) for preparing Jedi Knight and Mysteries of the Sith levels for **OpenJKDF2-MotS-Fixes** Online
+(`repairCoopReadiness`) for preparing Jedi Knight and Mysteries of the Sith levels for **OpenJedaii** Online
 SP Co-op, **JKWeb** 32-player lobbies, and automated OpenJKDF2 MCP 1.3.0 visual verification.
 
 All checks are deterministic, Qt-free in `src/core`, and static/structural unless paired with an actual engine run via
@@ -10,7 +10,7 @@ the OpenJKDF2 MCP bridge. Static audits never certify live gameplay acceptance o
 
 ## 1. Engine-Exact Online SP Co-op Audit (`coop-audit` / `sed_coop_audit`)
 
-`auditCoopReadiness` (`src/core/include/sed/level/coop_audit.hpp`) reproduces the exact rules from OpenJKDF2-MotS-Fixes
+`auditCoopReadiness` (`src/core/include/sed/level/coop_audit.hpp`) reproduces the exact rules from OpenJedaii
 `src/Gameplay/jkCoop.c` and `src/World/sithThing.c`:
 
 - **Episode & `"JKCP"` Thing-Flag Sync Hygiene**:

@@ -464,7 +464,7 @@ pickups on one spot. See [Player view audit](player_view_audit.md) for its setti
 
 ## Level fog
 
-`red-agent fog-check level.jkl fog.json` reads a `misc\fog.json` by the rules of the OpenJKDF2-MotS-Fixes engine and
+`red-agent fog-check level.jkl fog.json` reads a `misc\fog.json` by the rules of the OpenJedaii engine and
 reports what the level gets from it. That engine skips what it cannot use without a message, so a file can look right
 and do nothing. See [Level fog](level_fog.md).
 

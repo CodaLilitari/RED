@@ -1056,7 +1056,7 @@ Json createLevelTool(const Json& arguments, std::vector<std::string> args, bool&
         if ( !sed_agent::isNewLevelKind(kind) )
         {
             isError = true;
-            return policyErrorPayload("invalidArguments", "sed_new kind must be jk, jkdf2, mots or droidworks");
+            return policyErrorPayload("invalidArguments", "sed_new kind must be jk, jkdf2, mots, droidworks, ijim or indy");
         }
         args.push_back(kind);
     }
@@ -2672,7 +2672,7 @@ Json toolCatalog()
         std::move(modelApply)));
     tools.array.push_back(tool("sed_discover", "Discover command, patch, dependency or package schemas, or inspect using the legacy path-only form.",
         schema({}, { "path", "topic" })));
-    tools.array.push_back(tool("sed_query", "Query saved level collections, JK/MotS thingCensus groups, thingModelSector extents, the renderBudget audit of frame and map capacity (runtimeProfile defaults to retail, also accepts openjkdf2-mots-fixes and jkweb), the thingLights audit of which placed Things get one of the engine's 32 light places in a frame, portalRoutes structural closures and progressionRoutes abilities, gates and softlocks.",
+    tools.array.push_back(tool("sed_query", "Query saved level collections, JK/MotS thingCensus groups, thingModelSector extents, the renderBudget audit of frame and map capacity (runtimeProfile defaults to retail, also accepts openjedaii, openjkdf2-mots-fixes and jkweb), the thingLights audit of which placed Things get one of the engine's 32 light places in a frame, portalRoutes structural closures and progressionRoutes abilities, gates and softlocks.",
         schema({ "path", "request" }, { "path", "request" })));
     tools.array.push_back(tool("sed_select", "Geometry-bound spatial selection (agent select).",
         schema({ "path", "request" }, { "path", "request" })));
@@ -2721,7 +2721,7 @@ Json toolCatalog()
         patchSchema({ "path", "request" }, { "path", "request" })));
     tools.array.push_back(tool("sed_apply", "Apply a reviewed patch to a new file; never overwrites (agent apply).",
         patchSchema({ "path", "request", "output" }, { "path", "request", "output", "expectedOutputSha256", "operationId" })));
-    tools.array.push_back(tool("sed_new", "Create a new level scaffold at a new path (agent new).",
+    tools.array.push_back(tool("sed_new", "Create a JK, MotS, DroidWorks or Indy (ijim) level scaffold at a new path. Use .ndy or .sed for Indy.",
         schema({ "output" }, { "output", "kind", "request", "operationId" })));
     tools.array.push_back(tool("sed_convert", "Convert a level to a new .jkl/.ndy/.sed/.jed file (agent convert).",
         schema({ "path", "output" }, { "path", "output", "expectedOutputSha256", "stripDoNotExport", "operationId" })));
@@ -2745,9 +2745,9 @@ Json toolCatalog()
         schema({ "path" }, { "path", "request" })));
     tools.array.push_back(tool("sed_ride_audit", "Check whether a level can be ridden with RED's swoop: openings, ground, faces that let players fall out, starts and parked bikes; with request.route {points|things|sectors, closed?} also ride the lap and report ledges, low ceilings, narrow places and missing ways (agent ride-audit). The request's fields are under sed_schema topic ride-audit.",
         schema({ "path" }, { "path", "request" })));
-    tools.array.push_back(tool("sed_fog_check", "Read a fog.json the way the OpenJKDF2-MotS-Fixes engine reads it and check it against a JK or MotS level: what the engine drops without a message, sector entries past the level's last sector, the fog each sector gets, portals where fog changes, and the fog at chosen places (agent fog-check). 'fog' is the fog.json; request fields are under sed_schema topic fog-check.",
+    tools.array.push_back(tool("sed_fog_check", "Read a fog.json the way the OpenJedaii engine reads it and check it against a JK or MotS level: what the engine drops without a message, sector entries past the level's last sector, the fog each sector gets, portals where fog changes, and the fog at chosen places (agent fog-check). 'fog' is the fog.json; request fields are under sed_schema topic fog-check.",
         schema({ "path", "fog" }, { "path", "fog", "request" })));
-    tools.array.push_back(tool("sed_fog_profile", "Build a level's fog for the OpenJKDF2-MotS-Fixes engine from typed fields, sector lists or editor layers, into a new fog.json or merged into an existing one; plan without output, or publish a fresh .json with the reviewed expectedOutputSha256 (agent fog-profile). Request fields are under sed_schema topic fog-profile.",
+    tools.array.push_back(tool("sed_fog_profile", "Build a level's fog for the OpenJedaii engine from typed fields, sector lists or editor layers, into a new fog.json or merged into an existing one; plan without output, or publish a fresh .json with the reviewed expectedOutputSha256 (agent fog-profile). Request fields are under sed_schema topic fog-profile.",
         schema({ "path", "request" }, { "path", "request", "output", "expectedOutputSha256", "operationId" })));
     tools.array.push_back(tool("sed_coop_audit", "Audit a JK or MotS level against OpenJKDF2 Online SP Co-op rules (episode TYPE 1, NOEASY/NOMED/NOHARD hygiene, sithThing_AddSharedStarts 32p ring, jkCoop_FindSafeRespawnSpot 0.22u ring + 0.20u floor ray, boss HP scaling, quest/goal bins & MotS 120..140 collision, stranding softlocks, and friendly -1 kill hazards) (agent coop-audit).",
         schema({ "path" }, { "path", "request" })));
@@ -2864,11 +2864,11 @@ Json toolCatalog()
         schema({ "path", "output" }, { "path", "request", "output", "operationId" })));
     auto engineBudget = schema({ "path" }, { "path", "request", "output", "operationId" });
     engineBudget.object.at("properties").set("request", sed_agent::engineBudgetRequestSchema());
-    tools.array.push_back(tool("sed_engine_budget_audit", "Audit target engine budgets (retail / openjkdf2-mots-fixes / jkweb): STD3D_MAX_TEXTURES = 4096 resident mip slots, WebGL2/WASM VRAM + RAM, 8,192-tri GL flush splits, unique-MAT drawcalls, and optional top-down 2D heatmap PNG (agent engine-budget-audit).",
+    tools.array.push_back(tool("sed_engine_budget_audit", "Audit target engine budgets (retail / openjedaii / jkweb): STD3D_MAX_TEXTURES = 4096 resident mip slots, WebGL2/WASM VRAM + RAM, 8,192-tri GL flush splits, unique-MAT drawcalls, and optional top-down 2D heatmap PNG (agent engine-budget-audit).",
         std::move(engineBudget)));
     auto jkwebBundle = schema({ "request" }, { "path", "request", "output", "operationId" });
     jkwebBundle.object.at("properties").set("request", sed_agent::jkWebBundleRequestSchema());
-    tools.array.push_back(tool("sed_jkweb_bundle", "Validate and build JKWeb/JKZone or OpenJKDF2-MotS-Fixes episode archives (.gob/.goo) and -path mod packs (reserved retail names, HOST_TYPES, cogstrings.uni, MOD_RESOURCE_DIRS, fog.json/jkgm handling, models.dat/sabers.dat merge, 1 MiB deflate P2P estimates) (agent jkweb-bundle).",
+    tools.array.push_back(tool("sed_jkweb_bundle", "Validate and build JKWeb/JKZone or OpenJedaii episode archives (.gob/.goo) and -path mod packs (reserved retail names, HOST_TYPES, cogstrings.uni, MOD_RESOURCE_DIRS, fog.json/jkgm handling, models.dat/sabers.dat merge, 1 MiB deflate P2P estimates) (agent jkweb-bundle).",
         std::move(jkwebBundle)));
     tools.array.push_back(tool("sed_model_lint", "Audit selected native 3DO models (including optional deep Parsec checks) and loose MAT dependencies (agent model-lint).",
         schema({ "paths" }, { "paths", "checkMaterials", "parsec" })));
@@ -2971,7 +2971,7 @@ Json toolCatalog()
         std::move(matCreate)));
     auto fogAuthor = schema({ "request" }, { "request", "output", "operationId" });
     fogAuthor.object.at("properties").set("request", sed_agent::fogAuthorRequestSchema());
-    tools.array.push_back(tool("sed_fog_author", "Validate, scaffold, and evaluate OpenJKDF2-MotS-Fixes per-level depth fog (misc/fog.json, schemaVersion 1) with optional create-only JSON publication (agent fog-author).",
+    tools.array.push_back(tool("sed_fog_author", "Validate, scaffold, and evaluate OpenJedaii per-level depth fog (misc/fog.json, schemaVersion 1) with optional create-only JSON publication (agent fog-author).",
         std::move(fogAuthor)));
     auto jkgmPbr = schema({ "request" }, { "request", "output", "operationId" });
     jkgmPbr.object.at("properties").set("request", sed_agent::jkgmPbrRequestSchema());

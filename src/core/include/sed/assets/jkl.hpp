@@ -182,6 +182,11 @@ void saveToJKL(const Level& level, const std::filesystem::path& path);
 void saveToJKL(const Level& level, std::ostream& out, const JklSaveOptions& options);
 void saveToJKL(const Level& level, const std::filesystem::path& path, const JklSaveOptions& options);
 
+/** Indy visibility uses adjoin slots and sector offsets tied to the imported layout. */
+bool hasIndyPvs(const Level& level);
+/** Remove exactly one verified visibility section in memory. Returns the removed byte count. */
+std::size_t removeIndyPvs(Level& level);
+
 /** Lowercase hex SHA-256 of JKL/NDY source text (exported for tests/tooling). */
 std::string jklSourceSha256Hex(std::string_view text);
 

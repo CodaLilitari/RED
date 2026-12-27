@@ -7,6 +7,11 @@ bytes from the writer under test during an ordinary test run. Focused core tests
 also cover normalized V2/V3 and MotS arch-lighting V3/V4 behavior; those newer
 profiles do not replace this V1 golden corpus.
 
+The expected IJIM text uses a tab between each of `TINT`, `BOUNDBOX`, `CENTER` and its first
+number. This three-byte correction follows the sector key delimiter used by Urgon 0.11.0.
+The source, native project, damaged project and partial recovery text are unchanged. See
+[NDY export](../../../../../../docs/algorithms.md#appending-rooms-in-imported-missions).
+
 ## Project conversion matrix
 
 Each project has five related vectors:

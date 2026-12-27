@@ -124,7 +124,7 @@ Json engineProfileEnumSchema()
     Json s = Json::makeObject();
     s.set("type", Json::makeString("string"));
     Json vals = Json::makeArray();
-    for ( const char* name : { "retail-jk", "retail-mots", "retail", "openjkdf2-mots-fixes", "openjkdf2", "mots-fixes", "jkweb" } )
+    for ( const char* name : { "retail-jk", "retail-mots", "retail", "openjedaii", "openjkdf2-mots-fixes", "openjkdf2", "mots-fixes", "jkweb" } )
     {
         vals.array.push_back(Json::makeString(name));
     }
@@ -176,7 +176,7 @@ sed::level::EngineProfileId parseEngineProfileField(
     if ( !parsed.has_value() )
     {
         usageErr(std::string(context) + " unknown engineProfile '" + value.str
-            + "' (expected retail-jk, retail-mots, retail, openjkdf2-mots-fixes, openjkdf2, mots-fixes, or jkweb)",
+            + "' (expected retail-jk, retail-mots, retail, openjedaii, openjkdf2-mots-fixes, openjkdf2, mots-fixes, or jkweb)",
             "invalidEngineProfile");
     }
     return *parsed;

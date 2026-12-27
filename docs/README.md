@@ -12,10 +12,10 @@ comparisons, retail draw order, movement-space checks and quantitative level-cra
 [Player view audit](player_view_audit.md) checks a finished level from the places a player can reach.
 [Building a track that swoops can ride](knowledge/levels/swoop_tracks.md) leads through the road builder, the race
 scripts and the ride check.
-[Level fog](level_fog.md) writes and checks the `fog.json` that gives a level distance fog in OpenJKDF2-MotS-Fixes.
+[Level fog](level_fog.md) writes and checks the `fog.json` that gives a level distance fog in OpenJedaii.
 [Thing light places](thing_light_budget.md) counts the Thing lights a frame asks for against the renderer's list of 32.
 [Light in textures and colored Jedi Knight light](lightmap_mat_baking.md) bakes light and shadow into a surface's own
-texture, and stores colored light for OpenJKDF2-MotS-Fixes and JKWeb.
+texture, and stores colored light for OpenJedaii and JKWeb.
 [Co-op, multiplayer and capture plans](coop_mp_and_mcp_verification.md) checks a level for online co-op and for up to
 32 players, and plans paired engine captures.
 
@@ -353,8 +353,9 @@ staging, inspect the manifest, extract the package into a clean Windows director
   selection, portal and coverage certificates, residual model packing and target-precision limits.
 - [porting_guide.md](porting_guide.md) - original-editor parity checklist and modernization roadmap.
 - [porting.md](porting.md) - concise compatibility principles used when replacing legacy behavior.
-- [Infernal Machine levels](indy.md) covers conversion, native working copies and NDY export.
-- [DroidWorks missions](droidworks.md) covers native projects, JKL export and reviewed headless edits.
+- [Infernal Machine levels](indy.md) covers normalized UVs, visibility, NDY export and a CND rebuild with Urgon.
+- [DroidWorks missions](droidworks.md) covers JKL export, placing an existing player and checking a mission in OpenJedaii.
+- [Prism handoff](prism.md#for-agents) covers inspecting a mission material with its colormap before putting an edit into a level.
 - [sed_format.md](sed_format.md) - accessible overview of the native `.sed` format.
 - [jkl_sound_preloads.md](jkl_sound_preloads.md) - ordered JK/MotS preload actions, capacity accounting, native persistence,
   history, and inferred sound dependencies.

@@ -198,14 +198,19 @@ void setVertexPosition(sed::Level& level, const Json& operation)
 
 void fitTexture(sed::Level& level, const Json& operation)
 {
-    fields(operation, { "op", "sector", "surface", "width", "height" });
+    fields(operation, { "op", "sector", "surface", "width", "height", "uvCoordinateSpace" });
     const auto ref = surfaceRef(level, operation, "sector", "surface");
-    const auto width = dimension(operation, "width");
-    const auto height = dimension(operation, "height");
-    if ( level.uvCoordinateSpace != sed::UvCoordinateSpace::TexturePixels )
-    {
-        refuse("editUvCoordinateSpaceUnsupported", "Dimension-based fitting requires texture-pixel UV coordinates");
-    }
+    // A normalized face fits exactly one repeat. Do not interpret a MAT's
+    // pixel dimensions as repeat counts, or infer units from the filename.
+    const auto* space = operation.find("uvCoordinateSpace");
+    if ( space && (space->type != Json::Type::String || space->str != "normalized"
+            || operation.find("width") || operation.find("height")) )
+        invalid("Choose width and height in pixels or uvCoordinateSpace 'normalized' on its own");
+    const auto width = space ? 1 : dimension(operation, "width");
+    const auto height = space ? 1 : dimension(operation, "height");
+    const auto units = space ? sed::UvCoordinateSpace::Normalized : sed::UvCoordinateSpace::TexturePixels;
+    if ( level.uvCoordinateSpace != units )
+        refuse("editUvCoordinateSpaceUnsupported", "Fit units must match the surface query's uvCoordinateSpace");
     auto& sector = level.sectors[ref.sector];
     auto& target = sector.surfaces[ref.surface];
     auto fitted = checkedFace(sector, target, "editTextureUnsupported");
@@ -427,6 +432,11 @@ void alignTexture(sed::Level& level, const Json& operation)
     candidate.uvCoordinateSpace = level.uvCoordinateSpace;
     candidate.sectors.push_back(isolatedFace(sourceSector, source));
     candidate.sectors.push_back(isolatedFace(targetSector, target));
+    // A fit or an explicit UV edit earlier in this patch can leave the old
+    // scale in the model. Recover density on the private reference copy,
+    // just as a text round trip does. Keep the original reference untouched.
+    auto& local = candidate.sectors[0];
+    (void)sed::level::surfaceFindUVScales(candidate.ppunit, local, local.surfaces[0]);
     if ( !sed::level::levelStitchSurfaces(candidate, { 0, 0 }, { 1, 0 }) )
     {
         refuse("editTextureUnsupported", "The shared UV service cannot align these surface mappings");
@@ -456,9 +466,10 @@ bool tryApplyEditOperation(sed::Level& level, const Json& operation)
     {
         return false;
     }
-    if ( level.kind != sed::ProjectType::JKDF2 && level.kind != sed::ProjectType::MOTS )
+    if ( level.kind != sed::ProjectType::JKDF2 && level.kind != sed::ProjectType::MOTS
+        && level.kind != sed::ProjectType::DroidWorks && level.kind != sed::ProjectType::IJIM )
     {
-        refuse("editOperationUnsupported", "Vertex and texture editing currently supports JK and MotS projects");
+        refuse("editOperationUnsupported", "Vertex and texture editing requires a supported project type");
     }
     if ( name == "setVertexPosition" )
     {

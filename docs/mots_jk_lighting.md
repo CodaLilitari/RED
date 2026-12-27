@@ -8,7 +8,7 @@ A Mysteries of the Sith world stores light in two places that Jedi Knight cannot
   Jedi Knight stores one scalar per corner.
 - Placed level-geometry Things can address an `ARCHLIGHTING` record: per-mesh, per-vertex `W R G B` light meant to
   replace the model's own vertex light. The original MotS never shows it, though engines such as the
-  OpenJKDF2-MotS-Fixes fork do; see [Which engines show ARCH light](lighting.md#which-engines-show-arch-light).
+  OpenJedaii fork do; see [Which engines show ARCH light](lighting.md#which-engines-show-arch-light).
   Retail Jedi Knight has no ARCHLIGHTING.
 
 These tools reduce both to Jedi Knight's single scalar. They are conversion aids: they keep every byte they do not

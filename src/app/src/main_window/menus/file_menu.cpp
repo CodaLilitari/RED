@@ -454,6 +454,7 @@ struct EngineExportDialogOptions
     QCheckBox* omitDefaultMotsArchLighting{};
     QCheckBox* weldNearbyVertices{};
     ui::ScrubFloatEdit* vertexWeldDistance{};
+    QCheckBox* omitIndyPvs{};
 };
 
 EngineExportDialogOptions addEngineExportOptions(
@@ -465,7 +466,8 @@ EngineExportDialogOptions addEngineExportOptions(
     const bool omitDefaultMotsArchLighting,
     const bool weldNearbyVertices,
     const double vertexWeldDistance,
-    const ProjectType project)
+    const ProjectType project,
+    const bool hasIndyPvs)
 {
     dialog.setObjectName(QStringLiteral("engineExportOptionsDialog"));
     dialog.setWindowTitle(QStringLiteral("Export options"));
@@ -571,7 +573,21 @@ EngineExportDialogOptions addEngineExportOptions(
         omitDefaultArchBox->setMinimumWidth(optionWidth);
     }
 
-    const int weldRow = project == ProjectType::MOTS ? 7 : 5;
+    QCheckBox* omitVisibility = nullptr;
+    if (project == ProjectType::IJIM && hasIndyPvs)
+    {
+        omitVisibility = new QCheckBox(QStringLiteral("Omit Indy PVS"), panel);
+        omitVisibility->setObjectName(QStringLiteral("engineExportOmitIndyPvs"));
+        omitVisibility->setToolTip(QStringLiteral(
+            "Remove the imported visibility table from this export only. Keep a copy of the original NDY."));
+        panelLayout->addWidget(omitVisibility, 5, 0, 1, 3);
+        auto* note = new QLabel(QStringLiteral(
+            "Check this after changing the layout. This export will use portal traversal "
+            "in engines that support it. RED keeps the original visibility data in your project."), panel);
+        note->setWordWrap(true);
+        panelLayout->addWidget(note, 6, 0, 1, 3);
+    }
+    const int weldRow = project == ProjectType::MOTS || omitVisibility ? 7 : 5;
     auto* weldBox = new QCheckBox(
         ui::export_dialog::optionLabel(
             ui::export_dialog::Option::WeldNearbyVertices), panel);
@@ -637,7 +653,7 @@ EngineExportDialogOptions addEngineExportOptions(
 
     return EngineExportDialogOptions{
         lights, layers, compactBox, clampBox, omitDefaultArchBox,
-        weldBox, weldDistance };
+        weldBox, weldDistance, omitVisibility };
 }
 
 
@@ -705,7 +721,8 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
     auto saveToPath = [this, configureProgressDialog](
         std::filesystem::path levelPath,
         const FileWriteKind writeKind,
-        const bool rememberExport = true) -> bool
+        const bool rememberExport = true,
+        const bool omitIndyPvs = false) -> bool
         {
             struct PendingDiagnostic
             {
@@ -1123,7 +1140,7 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
                 std::launch::async,
                 [exportCandidate = std::move(exportCandidate), levelPath, ext,
                  resourceSnapshot, templateSnapshot,
-                 exportIncludeLights, exportIncludeLayers, exportCompact,
+                 omitIndyPvs, exportIncludeLights, exportIncludeLayers, exportCompact,
                  exportClampExtraLight, exportOmitDefaultMotsArchLighting,
                  exportWeldNearbyVertices, exportVertexWeldDistance, keepPreviousAsBak,
                  sedEditorState = std::move(sedEditorState),
@@ -1233,6 +1250,8 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
                     }
 
                     ::sed::Level& candidate = *exportCandidate;
+                    if (omitIndyPvs)
+                        ::sed::assets::removeIndyPvs(candidate);
                     ::sed::assets::JklSaveOptions saveOpts{};
                     saveOpts.stripDoNotExport = true;
                     saveOpts.resources = resourceSnapshot.get();
@@ -1759,7 +1778,7 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
             }
         });
 
-    auto chooseEngineExportPath = [this](const std::filesystem::path& preferred)
+    auto chooseEngineExportPath = [this](const std::filesystem::path& preferred, bool& omitIndyPvs)
         -> std::filesystem::path
     {
         const QString suffix = ui::project::nativeRuntimeLevelSuffix(
@@ -1821,7 +1840,8 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
                 engineExportOmitDefaultMotsArchLighting_,
                 engineExportWeldNearbyVertices_,
                 engineExportVertexWeldDistance_,
-                document_.level().kind);
+                document_.level().kind,
+                ::sed::assets::hasIndyPvs(document_.level()));
             if (optionsDialog.exec() != QDialog::Accepted)
             {
                 return {};
@@ -1836,6 +1856,8 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
                 engineExportOmitDefaultMotsArchLighting_ =
                     options.omitDefaultMotsArchLighting->isChecked();
             }
+            // Omission applies only to this export. It is never a saved preference.
+            omitIndyPvs = options.omitIndyPvs && options.omitIndyPvs->isChecked();
             engineExportWeldNearbyVertices_ = options.weldNearbyVertices->isChecked();
             engineExportVertexWeldDistance_ =
                 ui::export_dialog::normalizedVertexWeldDistance(
@@ -1847,7 +1869,7 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
         return selected;
     };
 
-    auto exportToPath = [this, saveToPath](const std::filesystem::path& target)
+    auto exportToPath = [this, saveToPath](const std::filesystem::path& target, const bool omitIndyPvs)
     {
         if (target.empty())
         {
@@ -1855,7 +1877,7 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
         }
         try
         {
-            saveToPath(target, FileWriteKind::engineExport);
+            saveToPath(target, FileWriteKind::engineExport, true, omitIndyPvs);
         }
         catch (const std::exception& e)
         {
@@ -1880,11 +1902,12 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
                     target, document_.level().kind)
                 && std::filesystem::is_regular_file(target, ec)
                 && !ec;
+            bool omitIndyPvs = false;
             if (!reusable)
             {
-                target = chooseEngineExportPath(target);
+                target = chooseEngineExportPath(target, omitIndyPvs);
             }
-            exportToPath(target);
+            exportToPath(target, omitIndyPvs);
         });
 
     auto* exportAsAction = new QAction("Export &As...", this);
@@ -1894,7 +1917,9 @@ void MainWindow::setupFileMenu(QMenu* fileMenu)
     connect(exportAsAction, &QAction::triggered, this,
         [this, chooseEngineExportPath, exportToPath]()
         {
-            exportToPath(chooseEngineExportPath(lastEngineExportPath_));
+            bool omitIndyPvs = false;
+            const auto target = chooseEngineExportPath(lastEngineExportPath_, omitIndyPvs);
+            exportToPath(target, omitIndyPvs);
         });
 
     exportProjectPlaytest_ = [this, saveToPath](const std::filesystem::path& target)

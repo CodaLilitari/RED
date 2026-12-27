@@ -87,6 +87,11 @@ Neither server needs the other.
 
 ## Review the result
 
+For a worked example see [Incline in OpenJedaii](https://github.com/CodaLilitari/Coda-Prism/blob/main/docs/runtime.md#droidworks-mission).
+RED assigned a loose material to four faces in a saved DroidWorks project. Prism encoded two
+indexed test colours with the mission palette. The same view changed when the material changed
+and returned to the initial image when the first file was restored.
+
 Save a **new** MAT in Prism. In Model Studio choose that file as **Loose MAT**, point **Loose CMP** at the desired original or edited colormap and choose **Load material**. Check the UV outlines against the changed dimensions. The picker, loaded level, model slots and editor history stay unchanged. For a level, review the result with the usual [material tools](material_authoring.md) and add the approved file to the project explicitly.
 
 A review uses the [UV inspection limits](native_model_uv_inspection.md) of 16 MiB per MAT, 1 MiB per CMP and 4,194,304 preview pixels. If RED cannot parse an unusual or damaged MAT, open the original archive in Prism and use its inspection and repair commands. The review dialog never installs, updates or downloads an executable. Closing it before saving leaves no package. A launch failure leaves an already saved copy available for manual opening.

@@ -382,11 +382,12 @@ void testDiscovery()
     {
         operationNames.insert(operation.str.substr(0, operation.str.find('{')));
     }
-    check(operationNames.size() == 138 && operationNames.contains("panelSwitch")
+    check(operationNames.size() == 139 && operationNames.contains("removeIndyPvs")
+            && operationNames.contains("panelSwitch")
             && operationNames.contains("compileCsgBrushes") && operationNames.contains("scatterThings")
             && operationNames.contains("repairCoopReadiness")
             && operationNames.contains("buildArchitecturalRelief") && operationNames.contains("carveWallFixture"),
-        "semantic-preview discovery includes the existing operations, panel switch, Lumen ops, repairCoopReadiness and community parity ops");
+        "semantic preview covers removeIndyPvs and the existing operations, panel switch, Lumen ops, repairCoopReadiness and community parity ops");
     checkNumber(schema, "commandCount", static_cast<double>(property(schema, "commands").array.size()),
         "command count matches the enumerated inventory");
     std::set<std::string> inventory;

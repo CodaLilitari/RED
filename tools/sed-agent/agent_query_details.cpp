@@ -846,12 +846,12 @@ Json queryRenderBudget(const sed::Level& level, const Json& request)
     {
         if ( rawProfile->type != Json::Type::String )
         {
-            invalid("runtimeProfile on renderBudget must be retail, openjkdf2-mots-fixes, or jkweb");
+            invalid("runtimeProfile on renderBudget must be retail, openjedaii, openjkdf2-mots-fixes, or jkweb");
         }
         parsedProfile = sed::level::parseEngineProfileId(rawProfile->str, level.kind);
         if ( !parsedProfile.has_value() )
         {
-            invalid("runtimeProfile on renderBudget must be retail, openjkdf2-mots-fixes, or jkweb");
+            invalid("runtimeProfile on renderBudget must be retail, openjedaii, openjkdf2-mots-fixes, or jkweb");
         }
     }
     const bool jkWeb = parsedProfile == sed::level::EngineProfileId::JkWeb;
@@ -1156,12 +1156,12 @@ bool queryTargetsJkWeb(const Json& request)
     if ( !collection || collection->type != Json::Type::String || collection->str != "renderBudget"
         || profile->type != Json::Type::String )
     {
-        invalid("runtimeProfile on renderBudget must be retail, openjkdf2-mots-fixes, or jkweb");
+        invalid("runtimeProfile on renderBudget must be retail, openjedaii, openjkdf2-mots-fixes, or jkweb");
     }
     const auto parsed = sed::level::parseEngineProfileId(profile->str);
     if ( !parsed.has_value() )
     {
-        invalid("runtimeProfile on renderBudget must be retail, openjkdf2-mots-fixes, or jkweb");
+        invalid("runtimeProfile on renderBudget must be retail, openjedaii, openjkdf2-mots-fixes, or jkweb");
     }
     return *parsed == sed::level::EngineProfileId::JkWeb
         || *parsed == sed::level::EngineProfileId::OpenJkdf2MotsFixes;

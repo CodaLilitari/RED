@@ -319,7 +319,7 @@ in its model. The original game also treats Things with flag `0x8` in two ways o
 - Without 3D acceleration it draws the model with no depth test, so a room drawn later can cover it.
 
 Engines that keep the index show the records, as the
-[OpenJKDF2-MotS-Fixes](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes) fork does. A level for both needs light in
+[OpenJedaii](https://github.com/CodaLilitari/OpenJedaii) fork does. A level for both needs light in
 the model as well as in the record, and a look at the result in both. A model that only has to keep its stored light at
 a distance can use flag `0x4000000` instead of `0x8`. The [player view audit](player_view_audit.md) lists the Things
 concerned under `motsLight`.
@@ -1392,12 +1392,12 @@ rasterizer. The preview row is `floor(63 * clamp(light, 0, 1))`; half light sele
 mapped to zero is still opaque. Palette fullbright comes from the table itself. Face light mode zero and the
 explicit fullbright preview use the original index directly. CMP header tints belong to the hardware path.
 
-The lookup order and FULLYLIT bypass follow the software renderer in the OpenJKDF2-MotS-Fixes fork. RED retains its
+The lookup order and FULLYLIT bypass follow the software renderer in the OpenJedaii fork. RED retains its
 own clipping, UV and light interpolation, depth, scan conversion and PNG export. Retail comparisons require the same
 level, assets, camera and engine capture. The profile omits runtime lighting, animated Things, palette effects,
 mip selection and indexed transparency compositing. It refuses sky projection, explicit translucency, unsupported
 geometry/light modes, absent or malformed material data, and incomplete light tables. The editor viewport is a
-separate renderer. [Software renderer modes and light-table setup](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/3c6814b724871f7e1fe33d12d2e20ec93499c0b3/src/Raster/rdZRaster.c#L461-L637), [source-key and mapped-index order](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/3c6814b724871f7e1fe33d12d2e20ec93499c0b3/src/Raster/rdZRaster_ngon.h#L126-L155), [world master palette](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/3c6814b724871f7e1fe33d12d2e20ec93499c0b3/src/Main/jkGame.c#L199)
+separate renderer. [Software renderer modes and light-table setup](https://github.com/CodaLilitari/OpenJedaii/blob/3c6814b724871f7e1fe33d12d2e20ec93499c0b3/src/Raster/rdZRaster.c#L461-L637), [source-key and mapped-index order](https://github.com/CodaLilitari/OpenJedaii/blob/3c6814b724871f7e1fe33d12d2e20ec93499c0b3/src/Raster/rdZRaster_ngon.h#L126-L155), [world master palette](https://github.com/CodaLilitari/OpenJedaii/blob/3c6814b724871f7e1fe33d12d2e20ec93499c0b3/src/Main/jkGame.c#L199)
 
 ## Classic Sector Tint
 

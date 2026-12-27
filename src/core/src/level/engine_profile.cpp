@@ -157,12 +157,12 @@ constexpr std::array<EngineProfileSpec, 4> kProfiles = { {
         .expands16BitMatToRgba8OnUpload = false,
         .supportsOversized1MipMats = false,
     },
-    // OpenJkdf2MotsFixes: Desktop OpenJKDF2-MotS-Fixes (QOL + Modern Graphics Phases 1-3 + Fog + Co-op)
+    // OpenJkdf2MotsFixes: Desktop OpenJedaii (QOL + Modern Graphics Phases 1-3 + Fog + Co-op)
     EngineProfileSpec{
         .id = EngineProfileId::OpenJkdf2MotsFixes,
         .name = "openjkdf2-mots-fixes",
-        .displayName = "OpenJKDF2-MotS-Fixes (Desktop)",
-        .description = "Modern desktop OpenJKDF2-MotS-Fixes (32k Things, 1024 vis sectors, 4096 GPU texture slots, JKDF2 RGB+ARCH, misc/fog.json, jkgm PBR, Online Co-op).",
+        .displayName = "OpenJedaii (Desktop)",
+        .description = "OpenJedaii for JK and MotS (32k Things, 1024 vis sectors, 4096 GPU texture slots, JKDF2 RGB+ARCH, misc/fog.json, jkgm PBR, Online Co-op).",
         .maxVerticesPerSurface = 24u,
         .maxModel3doVerticesPerMesh = 512u,
         .maxModel3doTexVerticesPerMesh = 768u,
@@ -345,7 +345,8 @@ std::optional<EngineProfileId> parseEngineProfileId(
     {
         return defaultGame == ProjectType::MOTS ? EngineProfileId::RetailMots : EngineProfileId::RetailJk;
     }
-    if ( sed::text::iequalsAscii(trimmed, "openjkdf2-mots-fixes")
+    if ( sed::text::iequalsAscii(trimmed, "openjedaii")
+        || sed::text::iequalsAscii(trimmed, "openjkdf2-mots-fixes")
         || sed::text::iequalsAscii(trimmed, "openjkdf2")
         || sed::text::iequalsAscii(trimmed, "mots-fixes") )
     {

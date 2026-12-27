@@ -410,10 +410,16 @@ Json operation(const std::string& name, Json result)
             runtime += " Hierarchy/world addressing, source-light and blocker budgets remain runtime checks. These explicit editor profiles do not claim retail-baker equivalence; the v1 bake-input digest excludes blocker geometry.";
         }
     }
+    if ( name == "removeIndyPvs" )
+        runtime += " Indy only. Discard one imported precomputed visibility section in the output copy before editing geometry. No replacement visibility is generated.";
     if ( name == "addPrism" )
     {
         runtime += " center is the middle of the floor. radius reaches the corners, wallDistance the middle of each wall; give one. The first corner points along +X before rotationDegrees turns the room about its vertical axis. Geometry must not overlap an existing sector.";
     }
+    if ( name == "setThingPosition" || name == "setThingOrientation" || name == "translateThings" )
+        runtime += " Existing Thing poses are editable in JK, MotS, Indy and DroidWorks. Positions must be strictly inside a single sector.";
+    if ( name == "addBox" || name == "addPrism" || name == "extrudeSurface" )
+        runtime += " For imported Indy or DroidWorks missions, supply hash-bound resourceArchives at the request root to resolve ambiguous COG values before appending sectors.";
     if ( name == "addBox" )
     {
         runtime += " Corner spelling requires each max-min extent in 0.0002..200000; all final coordinates must remain within +/-1000000. Geometry must be closed, convex and non-overlapping.";
@@ -446,9 +452,17 @@ Json operation(const std::string& name, Json result)
     {
         runtime += " Each value is spare capacity the exported level declares beyond what it needs, as in Level Settings > Extra Buffers. Omitted buffers keep their stored values. A multiplayer level needs spare materials for joining players' models; validate warns below 32.";
     }
-    if ( name == "setSurfaceUv" || name == "fitSurfaceTexture" )
+    if ( name == "setSurfaceUv" )
     {
-        runtime += " Requires declared texture-pixel UV space. Surface corner count/order and supported geometry are checked against the current document; texture dimensions are never guessed.";
+        runtime += " Supply one UV pair per corner in query order. uvCoordinateSpace must match query. Omitted means texturePixels. Use normalized for NDY.";
+    }
+    if ( name == "setVertexLight" )
+    {
+        runtime += " JK and DroidWorks store mono. Indy uses red, green and blue. MotS supports all four channels.";
+    }
+    if ( name == "fitSurfaceTexture" )
+    {
+        runtime += " Fit a texture-pixel face using explicit width and height. For a normalized face supply uvCoordinateSpace 'normalized' alone to fit one repeat. Units must match query.";
     }
     if ( name == "alignSurfaceTexture" )
     {
@@ -698,8 +712,9 @@ Json operationShape(const std::string_view name)
             { "sector", "surface", "geometryMode", "lightMode", "textureMode" });
     if ( name == "setSurfaceUv" )
         return object({ { "sector", index() }, { "surface", index() },
+            { "uvCoordinateSpace", enumeration({ "texturePixels", "normalized" }) },
             { "uv", array(tuple(numeric(-1000000, 1000000), 2), 3, 64) } }, { "sector", "surface", "uv" });
-    if ( name == "makeMotsGeometryCopy" )
+    if ( name == "makeMotsGeometryCopy" || name == "removeIndyPvs" )
         return object({}, {});
     if ( name == "setVertexLight" )
         return object({ { "sector", index() }, { "vertex", index() },
@@ -709,8 +724,18 @@ Json operationShape(const std::string_view name)
         return object({ { "sector", index() }, { "vertex", index() }, { "position", coordinate() } },
             { "sector", "vertex", "position" });
     if ( name == "fitSurfaceTexture" )
-        return object({ { "sector", index() }, { "surface", index() }, { "width", numeric(1, 16384, true) },
-            { "height", numeric(1, 16384, true) } }, { "sector", "surface", "width", "height" });
+    {
+        const auto dimension = numeric(1, 16384, true);
+        Json result = object({ { "sector", index() }, { "surface", index() },
+            { "width", dimension }, { "height", dimension }, { "uvCoordinateSpace", constant("normalized") } },
+            { "sector", "surface" });
+        Json pixels = required({ "width", "height" });
+        allOf(pixels, absent({ "uvCoordinateSpace" }));
+        Json repeats = required({ "uvCoordinateSpace" });
+        allOf(repeats, absent({ "width", "height" }));
+        allOf(result, choice("oneOf", { pixels, repeats }));
+        return result;
+    }
     if ( name == "bindThingArchitecture" )
         return object({ { "thing", index() }, { "lightingIndex", index() } }, { "thing", "lightingIndex" });
     if ( name == "rebindThingArchitecture" )
@@ -1263,9 +1288,10 @@ const std::vector<StoredOperation>& operations()
             "setSurfaceMaterial{sector,surface,materialIndex}",
             "setSectorColormap{sector,colormapIndex}",
             "setSurfaceRenderModes{sector,surface,geometryMode,lightMode,textureMode}",
-            "setSurfaceUv{sector,surface,uv}",
+            "setSurfaceUv{sector,surface,uv,uvCoordinateSpace?}",
             "setVertexLight{sector,vertex,channel,value}",
             "makeMotsGeometryCopy{}",
+            "removeIndyPvs{}",
             "setGravity{value}",
             "setLevelHeader{gravity?,ceilingSkyHeight?,ceilingSkyOffset?,horizonDistance?,horizonPixelsPerRev?,horizonSkyOffset?,mipmapDistances?,lodDistances?,perspectiveDistance?,gouraudDistance?}",
             "setExtraBuffers{sounds?,materials?,aiClasses?,models?,sprites?,keyframes?,puppets?,soundClasses?,cogScripts?,cogs?,templates?,things?}",
@@ -1306,7 +1332,7 @@ const std::vector<StoredOperation>& operations()
             "rebindCogReference{cog,parameter,symbol,kind,targetIndex|sector+surface,scriptSha256}",
             "setCogValue{cog,symbol,value|default,scriptSha256?}",
             "setVertexPosition{sector,vertex,position}",
-            "fitSurfaceTexture{sector,surface,width,height}",
+            "fitSurfaceTexture{sector,surface,width+height|uvCoordinateSpace}",
             "alignSurfaceTexture{sector,surface,otherSector,otherSurface}",
             "bindThingArchitecture{thing,lightingIndex}",
             "rebindThingArchitecture{thing,policy}",
@@ -1395,7 +1421,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "help", "red-agent help", "List principal CLI invocation forms and exit codes." },
         { "schema", "red-agent schema [commands|patch|campaign-check|dependencies|cog-links|map-requirements|package-plan|package-apply|jo-ja-inspect|jo-ja-plan|jo-ja-apply|mat-create|cmp-create|model-native|model-native-inspect|model-import|archive-create|snapshot|overview|fog-author|jkgm-pbr|<operation>]", "Discover command names or standalone request/operation JSON Schemas without a level; no topic retains the legacy inventory." },
         { "inspect", "red-agent inspect <level> [--mots-pickups]", "Read identity and counts, or inspect candidate MotS Force pickup mappings." },
-        { "query", "red-agent query <level> <query.json|-> [--runtime-profile retail|openjkdf2-mots-fixes|jkweb]", "Read bounded record pages, JK/MotS thingCensus groups, thingModelSector extents, renderBudget frame and map capacity (retail by default, optional openjkdf2-mots-fixes or jkweb), thingLights places in the engine's 32-light frame list, structural portalRoutes or declared progressionRoutes from one saved revision." },
+        { "query", "red-agent query <level> <query.json|-> [--runtime-profile retail|openjedaii|openjkdf2-mots-fixes|jkweb]", "Read bounded record pages, JK/MotS thingCensus groups, thingModelSector extents, renderBudget frame and map capacity (retail by default, optional openjedaii or jkweb), thingLights places in the engine's 32-light frame list, structural portalRoutes or declared progressionRoutes from one saved revision." },
         { "select", "red-agent select <level> <select.json|->", "Resolve a spatial target or revision-bound selection token." },
         { "validate", "red-agent validate <level> [validate.json|-] [--strict]", "Inspect level structure and seams without changing the document. Supply resourceArchives to check COG bindings and compile placed JK/MotS scripts." },
         { "map-requirements", "red-agent map-requirements <level> <checks.json|->", "Check named authored-record counts against saved Workbench predicates." },
@@ -1406,7 +1432,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "arch-validate", "red-agent arch-validate <level> <request.json|->", "Inspect MotS ARCH binding and resource compatibility." },
         { "plan", "red-agent plan <level> <patch.json|->", "Prepare a patch and return the proposed output hash; publish nothing." },
         { "apply", "red-agent apply <level> <patch.json|-> <new-output> [expected-output-sha256]", "Recompute a patch, check an optional reviewed output hash and publish a new level." },
-        { "new", "red-agent new <new-output.jkl|new-output.sed> [mots|jk|droidworks|new.json|-]", "Create an asset-free closed-room scaffold with placeholder resources." },
+        { "new", "red-agent new <new-output.jkl|new-output.ndy|new-output.sed> [mots|jk|droidworks|ijim|new.json|-]", "Create an asset-free closed-room scaffold with placeholder resources." },
         { "convert", "red-agent convert <input> <new-output> [expected-output-sha256] [--strip-do-not-export]", "Convert a supported document container through preservation admission; project identity is retained and --strip-do-not-export omits EF_DoNotExport guide entities on JKL export." },
         { "archive", "red-agent archive <archive.gob|archive.goo>", "List archive entry identities and hashes." },
         { "extract", "red-agent extract <archive> <exact-entry-name> <new-output>", "Extract one exact archive entry into a fresh output." },
@@ -1440,7 +1466,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "mat-inspect", "red-agent mat-inspect <file.mat>", "Inspect MAT format, cels and mipmap metadata, with a notice for a mip chain the retail engine cannot hold." },
         { "mat-export-png", "red-agent mat-export-png <file.mat> <new-output.png> [cel] [palette.cmp]", "Decode one MAT cel to PNG using an optional palette." },
         { "mat-create", "red-agent mat-create <request.json|-> <new-output.mat>", "Create a MAT up to 2048x2048 from 1 to 16 captured PNG/JPEG cels: indexed8 with optional color key and CMP, opaque rgb565, or 1-bit alpha-cutout argb1555." },
-        { "fog-author", "red-agent fog-author <request.json|-> [new-output.json]", "Validate, level-aware scaffold, and evaluate OpenJKDF2-MotS-Fixes per-level depth fog (misc/fog.json, schemaVersion 1)." },
+        { "fog-author", "red-agent fog-author <request.json|-> [new-output.json]", "Validate, level-aware scaffold, and evaluate OpenJedaii per-level depth fog (misc/fog.json, schemaVersion 1)." },
         { "jkgm-pbr", "red-agent jkgm-pbr <request.json|-> [output-dir]", "Validate JKGM PBR metadata.json + OpenGL +Y normal maps, compute exact jkgm.cpp replaces_signatures MD5s, audit levels for Modern Graphics Phases 1-3, and scaffold 8-bit MAT+CMP PBR PNG packs." },
         { "cmp-create", "red-agent cmp-create <request.json|-> <new-output.cmp>", "Create a tinted colormap from a captured master CMP and an RGB tint, for a sector's colormap in both renderers." },
         { "campaign-check", "red-agent campaign-check <request.json|->", "Check declared campaign handoffs and compare source receipts with a previous audit." },
@@ -1470,8 +1496,8 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "craft-audit", "red-agent craft-audit <level> [request.json|-]", "Run the quantitative Anti-1997 Craft Critic combining Massassi 3,680-level benchmarks with Lumen Cistern traps (lighting contrast, interpolation loss, ambient floor, 3DO seams, double-tint, texel density, T-junctions, 24-corner proximity, sky mips, ramp/stair physics, MP TYPE 2 & spare slots)." },
         { "player-view-audit", "red-agent player-view-audit <level> [request.json|-]", "Walk a JK or MotS level from its player starts and report what a player meets there: models they can see through or get inside, walls that do not stop them, pickups sharing a spot, stored model light lost with distance and, for MotS, light the original game shows differently." },
         { "ride-audit", "red-agent ride-audit <level> [request.json|-]", "Check whether a JK or MotS level can be ridden with RED's swoop: openings the swoop takes for walls, faces that let players fall out, ground without its flags, starts and parked bikes. With route {points|things|sectors, closed?} it also rides the lap in short steps and reports ledges, low ceilings, narrow places and missing ways. resourceRoots, gobs or templateSource supply the game's own thing templates. Findings carry a code, a weight, a count and places; notChecked says what was left out. Read only; not a runtime test." },
-        { "fog-check", "red-agent fog-check <level> <fog.json> [request.json|-]", "Read a fog.json the way the OpenJKDF2-MotS-Fixes engine reads it and check it against a JK or MotS level: what the engine drops without a message, sector entries past the level's last sector, the fog each sector gets, portals where fog changes, and the fog at chosen places. Read only." },
-        { "fog-profile", "red-agent fog-profile <level> <request.json|-> [expected-output-sha256 new-output.json]", "Build a level's fog for the OpenJKDF2-MotS-Fixes engine from typed fields, sector lists or editor layers, into a new fog.json or merged into an existing one; plan, then create-only with the reviewed hash. Refuses any value the engine would clamp, drop or read differently." },
+        { "fog-check", "red-agent fog-check <level> <fog.json> [request.json|-]", "Read a fog.json the way the OpenJedaii engine reads it and check it against a JK or MotS level: what the engine drops without a message, sector entries past the level's last sector, the fog each sector gets, portals where fog changes, and the fog at chosen places. Read only." },
+        { "fog-profile", "red-agent fog-profile <level> <request.json|-> [expected-output-sha256 new-output.json]", "Build a level's fog for the OpenJedaii engine from typed fields, sector lists or editor layers, into a new fog.json or merged into an existing one; plan, then create-only with the reviewed hash. Refuses any value the engine would clamp, drop or read differently." },
         { "coop-audit", "red-agent coop-audit <level> [request.json|-]", "Audit a JK or MotS level against OpenJKDF2 Online SP Co-op rules (episode TYPE 1, NOEASY/NOMED/NOHARD hygiene, sithThing_AddSharedStarts 32p ring, jkCoop_FindSafeRespawnSpot 0.22u ring + 0.20u floor ray, boss HP scaling, quest/goal bins & MotS 120..140 collision, stranding softlocks, and friendly -1 kill hazards)." },
         { "mp-flow-audit", "red-agent mp-flow-audit <level> [request.json|-]", "Audit a JK or MotS multiplayer map for 16-32 player JKWeb lobbies: distinct walkplayer starts & separation, exact N x N spawn-to-spawn raycast LOS matrix, portal-hop connectivity, pickup reachability & spatial parity, CTF route symmetry, and episode.jk HOST_TYPES + cogstrings.uni." },
         { "openjkdf2-verify-plan", "red-agent openjkdf2-verify-plan <level> [request.json|-]", "Build deterministic sed-engine-capture-v1 shot manifests and paired OpenJKDF2 MCP 1.3.0 verification plans across --gfx-preset classic|modern|ultra|pathtrace, with optional C++ receipt grading." },
@@ -1532,8 +1558,8 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "par-audio-op", "red-agent par-audio-op [level] <request.json|-> [new-output]", "Build Sith ASCII .par particle clouds (par-build), audit 3D sound coverage & underwater audio transitions (audit-sound-reach), or wire Doppler/underwater muffled red_spatial_sound.cog (spatial-sound-emitter)." },
         { "level-structural-diff", "red-agent level-structural-diff <before-level> <after-level> [request.json|-]", "Compute compaction-immune structural level diff matching sectors by persistent editor ID + 3D AABB/vertex IoU (>= 0.85)." },
         { "export-level-glb", "red-agent export-level-glb <level> [request.json|-] <new-output.glb>", "Export a level to a self-contained binary glTF 2.0 (.glb) scene with Y-up conversion, deduplicated PNG textures, hardware-matched COLOR_0 lighting, 3DO hierarchies, and overview cameras." },
-        { "engine-budget-audit", "red-agent engine-budget-audit <level> [request.json|-] [new-heatmap.png]", "Audit target engine budgets (retail / openjkdf2-mots-fixes / jkweb): STD3D_MAX_TEXTURES = 4096 mip slots, WebGL2/WASM VRAM + RAM, 8,192-tri GL flush splits, unique-MAT drawcalls, and optional top-down 2D diagnostic heatmap PNG." },
-        { "jkweb-bundle", "red-agent jkweb-bundle [level.jkl] <request.json|-> [new-output.gob|.goo]", "Validate and build JKWeb/JKZone or OpenJKDF2-MotS-Fixes episode archives (.gob/.goo) and -path mod packs (reserved retail names, HOST_TYPES, cogstrings.uni, MOD_RESOURCE_DIRS, fog.json/jkgm target handling, models.dat/sabers.dat merge, 1 MiB deflate P2P estimates)." },
+        { "engine-budget-audit", "red-agent engine-budget-audit <level> [request.json|-] [new-heatmap.png]", "Audit target engine budgets (retail / openjedaii / jkweb): STD3D_MAX_TEXTURES = 4096 mip slots, WebGL2/WASM VRAM + RAM, 8,192-tri GL flush splits, unique-MAT drawcalls, and optional top-down 2D diagnostic heatmap PNG." },
+        { "jkweb-bundle", "red-agent jkweb-bundle [level.jkl] <request.json|-> [new-output.gob|.goo]", "Validate and build JKWeb/JKZone or OpenJedaii episode archives (.gob/.goo) and -path mod packs (reserved retail names, HOST_TYPES, cogstrings.uni, MOD_RESOURCE_DIRS, fog.json/jkgm target handling, models.dat/sabers.dat merge, 1 MiB deflate P2P estimates)." },
         { "bake-lightmap-mat", "red-agent bake-lightmap-mat <level> <request.json|-> [new-output] [--restore]", "Bake per-surface ray-traced irradiance (direct lights with 3DO blocker shadows, sky, emissive, diffuse GI) multiplied by base MAT albedo into content-addressed 16-bit RGB565 MATs (with 1-mip 256-UV domain guard for >256px MATs, STD3D_MAX_TEXTURES slot budget, optional PNG sidecar, and lossless sbak restore)." },
         { "arch-bake", "red-agent arch-bake <level> <request.json|-> [new-output]", "Bake per-vertex RGB ARCHLIGHTING onto 0x8 LEVELGEO 3DO Things in MotS or JKDF2 extended-RGB levels using ray-gi-v1 (multi-bounce GI + sky + emissive + 3DO blockers), source-points-world-occluded-v1, or source-points-v1." }
     };
@@ -2019,7 +2045,7 @@ Json snapshotRequestSchema()
         { "playerStarts", playerStartsSchema() },
         { "resourceArchives", archives() },
         { "fogJson", described(choice("oneOf", { text(1), type("object") }),
-            "Optional OpenJKDF2-MotS-Fixes misc/fog.json path or inline document object to composite per-pixel depth fog over the software snapshot.") },
+            "Optional OpenJedaii misc/fog.json path or inline document object to composite per-pixel depth fog over the software snapshot.") },
         { "fogLevelKey", described(text(1), "Optional JKL basename key inside fogJson.levels (defaults to level basename or sole entry).") },
         { "fogSector", described(numeric(-1, 2147483647, true), "Optional camera sector ID override for fogJson sector rules (defaults to containing sector).") },
         { "fogUnderwater", described(type("boolean"), "Optional underwater override for fogJson evaluation (defaults to camera sector SECF_Underwater flag).") }
@@ -2179,7 +2205,7 @@ Json packageRequestSchema()
         { "options", std::move(options) },
         { "episode", std::move(episode) },
         { "archiveExtension", std::move(extension) },
-        { "engineProfile", described(enumeration({ "retail-jk", "retail-mots", "retail", "openjkdf2-mots-fixes", "openjkdf2", "mots-fixes", "jkweb" }), "Optional target engine profile for profile-aware packaging checks; omitted keeps retail defaults.") },
+        { "engineProfile", described(enumeration({ "retail-jk", "retail-mots", "retail", "openjedaii", "openjkdf2-mots-fixes", "openjkdf2", "mots-fixes", "jkweb" }), "Optional target engine profile for profile-aware packaging checks; omitted keeps retail defaults.") },
         { "outputBasename", described(text(), "Optional intended archive basename (without extension) validated against target profile naming rules.") }
     }, { "episode" }, false);
     result.set("$schema", Json::makeString(std::string(kDialect)));

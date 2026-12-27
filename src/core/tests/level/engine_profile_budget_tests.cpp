@@ -216,6 +216,10 @@ void testProfileTableAndAliases()
     check(parseEngineProfileId("retail", sed::ProjectType::JKDF2) == EngineProfileId::RetailJk, "parse retail -> RetailJk");
     check(parseEngineProfileId("retail", sed::ProjectType::MOTS) == EngineProfileId::RetailMots, "parse retail -> RetailMots");
     check(parseEngineProfileId("openjkdf2-mots-fixes") == EngineProfileId::OpenJkdf2MotsFixes, "parse openjkdf2-mots-fixes");
+    check(parseEngineProfileId(" OpenJedaii ") == EngineProfileId::OpenJkdf2MotsFixes,
+        "parse the current desktop fork name, preserving the wire profile");
+    check(engineProfileSpec(EngineProfileId::OpenJkdf2MotsFixes).displayName == std::string_view("OpenJedaii (Desktop)"),
+        "desktop fork uses the current name in the editor");
     check(parseEngineProfileId("openjkdf2") == EngineProfileId::OpenJkdf2MotsFixes, "parse alias openjkdf2");
     check(parseEngineProfileId("MOTS-FIXES") == EngineProfileId::OpenJkdf2MotsFixes, "parse case-insensitive mots-fixes");
     check(parseEngineProfileId("  jkweb  ") == EngineProfileId::JkWeb, "parse trimmed jkweb");

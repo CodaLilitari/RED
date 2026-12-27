@@ -2,6 +2,7 @@
 
 #include "agent_workspace.hpp"
 #include "sed/level/arch_authoring.hpp"
+#include "sed/level/portal_routes.hpp"
 #include "sed/level/spatial_selection.hpp"
 #include "sed/level/transform.hpp"
 #include "sed/level/thing.hpp"
@@ -16,10 +17,13 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace sed_agent
 {
@@ -574,6 +578,69 @@ void applyTranslateThings(sed::Level& level, const Json& operation)
     level = std::move(candidate);
 }
 
+void appendMissionPlacementReview(Json& response, const sed::Level& source, const sed::Level& exported)
+{
+    // These mission patches preserve existing Thing and sector indices. Report
+    // the final transition once, even for a patch that moves an actor repeatedly.
+    if ( (source.kind != sed::ProjectType::IJIM && source.kind != sed::ProjectType::DroidWorks)
+        || source.kind != exported.kind || source.things.size() != exported.things.size() )
+        return;
+
+    constexpr std::size_t maxOrigins = 16;
+    constexpr std::size_t maxExamples = 32;
+    std::map<std::int32_t, std::vector<std::int32_t>> routes;
+    bool overBudget = false;
+    int moved = 0, noRoute = 0, notChecked = 0;
+    Json examples = Json::makeArray();
+    for ( std::size_t i = 0; i < source.things.size(); ++i )
+    {
+        const auto from = source.things[i].sector;
+        const auto to = exported.things[i].sector;
+        if ( from == to ) continue;
+        ++moved;
+        auto found = routes.find(from);
+        if ( found == routes.end() && !overBudget && routes.size() < maxOrigins
+            && from >= 0 && static_cast<std::size_t>(from) < exported.sectors.size() )
+        {
+            sed::level::PortalRouteRequest request{};
+            request.startSector = from;
+            request.policy = sed::level::PortalRoutePolicy::paired;
+            try
+            {
+                auto result = sed::level::analyzePortalRoutes(exported, request);
+                found = routes.emplace(from, std::move(result.baseline.reachable)).first;
+            }
+            catch ( const std::length_error& )
+            {
+                // An advisory cannot make a valid mission unsavable.
+                overBudget = true;
+            }
+        }
+        const bool unchecked = found == routes.end() || to < 0
+            || static_cast<std::size_t>(to) >= exported.sectors.size();
+        if ( !unchecked && std::binary_search(found->second.begin(), found->second.end(), to) )
+            continue;
+        if ( unchecked ) ++notChecked;
+        else ++noRoute;
+        if ( examples.array.size() >= maxExamples ) continue;
+        Json row = Json::makeObject();
+        row.set("thing", Json::makeNumber(static_cast<double>(i)));
+        row.set("fromSector", Json::makeNumber(from));
+        row.set("toSector", Json::makeNumber(to));
+        row.set("code", Json::makeString(unchecked ? "missionRouteNotChecked" : "missionNoPortalRoute"));
+        examples.array.push_back(std::move(row));
+    }
+    if ( !moved ) return;
+    Json review = Json::makeObject();
+    review.set("movedBetweenSectors", Json::makeNumber(moved));
+    review.set("noRoute", Json::makeNumber(noRoute));
+    review.set("notChecked", Json::makeNumber(notChecked));
+    review.set("examples", std::move(examples));
+    review.set("guidance", Json::makeString(
+        "Check scripted entrances, cutscenes and AI paths. A structural portal route alone does not prove walkability."));
+    response.set("missionPlacement", std::move(review));
+}
+
 void applyTranslateLights(sed::Level& level, const Json& operation)
 {
     fields(operation, { "op", "lights", "delta" });
@@ -602,7 +669,11 @@ bool tryApplyEntityOperation(sed::Level& level, const Json& operation,
     }
     if ( level.kind != sed::ProjectType::JKDF2 && level.kind != sed::ProjectType::MOTS )
     {
-        refuse("entityOperationUnsupported", "Entity design operations currently support JK and MotS projects");
+        const bool mission = level.kind == sed::ProjectType::IJIM || level.kind == sed::ProjectType::DroidWorks;
+        const bool pose = name == "setThingPosition" || name == "setThingOrientation" || name == "translateThings";
+        if ( !mission || !pose )
+            refuse("entityOperationUnsupported",
+                "Indy and DroidWorks support placement and orientation of existing Things. This operation needs JK or MotS.");
     }
     if ( name == "addLight" || name == "setLight" )
     {

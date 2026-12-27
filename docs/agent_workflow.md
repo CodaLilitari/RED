@@ -9,7 +9,7 @@ and its bundled `sith-prism` skill. See [material review for agents](prism.md#fo
 MCP setup. RED can work independently.
 
 Run `red-agent schema` to obtain the compatible command/operation inventory, request-size limits, exit codes and
-snapshot scope. The shared registry supplies 138 patch operations and 143 CLI commands. Focused discovery requires no
+snapshot scope. The shared registry supplies 139 patch operations and 143 CLI commands. Focused discovery requires no
 level file:
 
 ```text
@@ -74,7 +74,7 @@ output filenames on Windows. Their MCP routes (including path-based `sed_discove
 validation) resolve top-level UTF-8 paths against the workspace and permitted read-only roots. An apply receipt
 names the newly created file. The output hash can be checked by reopening that filename. Replaying a completed
 operation returns its recorded receipt, including for writes performed by an older build.
-For `sed_new`, supply a game alias in `kind` (`jk`, `jkdf2`, `mots`, or `droidworks`) or a JSON object in
+For `sed_new`, supply a game alias in `kind` (`jk`, `jkdf2`, `mots`, `ijim`, `indy` or `droidworks`) or a JSON object in
 `request`. A supplied nonempty game alias takes precedence. Direct CLI `new` also accepts a JSON request
 filename or `-` for stdin.
 
@@ -541,9 +541,13 @@ memory or elapsed time. Identifier strings use the receipt's reversible `textEnc
 
 ## Geometry and ordinary authoring
 
-`new <output.jkl|output.sed> [mots|jk|droidworks]` creates a closed room scaffold. Placeholder resource names do not provide MAT/CMP bytes or a playable mission. Resolve real resources, templates and scripts before packaging or claiming gameplay.
+`new <output.jkl|output.ndy|output.sed> [mots|jk|ijim|droidworks]` creates a closed room.
+The `.ndy` suffix selects Indy when kind is omitted. Use `ijim` or `indy` explicitly with `.sed`.
+For JK, MotS and DroidWorks engine text use `.jkl`. Supply the actual assets, templates and scripts
+before packaging. `convert` keeps the project's game identity.
 
-`.ndy` denotes IJIM text; it is refused for JK, MotS and DroidWorks creation/conversion. `convert` changes the supported container, not the project's game identity.
+The [mission operations](agent_design.md#geometry-material-uv-and-vertex-light) include room
+construction, normalized NDY UVs, vertex light, Thing placement and visibility handling.
 
 For Indy, [review a gravity edit](indy.md#review-with-an-agent) from a converted NDY or a
 native working copy. Check `comparisonComplete` before treating a preview as exhaustive.
@@ -646,8 +650,8 @@ or `.`/`..` components, and must fit 127 bytes plus the engine terminator. Inval
 `invalidArchiveEntryName`; case-colliding names still refuse with `duplicateArchiveEntry`. Package aliases with
 different selected bytes still refuse with `PackagePathCollision`. These checks concern emitted physical paths,
 not validation of UNI keys or proof of runtime resource closure. The engine behavior is pinned in
-[stdGob.c](https://gitlab.com/codalilitari/OpenJKDF2-MotS-Fixes/-/blob/6be121d4238e43b8254e8b1a167b7503e132920e/src/Win95/stdGob.c)
-and [stdHashtbl.c](https://gitlab.com/codalilitari/OpenJKDF2-MotS-Fixes/-/blob/6be121d4238e43b8254e8b1a167b7503e132920e/src/General/stdHashtbl.c).
+[stdGob.c](https://gitlab.com/codalilitari/OpenJedaii/-/blob/6be121d4238e43b8254e8b1a167b7503e132920e/src/Win95/stdGob.c)
+and [stdHashtbl.c](https://gitlab.com/codalilitari/OpenJedaii/-/blob/6be121d4238e43b8254e8b1a167b7503e132920e/src/General/stdHashtbl.c).
 
 A package plan's `unverifiedScopes` names every dependency family the planner did not inspect; `runtimeClosureVerified` stays false and `canBuild` only means the explicitly resolved entries can be copied. One permanent scope is `cog-literal-references`: symbol defaults of a completely parsed COG schema are followed, but resources named only as literal call arguments in the code section are not scanned, so a plan containing any COG discloses that scope. Treat a buildable plan as an inventory under those stated limits, not as runtime dependency closure.
 
@@ -1245,13 +1249,13 @@ unbroken over many faces.
 
 The `thingLights` collection of `query` (`sed_query`) counts the places a level's light-giving Things ask for in the
 renderer's list of 32 lights a frame, from the viewpoints of `renderBudget`. That list is the same size in the
-retail games, OpenJKDF2-MotS-Fixes and JKWeb. Run it on a level with many lamps in view, after `renderBudget`. It
+retail games, OpenJedaii and JKWeb. Run it on a level with many lamps in view, after `renderBudget`. It
 adds no command or tool. See [Thing light places](thing_light_budget.md).
 
 ### Level fog
 
 `fog-profile` (`sed_fog_profile`) plans and then publishes the `misc\fog.json` that gives a JK or MotS level distance
-fog in the OpenJKDF2-MotS-Fixes engine, from a level's own fog and other fog for water, heights, sectors or a layer.
+fog in the OpenJedaii engine, from a level's own fog and other fog for water, heights, sectors or a layer.
 `fog-check` (`sed_fog_check`) reads an existing file by that engine's rules and reports what the
 level gets, with the fog over distance at any place asked about. Both read the level and never run the game. See
 [Level fog](level_fog.md).
@@ -1265,7 +1269,7 @@ Two commands, and one option for several others:
   world, 3DO, and sprite MATs), `>256px` multi-mip hazards, WebGL2 2× 16-bit→`GL_RGBA8` VRAM & double-buffered SHA-256
   WASM RAM estimates, worst-case `8,192`-tri GL flush splits & unique-MAT drawcalls, and an optional deterministic
   top-down 2D diagnostic heatmap PNG.
-- `jkweb-bundle` (`sed_jkweb_bundle`) validates and packages JKWeb/JKZone or OpenJKDF2-MotS-Fixes episode archives
+- `jkweb-bundle` (`sed_jkweb_bundle`) validates and packages JKWeb/JKZone or OpenJedaii episode archives
   (`.gob`/`.goo`) and `-path` mod packs against `maps.js`/`mods.js`/`library.js` rules (rejecting all 10 reserved retail
   episode names, enforcing `<= 31`-char basenames, `HOST_TYPES`, `misc/cogstrings.uni`, `MOD_RESOURCE_DIRS`, excluded
   extensions, `MAX_PATH = 127`, `MAX_DEPTH = 8`, `MAX_MOD_FILES = 50,000`, `1 GiB`/`2 GiB` caps, target-aware
@@ -1279,7 +1283,7 @@ Two commands, and one option for several others:
 
 Three commands and one patch operation:
 
-- `coop-audit` (`sed_coop_audit`) checks JK/MotS levels against OpenJKDF2-MotS-Fixes Online SP Co-op contracts
+- `coop-audit` (`sed_coop_audit`) checks JK/MotS levels against OpenJedaii Online SP Co-op contracts
   (`episode.jk TYPE 1`, `NOEASY/NOMED/NOHARD` sync hygiene, `sithThing_AddSharedStarts` 32p ring,
   `jkCoop_FindSafeRespawnSpot` 8-point `0.22u` ring + `0.20u` floor ray, `SITH_AF_BOSS` `+50%` HP tables, quest/goal
   bins with MotS `120..140` weapon-bin collision checks, one-way door/elevator/pit stranding, and `-1` friendly-kill
@@ -1309,7 +1313,7 @@ Two commands, and one option of `bakeLighting`:
 
 ### Modern Graphics authoring (`fog-author`, `jkgm-pbr`, ARGB1555 & high-res MATs)
 
-`fog-author` (`sed_fog_author`) validates, scaffolds, and evaluates OpenJKDF2-MotS-Fixes `misc/fog.json` (`schemaVersion: 1`) profiles and `snapshot` (`sed_snapshot`) previews them via `fogJson`.
+`fog-author` (`sed_fog_author`) validates, scaffolds, and evaluates OpenJedaii `misc/fog.json` (`schemaVersion: 1`) profiles and `snapshot` (`sed_snapshot`) previews them via `fogJson`.
 `jkgm-pbr` (`sed_jkgm_pbr`) validates `jkgm/materials/<pack>/metadata.json` and OpenGL `+Y` normal maps, computes
 exact `jkgm.cpp` `replaces_signatures` MD5s, audits levels against `std3D_sceneInferPbrDefaults` and Vulkan/GL caps,
 and scaffolds 8-bit MAT+CMP pairs into PBR PNG packs with row-0 fullbright emissive extraction. `mat-create`

@@ -61,8 +61,35 @@ the NDY directly with `plan` and `apply`. Keep the corresponding `.ndy` suffix o
   normals, bounds, collision boxes, centers, radii and sector vertex order. A matching
   high-intensity surface light survives an unrelated edit. New values still use the chosen
   export limits.
-- An opaque PVS block travels with the project. RED does not regenerate visibility for a
-  changed topology. Rebuild or verify the visibility data before making a game package.
+- Material and UV edits retain the precomputed visibility (PVS) block. Editing a shared UV
+  creates a new slot for that corner. An untouched face can still use the original value.
+
+## Visibility and layout
+
+An imported PVS table describes a particular layout. RED blocks a geometry export that would
+silently reuse the wrong table. Keep an original copy. Choose one of these paths when testing
+an intentional layout change.
+
+- In the editor, use **Export As…** and check **Omit Indy PVS**. It applies to that export
+  only. The project still holds the original visibility data.
+- In a CLI or MCP patch, put `{"op":"removeIndyPvs"}` before the geometry operations.
+  Review `editReports` for the byte count. This removes the section from the resulting copy,
+  including a new native working project. Leave it out if the source has no PVS.
+
+[Jones3D EX](https://github.com/seelenkuchen/Jones3DEX/blob/989d5546cf05f5151c3e00855424035fc039ca18/src/Libs/sith/Engine/sithRender.c#L479)
+has a traversal path for a world without PVS. RED has no visibility compiler. Check rendering,
+frame time and the target engine before distribution.
+
+Use `red-agent new room.ndy ijim` to start a test room without a visibility table. To fit a
+texture over one face, send `{"op":"fitSurfaceTexture","sector":0,"surface":0,"uvCoordinateSpace":"normalized"}`.
+For a mission, inspect the existing sectors and material slots first. Check the
+[room and lighting operations](agent_design.md#geometry-material-uv-and-vertex-light) for supported edits.
+
+Some maps have COG parameters that could refer to a newly appended sector or surface. Supply the
+matching script archive under `resourceArchives` with its SHA-256. Validate that the parameters
+are safe before adding rooms. Set `resolveExportDependencies` to `false` when you want a direct
+export to use the same document-only capacities as a conversion through a native project. This
+keeps the script check active. Review dependency changes independently before packaging.
 
 ## Evidence and limits
 
@@ -75,5 +102,28 @@ mounted all three GOBs and reopened the exports with the same resources.
 An independent comparison ignored comments, case and whitespace and compared numeric values
 at single precision. Only gravity changed in the modeled records. Six larger files exceeded
 the built-in preview budget, so this check also covered records beyond the preview. This
-exercise covers those NDY files. It does not verify CND reconstruction, changed topology,
-script execution or gameplay. No game assets or conversion programs are distributed here.
+exercise covers those NDY files.
+
+Two further comparisons covered all 17 maps. One changed a material, UVs and vertex light. The
+other added, translated and textured a box, with explicit PVS removal on the 16 maps that had
+one. Four needed the matching game archive to resolve COG argument types. With matching export
+settings, each direct edit and native round trip produced identical NDY bytes. The second test
+also compared 1,502,554 original data rows after normalization, excluding discarded visibility.
+
+For Canyonlands, Urgon rebuilt the material edit in strict mode. Reading the CND back gave the
+same visibility data. The headless [Jones3D EX build](https://github.com/seelenkuchen/Jones3DEX/commit/989d5546cf05f5151c3e00855424035fc039ca18)
+loaded the edited CND and ended a 935-frame input test in sector 70 with the same state hash
+as the original. The original and the edited level both logged opening script warnings.
+A separate rebuild with no PVS and a new room also loaded. Moving the player into a disconnected
+room left cutscene mode active when the stock opening tried to reach the player. For a movement
+check only, a private loose script kept the original parameter declarations and returned immediately
+from the opening. The player moved 0.248 units inside sector 321 with input and stayed still in
+the control run. This isolates movement in the new room. The stock opening still needs its route.
+
+Review `missionPlacement` when a patch moves a Thing between sectors. A `missionNoPortalRoute`
+warning means the exported layout has no structural path from the old sector to the new one.
+Check cutscenes, trigger positions and AI paths before moving a start.
+
+These checks cover file conversion and specific headless runs. Graphical play, completion and
+the original Windows executable remain unverified. No game assets or conversion programs are
+distributed here.

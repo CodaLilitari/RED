@@ -33,12 +33,12 @@ require a refresh; an old image must not appear current.
 
 The existing posed camera hook and the persistent ordinary-input hook are different interfaces:
 
-- [`sed-engine-capture-v1`](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Main/stdCapture.c)
+- [`sed-engine-capture-v1`](https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Main/stdCapture.c)
   applies a specified inspection camera, captures a composed frame and exits. It supplies the camera/capture
   mechanism, not a long-lived edit session.
-- [`openjkdf2-agent-v1`](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/766d6def4b275499c1941fc97b5dd487cae7725d/docs/AGENT_WORKSPACE.md)
+- [`openjkdf2-agent-v1`](https://github.com/CodaLilitari/OpenJedaii/blob/766d6def4b275499c1941fc97b5dd487cae7725d/docs/AGENT_WORKSPACE.md)
   runs an opted-in Linux single-player engine with a private request/response mailbox. Its
-  [command table](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/766d6def4b275499c1941fc97b5dd487cae7725d/src/Main/stdAgentProtocol.c)
+  [command table](https://github.com/CodaLilitari/OpenJedaii/blob/766d6def4b275499c1941fc97b5dd487cae7725d/src/Main/stdAgentProtocol.c)
   supports ordinary input, observed state, current-view capture and shutdown. It has no camera-placement or
   world-edit command. Existing posed and agent modes are mutually exclusive.
 
@@ -192,8 +192,8 @@ sessions outside this authoring mode.
 Authored RED lights feed a bake. Native world rendering consumes exported surface-corner intensities, sector
 lighting and surface extra light, while runtime Thing lights use a different path. Moving an editor lamp cannot
 be represented faithfully by silently moving a runtime dynamic light instead. See the pinned native
-[surface loader](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/World/sithSurface.c)
-and [renderer](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithRender.c).
+[surface loader](https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/World/sithSurface.c)
+and [renderer](https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithRender.c).
 
 Send bake output only after RED accepts its worker generation and input fingerprint. A bake can complete after a
 light edit and be folded into that edit's Undo interaction. Watching only Undo depth would miss this publication.

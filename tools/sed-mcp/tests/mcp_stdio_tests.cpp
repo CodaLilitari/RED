@@ -983,6 +983,31 @@ int main(int argc, char** argv)
         check(fs::is_regular_file(root / "alias.jkl") && contains(alias, "\\\"kind\\\":\\\"jk\\\""),
             "sed_new accepts a case-insensitive JK alias ahead of the nested request");
 
+        const auto missions = runSession(root, root,
+            callLine(1, "sed_new", R"({"output":"canyon.ndy","kind":"IJIM"})")
+            + callLine(2, "sed_new", R"({"output":"bay.jkl","request":{"game":"droidworks"}})")
+            + callLine(3, "sed_new", R"({"output":"wrong.jkl","kind":"ijim"})"));
+        check(fs::is_regular_file(root / "canyon.ndy") && contains(missions, R"(\"kind\":\"ijim\")")
+            && fs::is_regular_file(root / "bay.jkl") && contains(missions, R"(\"kind\":\"droidworks\")")
+            && !fs::exists(root / "wrong.jkl") && contains(missions, "outputFormatMismatch"),
+            "sed_new keeps the requested mission profile and refuses a mismatched extension");
+        for (const bool indy : { false, true })
+        {
+            const std::string source = indy ? "canyon.ndy" : "bay.jkl";
+            const std::string dest = indy ? "adjusted.ndy" : "adjusted.jkl";
+            const std::string units = indy ? "normalized" : "texturePixels";
+            const std::string args = "{\"path\":\"" + source + R"(","request":{"schemaVersion":1,"operations":[)"
+                R"({"op":"setSurfaceUv","sector":0,"surface":0,"uv":[[0,0],[7,0],[7,1],[0,1]],"uvCoordinateSpace":")"
+                + units + R"("}]})";
+            const auto planned = runSession(root, root, callLine(1, "sed_plan", args + "}"));
+            const auto hash = extractEscapedSha(planned, "outputSha256");
+            const auto applied = runSession(root, root, callLine(1, "sed_apply", args
+                + ",\"output\":\"" + dest + "\",\"expectedOutputSha256\":\"" + hash + "\"}"));
+            check(!hash.empty() && fs::is_regular_file(root / dest)
+                    && extractEscapedSha(applied, "outputSha256") == hash,
+                "MCP plans and applies reviewed UV edits in " + units);
+        }
+
         // Indexed color MAT: one Solid color index, no texel payload.
         std::string mat(100, '\0');
         mat.replace(0, 4, "MAT ");

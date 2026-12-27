@@ -28,7 +28,7 @@ enum class EngineProfileId : std::uint8_t
  *
  * Hard format/loader ceilings (24 verts/surface, 512v/768uv/512f/4 geosets per
  * 3DO mesh, 16 cels / 4 resident mips per MAT, 8 KEY markers / 64 puppet nodes)
- * remain identical across retail, OpenJKDF2-MotS-Fixes, and JKWeb.
+ * remain identical across retail, OpenJedaii, and JKWeb.
  */
 struct EngineProfileSpec
 {
@@ -37,7 +37,7 @@ struct EngineProfileSpec
     std::string_view displayName{};
     std::string_view description{};
 
-    // Universal hard caps (shared across retail, OpenJKDF2-MotS-Fixes, and JKWeb).
+    // Universal hard caps (shared across retail, OpenJedaii, and JKWeb).
     std::size_t maxVerticesPerSurface{ 24u };
     std::size_t maxModel3doVerticesPerMesh{ 512u };
     std::size_t maxModel3doTexVerticesPerMesh{ 768u };
@@ -116,7 +116,7 @@ struct EngineProfileSpec
 
 /**
  * Parses a canonical profile name (`retail-jk`, `retail-mots`, `openjkdf2-mots-fixes`,
- * `jkweb`) or supported alias (`retail`, `jk`, `jkdf2`, `mots`, `openjkdf2`, `mots-fixes`).
+ * `jkweb`) or supported alias (`retail`, `jk`, `jkdf2`, `mots`, `openjedaii`, `openjkdf2`, `mots-fixes`).
  * The `retail` alias selects `RetailMots` when `defaultGame == ProjectType::MOTS`,
  * otherwise `RetailJk`. Returns std::nullopt for unknown values.
  */

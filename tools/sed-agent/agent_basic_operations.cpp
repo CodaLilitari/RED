@@ -2,6 +2,7 @@
 #include "agent_topology_identity.hpp"
 
 #include "agent_workspace.hpp"
+#include "sed/assets/jkl.hpp"
 #include "sed/level/build.hpp"
 #include "sed/level/cleave.hpp"
 #include "sed/level/merge.hpp"
@@ -27,6 +28,7 @@
 #include <map>
 #include <numbers>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -128,6 +130,10 @@ void checkGeometryState(const sed::Level& level)
     if ( !level.retainedJklUnknownSections.empty() || !level.retainedJklHeaderUnknownLines.empty()
         || unknownSectorLine )
     {
+        if ( sed::assets::hasIndyPvs(level) )
+            refuse("basicGeometryUnknownState",
+                "This Indy mission has precomputed visibility. To discard it in the output copy, put "
+                "removeIndyPvs before the geometry edits. Other unmodeled data still blocks layout changes.");
         refuse("basicGeometryUnknownState",
             "Geometry authoring cannot safely update unmodeled JKL sections or records; retain the original and use a typed importer");
     }
@@ -298,10 +304,13 @@ enum class Rounding
     stored,
 };
 
-// A checked copy supplies geometric normals for admission without changing
-// authored caches. This bounded route accepts closed convex rooms only; the
-// broader GUI geometry tools retain their own precision-aware contracts.
-sed::Sector checkedSector(const sed::Sector& source, const Rounding rounding = Rounding::strict)
+// A checked copy supplies geometric normals for admission. An imported
+// sector proven strictly disjoint from the new room needs only structural
+// checks. Newly created or touched geometry still requires convexity.
+enum class RoomCheck { convex, disjointImport };
+
+sed::Sector checkedSector(const sed::Sector& source, const Rounding rounding = Rounding::strict,
+    const RoomCheck check = RoomCheck::convex)
 {
     if ( source.vertices.size() < 4 || source.surfaces.size() < 4 )
     {
@@ -337,9 +346,9 @@ sed::Sector checkedSector(const sed::Sector& source, const Rounding rounding = R
         surface.normal = sed::level::surfaceCalcNormalNewell(sector, surface);
         const auto origin = position(sector.vertices[surface.vertices[0]]);
         const bool stored = rounding == Rounding::stored;
-        if ( surface.normal.lengthSqr() < 0.99 || surface.normal.dot(center - origin) <= 1e-8
+        if ( check == RoomCheck::convex && (surface.normal.lengthSqr() < 0.99 || surface.normal.dot(center - origin) <= 1e-8
             || !(stored ? sed::level::surfaceIsPlanarAsStored(sector, surface) : sed::level::surfaceIsPlanar(sector, surface))
-            || !(stored ? sed::level::surfaceIsConvexAsStored(sector, surface) : sed::level::surfaceIsConvex(sector, surface)) )
+            || !(stored ? sed::level::surfaceIsConvexAsStored(sector, surface) : sed::level::surfaceIsConvex(sector, surface)) ))
         {
             refuse("basicGeometryUnsupported", "Geometry authoring requires planar convex faces wound inward around nonzero volume");
         }
@@ -362,7 +371,7 @@ sed::Sector checkedSector(const sed::Sector& source, const Rounding rounding = R
             refuse("basicGeometryUnsupported", "Geometry authoring requires a closed manifold boundary");
         }
     }
-    if ( !(rounding == Rounding::stored ? sed::level::sectorIsConvexAsStored(sector) : sed::level::sectorIsConvex(sector)) )
+    if ( check == RoomCheck::convex && !(rounding == Rounding::stored ? sed::level::sectorIsConvexAsStored(sector) : sed::level::sectorIsConvex(sector)) )
     {
         refuse("basicGeometryUnsupported", "Geometry authoring requires a convex sector");
     }
@@ -423,14 +432,14 @@ std::optional<double> boundaryMismatch(const sed::Sector& firstSector, const sed
     return std::isfinite(best) ? std::optional<double>{ best } : std::nullopt;
 }
 
-bool separatingFace(const sed::Sector& planes, const sed::Sector& points)
+bool separatingFace(const sed::Sector& planes, const sed::Sector& points, const double limit = 0.0)
 {
     return std::any_of(planes.surfaces.begin(), planes.surfaces.end(), [&](const auto& face)
     {
         const auto origin = position(planes.vertices[face.vertices[0]]);
         return std::all_of(points.vertices.begin(), points.vertices.end(), [&](const auto& point)
         {
-            return face.normal.dot(position(point) - origin) <= 0.0;
+            return face.normal.dot(position(point) - origin) <= limit;
         });
     });
 }
@@ -440,6 +449,17 @@ void checkNoOverlap(const sed::Level& level, const sed::Sector& candidate)
     const auto checkedCandidate = checkedSector(candidate);
     for ( std::size_t i = 0; i < level.sectors.size(); ++i )
     {
+        // Concave or slightly nonplanar faces in a remote retail room
+        // cannot intersect a convex candidate when all of the old vertices
+        // are strictly outside one of the candidate's half-spaces. Never
+        // rely on a stale stored bounding box for this proof.
+        if ( (level.kind == sed::ProjectType::IJIM || level.kind == sed::ProjectType::DroidWorks)
+            && i < level.importedGeoSurfaceIndices.size()
+            && separatingFace(checkedCandidate, level.sectors[i], -1e-5) )
+        {
+            (void)checkedSector(level.sectors[i], Rounding::stored, RoomCheck::disjointImport);
+            continue;
+        }
         const auto other = checkedStoredSector(level.sectors[i]);
         if ( !separatingFace(other, checkedCandidate) && !separatingFace(checkedCandidate, other) )
         {
@@ -535,9 +555,23 @@ void registerResource(sed::Level& level, const Json& operation, const bool mater
     table.push_back(name);
 }
 
-void applyGeometry(sed::Level& level, const Json& operation, const std::string& name)
+void applyGeometry(sed::Level& level, const Json& operation, const std::string& name,
+    const sed::assets::ResourceLocator* scripts)
 {
     validateGeometryAppendSource(level);
+    const auto checkBindings = [&](const sed::Level& candidate)
+    {
+        if ( !scripts )
+            return checkGeometryAppendReferences(level, candidate);
+
+        // A raw numeric initializer could be a sector, a surface, or neither.
+        // Resolve it on a copy so the check cannot rewrite the saved rows or
+        // clear the original project's import metadata.
+        auto typed = level;
+        if ( !sed::assets::finalizeJklImportCogValues(typed, *scripts, true) )
+            refuse("basicGeometryReferenceCapture", "Cannot resolve the original script references without repair.");
+        checkGeometryAppendReferences(typed, candidate);
+    };
     if ( name == "addBox" )
     {
         // Two spellings: center + halfSize, or the exact corners min + max.
@@ -592,9 +626,10 @@ void applyGeometry(sed::Level& level, const Json& operation, const std::string& 
             surface.material.clear();
             surface.nMat = -1;
         }
+        mapNormalizedRoom(level, box);
         box.colormap = level.colormaps.empty() ? std::string{} : level.colormaps.front();
         box.colormapIndex = level.colormaps.empty() ? -1 : 0;
-        checkGeometryAppendReferences(level, candidate);
+        checkBindings(candidate);
         checkNoOverlap(level, box);
         level = std::move(candidate);
         return;
@@ -671,9 +706,10 @@ void applyGeometry(sed::Level& level, const Json& operation, const std::string& 
             surface.material.clear();
             surface.nMat = -1;
         }
+        mapNormalizedRoom(level, prism);
         prism.colormap = level.colormaps.empty() ? std::string{} : level.colormaps.front();
         prism.colormapIndex = level.colormaps.empty() ? -1 : 0;
-        checkGeometryAppendReferences(level, candidate);
+        checkBindings(candidate);
         checkNoOverlap(level, prism);
         level = std::move(candidate);
         return;
@@ -703,7 +739,7 @@ void applyGeometry(sed::Level& level, const Json& operation, const std::string& 
         {
             refuse("basicGeometryUnsupported", "The shared core could not commit the validated extrusion");
         }
-        checkGeometryAppendReferences(level, candidate);
+        checkBindings(candidate);
         level = std::move(candidate);
         return;
     }
@@ -1086,9 +1122,14 @@ void applyVertexLight(sed::Level& level, const Json& operation)
     {
         invalid("channel must be mono, red, green, or blue");
     }
-    if ( level.kind == sed::ProjectType::JKDF2 && channel != "mono" )
+    if ( (level.kind == sed::ProjectType::JKDF2 || level.kind == sed::ProjectType::DroidWorks)
+        && channel != "mono" )
     {
-        refuse("basicOperationUnsupported", "JK engine surfaces persist monochrome vertex light only");
+        refuse("basicOperationUnsupported", "JK and DroidWorks persist monochrome vertex light only");
+    }
+    if ( level.kind == sed::ProjectType::IJIM && channel == "mono" )
+    {
+        refuse("basicOperationUnsupported", "Indy corners store red, green and blue. Select one RGB channel");
     }
     for ( auto& surface : sector.surfaces )
     {
@@ -1104,6 +1145,10 @@ void applyVertexLight(sed::Level& level, const Json& operation)
                 if ( channel == "mono" )
                 {
                     color.a = value;
+                    // A DroidWorks import expands one wire value to all four
+                    // channels. Keep the native document and a re-import equal.
+                    if ( level.kind == sed::ProjectType::DroidWorks )
+                        color.r = color.g = color.b = value;
                 }
                 else if ( channel == "red" )
                 {
@@ -1122,6 +1167,24 @@ void applyVertexLight(sed::Level& level, const Json& operation)
     }
 }
 } // namespace
+
+void mapNormalizedRoom(const sed::Level& level, sed::Sector& room)
+{
+    if ( level.kind != sed::ProjectType::IJIM || level.uvCoordinateSpace != sed::UvCoordinateSpace::Normalized )
+        return;
+    // An absent Indy tint is all zeros. White is an authored colour.
+    room.tint.setToZero();
+    // The primitive builder already converted its built-in dflt.mat mapping.
+    // Its 64-pixel dimensions must not follow an unassigned room or scaffold.
+    const double density = sed::level::levelPixelPerUnit(level);
+    for ( auto& face : room.surfaces )
+    {
+        face.tex = 3;
+        face.uScale = face.vScale = static_cast<float>(1.0 / density);
+        if ( !sed::level::surfaceApplyNewFaceUv(density, room, face) )
+            refuse("basicGeometryUnsupported", "Could not map the new room in normalized coordinates");
+    }
+}
 
 void validateGeometryAppendSource(const sed::Level& level)
 {
@@ -1901,7 +1964,8 @@ static void makeMotsGeometryCopy(sed::Level& level, const Json& operation, Json&
     report.set("runtimeCertified", Json::makeBool(false));
     report.set("scope", Json::makeString("Geometry draft only; verify target materials, colormaps and sounds separately."));
 }
-bool tryApplyBasicOperation(sed::Level& level, const Json& operation, Json& report)
+bool tryApplyBasicOperation(sed::Level& level, const Json& operation, Json& report,
+    const sed::assets::ResourceLocator* scripts)
 {
     const auto* nameValue = operation.find("op");
     if ( !nameValue || nameValue->type != Json::Type::String )
@@ -1914,14 +1978,41 @@ bool tryApplyBasicOperation(sed::Level& level, const Json& operation, Json& repo
         "translateSectors", "scaleSectors", "rotateSectors",
         "registerMaterial", "registerColormap", "renameMaterial", "renameColormap",
         "setSurfaceMaterial", "setSectorColormap",
-        "setSurfaceRenderModes", "setSurfaceUv", "setVertexLight", "makeMotsGeometryCopy" };
+        "setSurfaceRenderModes", "setSurfaceUv", "setVertexLight", "makeMotsGeometryCopy", "removeIndyPvs" };
     if ( std::find(std::begin(names), std::end(names), name) == std::end(names) )
     {
         return false;
     }
+    if ( name == "removeIndyPvs" )
+    {
+        fields(operation, { "op" });
+        try
+        {
+            const auto removed = sed::assets::removeIndyPvs(level);
+            report = Json::makeObject();
+            report.set("op", Json::makeString(name));
+            report.set("removedBytes", Json::makeNumber(static_cast<double>(removed)));
+            report.set("section", Json::makeString("PVS"));
+        }
+        catch ( const std::runtime_error& error )
+        {
+            refuse("indyPvsUnavailable", error.what());
+        }
+        return true;
+    }
+    const bool indy = level.kind == sed::ProjectType::IJIM;
+    const bool droid = level.kind == sed::ProjectType::DroidWorks;
     if ( level.kind != sed::ProjectType::JKDF2 && level.kind != sed::ProjectType::MOTS )
     {
-        refuse("basicOperationUnsupported", "Basic design operations currently support JK and MotS projects");
+        const bool surfaceEdit = name == "registerMaterial" || name == "setSurfaceMaterial"
+            || name == "setSurfaceRenderModes" || name == "setSurfaceUv" || name == "setVertexLight";
+        const bool paletteEdit = name == "registerColormap" || name == "renameColormap" || name == "setSectorColormap";
+        const bool geometryEdit = name == "addBox" || name == "addPrism" || name == "extrudeSurface"
+            || name == "adjoinSurfaces" || name == "translateSectors" || name == "scaleSectors" || name == "rotateSectors";
+        if ( !(indy || droid) || !(surfaceEdit || geometryEdit || (droid && paletteEdit)) )
+            refuse("basicOperationUnsupported", "This operation is unavailable for the current project type");
+        if ( geometryEdit && level.sectors.empty() && !level.retainedJklSourceText.empty() )
+            refuse("basicGeometryUnsupported", "Start with a mission or a new room. A shared resource bank has no world.");
     }
     if ( name == "makeMotsGeometryCopy" )
     {
@@ -1929,7 +2020,7 @@ bool tryApplyBasicOperation(sed::Level& level, const Json& operation, Json& repo
     }
     else if ( name == "addBox" || name == "addPrism" || name == "extrudeSurface" || name == "adjoinSurfaces" )
     {
-        applyGeometry(level, operation, name);
+        applyGeometry(level, operation, name, scripts);
     }
     else if ( name == "registerMaterial" || name == "registerColormap" )
     {
@@ -1983,26 +2074,34 @@ bool tryApplyBasicOperation(sed::Level& level, const Json& operation, Json& repo
             surface.geo = index(operation, "geometryMode", 5);
             surface.light = index(operation, "lightMode", 4);
             surface.tex = index(operation, "textureMode", 4);
+            if ( indy && surface.tex != 3 )
+                refuse("basicOperationUnsupported", "Indy NDY requires textureMode 3");
         }
         else
         {
-            fields(operation, { "op", "sector", "surface", "uv" });
-            if ( level.uvCoordinateSpace != sed::UvCoordinateSpace::TexturePixels )
-            {
+            fields(operation, { "op", "sector", "surface", "uv", "uvCoordinateSpace" });
+            // Use the names returned by query. Existing requests are in
+            // texels. Never silently scale them into normalized NDY repeats.
+            const auto* units = operation.find("uvCoordinateSpace");
+            if ( units && (units->type != Json::Type::String
+                    || (units->str != "texturePixels" && units->str != "normalized")) )
+                invalid("uvCoordinateSpace must be texturePixels or normalized");
+            const auto requested = units && units->str == "normalized"
+                ? sed::UvCoordinateSpace::Normalized : sed::UvCoordinateSpace::TexturePixels;
+            if ( level.uvCoordinateSpace != requested )
                 refuse("basicUvCoordinateSpaceUnsupported",
-                    "setSurfaceUv uses texel coordinates and requires a pixel-space document; normalized UVs require texture dimensions");
-            }
+                    "Use the document's uvCoordinateSpace from query. Omitted units mean texturePixels");
             const auto& pairs = field(operation, "uv", Json::Type::Array).array;
             if ( pairs.size() < 3 || pairs.size() > 64 || pairs.size() != surface.vertices.size()
                 || surface.texVertices.size() != surface.vertices.size() )
             {
-                invalid("uv must provide one [u,v] texel pair per surface corner, in query corner order (3..64)");
+                invalid("uv must provide one [u,v] pair per surface corner, in query corner order (3..64)");
             }
             for ( std::size_t i = 0; i < pairs.size(); ++i )
             {
                 if ( pairs[i].type != Json::Type::Array || pairs[i].array.size() != 2 )
                 {
-                    invalid("Every uv entry must be a two-number texel pair");
+                    invalid("Every uv entry must be a two-number pair");
                 }
                 surface.texVertices[i].u = static_cast<float>(boundedNumber(pairs[i].array[0],
                     -kCoordinateLimit, kCoordinateLimit, "u"));

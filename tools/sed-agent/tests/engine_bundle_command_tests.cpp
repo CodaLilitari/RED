@@ -244,6 +244,18 @@ void testEngineProfileWiringOnExistingCommands(const TempWorkspace& ws)
             && rbRes.object.at("limits").object.at("batchTriangles").number == 8192.0,
         "query renderBudget supports openjkdf2-mots-fixes profile with 1024/1024/8192 limits");
 
+    // The current name selects the same JK/MotS budgets as the original profile ID.
+    const fs::path ojReq = ws.writeFile("oj.json", R"({"engineProfile":"openjedaii"})");
+    const Json ojRes = sed_agent::runCommand("craft-audit", { lvl.string(), ojReq.string() });
+    check(ojRes.object.at("ok").boolean && ojRes.object.at("engineProfile").str == "openjkdf2-mots-fixes",
+        "craft-audit accepts openjedaii and preserves the profile ID");
+    const fs::path ojBudget = ws.writeFile("oj_budget.json",
+        R"({"collection":"renderBudget","runtimeProfile":"OpenJedaii","sectors":[0],"yawSteps":4,"pitchDegrees":[0]})");
+    const Json ojBudgetRes = sed_agent::runCommand("query", { lvl.string(), ojBudget.string() });
+    check(ojBudgetRes.object.at("runtimeProfile").str == "openjkdf2-mots-fixes"
+            && ojBudgetRes.object.at("limits").object.at("visibleSectors").number == 1024.0,
+        "renderBudget accepts OpenJedaii and preserves the desktop limits");
+
     // package-plan accepts engineProfile + outputBasename and catches reserved name
     const fs::path pkgReq = ws.writeFile("pkg_prof.json",
         R"({"schemaVersion":1,"engineProfile":"jkweb","outputBasename":"jk1",)"

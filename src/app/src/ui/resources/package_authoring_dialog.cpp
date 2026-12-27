@@ -486,7 +486,7 @@ public:
             "Retail (default)",
             "Retail JK (JK.EXE 1.01)",
             "Retail MotS (JKM.EXE 1.0)",
-            "OpenJKDF2-MotS-Fixes (Desktop)",
+            "OpenJedaii (Desktop)",
             "JKWeb / JKZone (WASM WebGL2)",
         });
         form->addRow("Target engine profile", engineProfile_);

@@ -1954,7 +1954,7 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
     std::size_t remainingLightDiagnostics = 256;
     bool appendIdentityChecked = false;
     ArchOperationBudget archBudget;
-    std::optional<sed::assets::ResourceLocator> archResources;
+    std::optional<sed::assets::ResourceLocator> patchResources;
     std::shared_ptr<const LoadedTemplateSource> archTemplates;
     const ArchModelResolver archResolver = [&](const std::string_view modelName) -> std::optional<ArchModelResource>
     {
@@ -1962,14 +1962,14 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
         {
             return std::nullopt;
         }
-        if ( !archResources )
+        if ( !patchResources )
         {
-            archResources = exportResourceLocator(request, level.kind);
+            patchResources = exportResourceLocator(request, level.kind);
         }
         bool exceededBudget{};
         // Reuse the shared candidate order (including explicit 3do/ names),
         // with the size limit enforced before copying an archive payload.
-        const auto bytes = archResources->tryReadBinary(modelName,
+        const auto bytes = patchResources->tryReadBinary(modelName,
             sed::assets::ModelLightingLimits{}.sourceBytes, exceededBudget);
         if ( exceededBudget )
         {
@@ -2112,8 +2112,18 @@ sed::Level applyOperations(const OpenedDocument& doc, const Json& request, Json&
             deleteReports.array.push_back(std::move(report));
             continue;
         }
+        const sed::assets::ResourceLocator* scripts = nullptr;
+        if ((level.kind == sed::ProjectType::DroidWorks || level.kind == sed::ProjectType::IJIM)
+            && (name->str == "addBox" || name->str == "addPrism" || name->str == "extrudeSurface")
+            && !level.cogs.empty() && request.find("resourceArchives"))
+        {
+            if (!patchResources)
+                patchResources = exportResourceLocator(request, level.kind);
+            requireMatchingExportCogSources(*patchResources);
+            scripts = &*patchResources;
+        }
         Json basicReport;
-        if (tryApplyBasicOperation(level, op, basicReport))
+        if (tryApplyBasicOperation(level, op, basicReport, scripts))
         {
             if (basicReport.isObject())
             {
@@ -3550,7 +3560,7 @@ Json cmdInspect(const std::vector<std::string>& args)
 Json cmdQuery(const std::vector<std::string>& args)
 {
     if (args.size() != 2 && (args.size() != 4 || args[2] != "--runtime-profile"))
-        fail(kExitUsage, "query requires <level> <request.json|-> [--runtime-profile retail|openjkdf2-mots-fixes|jkweb]");
+        fail(kExitUsage, "query requires <level> <request.json|-> [--runtime-profile retail|openjedaii|openjkdf2-mots-fixes|jkweb]");
     Json request = readRequestFile(levelPath(args[1]));
     if (!request.isObject()) fail(kExitUsage, "query request must be a JSON object");
     const Json* coll = request.find("collection");
@@ -4254,6 +4264,7 @@ Json planOrApply(const std::vector<std::string>& args, bool isApply)
     out.set("outputSha256", Json::makeString(outputSha));
     out.set("semanticPreview", buildSemanticPreview(doc.level, edited, persisted,
         doc.inputSha256, outputSha));
+    appendMissionPlacementReview(out, doc.level, persisted);
     if ( !bakeReports.array.empty() ) out.set("bakeLightingReports", std::move(bakeReports));
     if ( !templateReports.array.empty() ) out.set("templateImportReports", std::move(templateReports));
     if ( !seamReports.array.empty() ) out.set("seamConformReports", std::move(seamReports));
@@ -5104,12 +5115,12 @@ Json cmdValidate(const std::vector<std::string>& args)
 
 Json cmdNew(const std::vector<std::string>& args)
 {
-    if (args.empty()) fail(kExitUsage, "new requires <new-output.jkl|new-output.sed|new-output.jed> [mots|jk|droidworks|new.json|-]");
+    if (args.empty()) fail(kExitUsage, "new requires <new-output.jkl|new-output.ndy|new-output.sed|new-output.jed> [mots|jk|droidworks|ijim|new.json|-]");
     const auto outputPath = levelPath(args[0]);
     const std::string outExt = lower(pathToUtf8(outputPath.extension()));
     if (outExt != ".jkl" && outExt != ".ndy" && outExt != ".sed" && outExt != ".jed")
         fail(kExitUsage, "new output must end in .jkl, .ndy, .sed or .jed");
-    std::string kindText = "mots";
+    std::string kindText = outExt == ".ndy" ? "ijim" : "mots";
     // Optional starter-room geometry. Omitted fields keep the legacy
     // scaffold exactly; either field opts into the configured build.
     bool roomConfigured = false;
@@ -5151,28 +5162,31 @@ Json cmdNew(const std::vector<std::string>& args)
         else kindText = lower(args[1]);
     }
     if ( !isNewLevelKind(kindText) )
-        fail(kExitUsage, "new kind must be 'mots', 'jk' or 'droidworks'");
+        fail(kExitUsage, "new kind must be 'mots', 'jk', 'ijim' or 'droidworks'");
     const bool isDroidWorks = kindText == "droidworks";
-    if (outExt == ".ndy")
-        failCoded(kExitRefusal, "outputFormatMismatch", "NDY is the IJIM text format; new JK, MotS and DroidWorks projects require .jkl or .sed");
+    const bool isIndy = kindText == "ijim" || kindText == "indy";
+    if ( isIndy ? outExt != ".ndy" && outExt != ".sed" : outExt == ".ndy" )
+        failCoded(kExitRefusal, "outputFormatMismatch", "Indy uses .ndy or .sed. JK, MotS and DroidWorks cannot write NDY");
     checkNewOutputTarget(outputPath, outputPath, false);
     // Reuse the GUI/core primitive builder: a usable new level needs a closed,
     // convex volume so spatial selection and connected extrusion can work.
     sed::Level level;
-    level.kind = isDroidWorks
-        ? sed::ProjectType::DroidWorks
+    level.kind = isIndy ? sed::ProjectType::IJIM
+        : isDroidWorks ? sed::ProjectType::DroidWorks
         : kindText == "mots" ? sed::ProjectType::MOTS : sed::ProjectType::JKDF2;
     // Start from the editor's new-project header and spare resource slots.
     // A zeroed header exports MIPMAP/LOD/PERSPECTIVE/GOURAUD distances of 0,
     // which makes the engines use the coarsest texture and model detail.
     sed::level::applyNewProjectHeaderDefaults(level, level.kind);
     level.exportBufferExtras = sed::level::defaultNewProjectExportBufferExtras(level.kind);
-    // No real MAT is mounted for an asset-free scaffold. Keep explicit pixel
-    // UVs, as JKL imports do, rather than requiring invented MAT dimensions
-    // during its first engine-format export.
-    level.uvCoordinateSpace = sed::UvCoordinateSpace::TexturePixels;
-    level.masterCMP = "scaffold.cmp";
-    level.colormaps = { level.masterCMP };
+    // Use each game's wire units so the scaffold needs no MAT dimensions.
+    // NDY stores normalized UV repeats and has no sector palette table.
+    level.uvCoordinateSpace = isIndy ? sed::UvCoordinateSpace::Normalized : sed::UvCoordinateSpace::TexturePixels;
+    if ( !isIndy )
+    {
+        level.masterCMP = "scaffold.cmp";
+        level.colormaps = { level.masterCMP };
+    }
     level.materials = { "scaffold.mat" };
     try
     {
@@ -5215,10 +5229,15 @@ Json cmdNew(const std::vector<std::string>& args)
         // JED parity, and scaling moves corners but not texture coordinates.
         // Give the room the new-face mapping every RED builder uses, instead
         // of one 320-texel tile stretched across each configured face.
-        for (auto& surface : room.surfaces)
+        if ( isIndy )
+            mapNormalizedRoom(level, room);
+        else
         {
-            if (!sed::level::surfaceApplyNewFaceUv(sed::level::levelPixelPerUnit(level), room, surface))
-                throw std::runtime_error("starter-room texture mapping was refused");
+            for (auto& surface : room.surfaces)
+            {
+                if (!sed::level::surfaceApplyNewFaceUv(sed::level::levelPixelPerUnit(level), room, surface))
+                    throw std::runtime_error("starter-room texture mapping was refused");
+            }
         }
         room.ambient = { 0.25f, 0.25f, 0.25f, 0.25f };
         room.colormap = level.masterCMP;
@@ -5285,8 +5304,8 @@ Json cmdNew(const std::vector<std::string>& args)
     out.set("command", Json::makeString("new"));
     out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
     out.set("outputSha256", Json::makeString(sha256Hex(output)));
-    out.set("kind", Json::makeString(
-        isDroidWorks ? "droidworks" : kindText == "mots" ? "mots" : "jk"));
+    out.set("kind", Json::makeString(isIndy ? "ijim"
+        : isDroidWorks ? "droidworks" : kindText == "mots" ? "mots" : "jk"));
     Json originJson = Json::makeArray();
     originJson.array = { Json::makeNumber(roomOrigin.x), Json::makeNumber(roomOrigin.y),
         Json::makeNumber(roomOrigin.z) };

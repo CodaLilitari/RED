@@ -65,7 +65,7 @@ with the agent's equivalent where there is one.
 | Road Builder (smooth line, banked bends, box, canyon, arch or tube, curbs, windows, loops) | `buildRoad` | covered (agent and MCP only; no editor dialog) |
 | Swoop Ride Check | `ride-audit` (`sed_ride_audit`) | covered (agent and MCP only; no editor dialog) |
 | Thing Light Places (the renderer's 32 lights a frame) | `query` collection `thingLights` (`sed_query`) | agent only; no editor menu yet ([contract](thing_light_budget.md)) |
-| Level Fog for OpenJKDF2-MotS-Fixes (write and check `misc\fog.json`) | `fog-profile` (`sed_fog_profile`), `fog-check` (`sed_fog_check`) | agent only; no editor menu or fog preview yet ([contract](level_fog.md)) |
+| Level Fog for OpenJedaii (write and check `misc\fog.json`) | `fog-profile` (`sed_fog_profile`), `fog-check` (`sed_fog_check`) | agent only; no editor menu or fog preview yet ([contract](level_fog.md)) |
 | Online SP Co-op Readiness Audit & Safe Auto-Repair (`jkCoop`) | `coop-audit` (`sed_coop_audit`), patch op `repairCoopReadiness` | agent & MCP ([contract](coop_mp_and_mcp_verification.md)) |
 | JKWeb 32-Player MP Flow & Spawn-Kill LOS Matrix | `mp-flow-audit` (`sed_mp_flow_audit`) | agent & MCP ([contract](coop_mp_and_mcp_verification.md)) |
 | OpenJKDF2 MCP 1.3.0 Shot-Pack Verification Plan & Receipt Grader | `openjkdf2-verify-plan` (`sed_openjkdf2_verify_plan`), `openjkdf2_mcp_bridge.py` + **Tools > Engine Capture…** shot-pack export & `--gfx-preset` selector | covered ([contract](coop_mp_and_mcp_verification.md)) |
@@ -115,6 +115,8 @@ with the agent's equivalent where there is one.
 | Sector properties (flags, ambient, colormap) | `setSectorFlags`, `setSectorAmbient`, `setSectorColormap` | covered |
 | Sector properties (extra light, tint, sound) | `setSectorProperties` | covered |
 | Surface material, render modes, UVs, vertex light | `setSurfaceMaterial`, `setSurfaceRenderModes`, `setSurfaceUv`, `setVertexLight` | covered |
+| Indy and DroidWorks rooms, UVs, light and existing Thing poses | [Mission patch support](agent_design.md#geometry-material-uv-and-vertex-light) | scoped to listed operations |
+| Omit Indy PVS in Export As | `removeIndyPvs` before a geometry patch | explicit on the output copy |
 | Surface extra light, UV scale | `setSurfaceProperties` | covered |
 | Surface, face and adjoin flags (Masked Recipe) | `applyMaskedSurfaceRecipe` | covered |
 | Vertex position | `setVertexPosition` | covered |

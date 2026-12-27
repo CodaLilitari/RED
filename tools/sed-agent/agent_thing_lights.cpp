@@ -176,7 +176,7 @@ Json thingRow(const sed::Level& level, const std::int32_t index)
 
 constexpr const char* kNote =
     "Counts the Things placed in the level as it starts. Sabers, shots, explosions and lights a COG turns on take "
-    "places too, and Things that move change the order. JK.EXE, OpenJKDF2, OpenJKDF2-MotS-Fixes and JKWeb all keep "
+    "places too, and Things that move change the order. JK.EXE, OpenJKDF2, OpenJedaii and JKWeb all keep "
     "32 places. Read from the engine source, not measured in a game.";
 
 } // namespace

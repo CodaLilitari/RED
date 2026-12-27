@@ -1,6 +1,7 @@
 #include "../agent_workspace.hpp"
 
 #include "sed/assets/jkl.hpp"
+#include "sed/assets/gob.hpp"
 #include "sed/assets/sed.hpp"
 #include "sed/level/geometry.hpp"
 #include "sed/level/prefab.hpp"
@@ -2004,8 +2005,359 @@ void addPrism(const fs::path& root, const fs::path& starter)
     expectRefusal(root, starter, R"({"op":"addPrism","center":[0,0,0],"radius":0.2,"height":0.2,"sides":5})", "basicGeometryOverlap");
 }
 
+// Agent-created rooms exercise both the engine text and native transaction
+// paths without game data. A JKL texel and an NDY repeat must stay distinct.
+void missionSurfaceEdits(const fs::path& root, const bool indy)
+{
+    const std::string game = indy ? "ijim" : "droidworks";
+    const std::string ext = indy ? ".ndy" : ".jkl";
+    const auto source = root / (game + ext);
+    const auto created = sed_agent::runCommand("new", { source.string(), game });
+    check(created.object.at("kind").str == game, game + " new returns the selected profile");
+    const auto original = sed::assets::loadFromJKL(source);
+    const auto expectedSpace = indy ? sed::UvCoordinateSpace::Normalized : sed::UvCoordinateSpace::TexturePixels;
+    check(original.kind == (indy ? sed::ProjectType::IJIM : sed::ProjectType::DroidWorks)
+            && original.header.version == (indy ? 3 : 1)
+            && original.header.gravity == (indy ? 2.0 : 4.0)
+            && original.uvCoordinateSpace == expectedSpace && original.sectors.size() == 1
+            && original.materials.size() == 1, game + " scaffold opens in its own wire format");
+    const auto& first = original.sectors.at(0).surfaces.at(0);
+    const int vertex = first.vertices.at(0);
+    const std::string uv = R"({"op":"setSurfaceUv","sector":0,"surface":0,"uv":[[-0.25,0],[1,0],[1,2],[-0.25,2]])";
+    const std::string units = indy ? "normalized" : "texturePixels";
+    const std::string light = R"({"op":"setVertexLight","sector":0,"vertex":)"
+        + std::to_string(vertex) + R"(,"value":0.375,"channel":")";
+    const std::string operations =
+        R"({"op":"registerMaterial","name":"relay.mat"},)"
+        R"({"op":"setSurfaceMaterial","sector":0,"surface":0,"materialIndex":1},)"
+        R"({"op":"setSurfaceRenderModes","sector":0,"surface":0,"geometryMode":4,"lightMode":2,"textureMode":3},)"
+        + uv + R"(,"uvCoordinateSpace":")" + units + "\"},"
+        + light + (indy ? "green" : "mono") + "\"}";
+    for ( const bool native : { false, true } )
+    {
+        const auto input = native ? root / (game + ".sed") : source;
+        const auto edited = root / (game + (native ? "-edited.sed" : "-edited" + ext));
+        const auto exported = native ? root / (game + "-export" + ext) : edited;
+        if ( native )
+            (void)sed_agent::runCommand("convert", { source.string(), input.string() });
+        apply(root, input, edited, operations);
+        if ( native )
+            (void)sed_agent::runCommand("convert", { edited.string(), exported.string() });
+        const auto reopened = sed::assets::loadFromJKL(exported);
+        const auto& face = reopened.sectors.at(0).surfaces.at(0);
+        const auto& corner = face.texVertices.at(0);
+        check(reopened.kind == original.kind && reopened.uvCoordinateSpace == expectedSpace
+                && reopened.materials.size() == 2 && reopened.materials.at(0) == original.materials.at(0)
+                && face.material == "relay.mat" && face.nMat == 1 && face.light == 2 && face.tex == 3
+                && corner.u == -0.25f && face.texVertices.at(2).v == 2.0f, game + " material, render mode and UV persist");
+        const auto& color = corner.color;
+        check(indy ? color.g == 0.375f && color.r == first.texVertices.at(0).color.r
+                    && color.b == first.texVertices.at(0).color.b
+                : color.a == 0.375f && color.r == color.a && color.g == color.a && color.b == color.a,
+            game + " preserves its corner light channels");
+        check(reopened.sectors.at(0).surfaces.at(1).nMat == 0, game + " other face keeps its original slot");
+    }
+    expectRefusal(root, source, light + (indy ? "mono" : "red") + "\"}", "basicOperationUnsupported");
+    expectRefusal(root, source, uv + R"(,"uvCoordinateSpace":")" + (indy ? "texturePixels" : "normalized") + "\"}",
+        "basicUvCoordinateSpaceUnsupported");
+    if ( indy )
+    {
+        expectRefusal(root, source, uv + "}", "basicUvCoordinateSpaceUnsupported");
+        expectRefusal(root, source, R"({"op":"registerColormap","name":"palette.cmp"})", "basicOperationUnsupported");
+        expectRefusal(root, source,
+            R"({"op":"setSurfaceRenderModes","sector":0,"surface":0,"geometryMode":4,"lightMode":2,"textureMode":2})",
+            "basicOperationUnsupported");
+    }
+    else
+    {
+        const auto palette = root / "mission-palette.jkl";
+        apply(root, source, palette, R"({"op":"registerColormap","name":"test.cmp"},)"
+            R"({"op":"setSectorColormap","sector":0,"colormapIndex":1})");
+        check(sed::assets::loadFromJKL(palette).sectors.at(0).colormap == "test.cmp",
+            "DroidWorks CMP registration and assignment survive export");
+    }
+}
+
+void missionGeometry(const fs::path& root, const bool indy)
+{
+    const std::string game = indy ? "ijim" : "droidworks";
+    const std::string ext = indy ? ".ndy" : ".jkl";
+    const auto source = root / ("build-" + game + ext);
+    (void)sed_agent::runCommand("new", { source.string(), game });
+    const auto original = sed::assets::loadFromJKL(source);
+    const int start = face(original.sectors[0], -1.0);
+    const std::string build = R"({"op":"extrudeSurface","sector":0,"surface":)"
+        + std::to_string(start) + R"(,"distance":2},)"
+        R"({"op":"addBox","center":[4,0,0],"halfSize":1},)"
+        R"({"op":"addPrism","center":[0,10,0],"sides":6,"radius":1,"height":2},)"
+        R"({"op":"translateSectors","sectors":[3],"delta":[0,-10,0]},)"
+        R"({"op":"scaleSectors","sectors":[3],"pivot":[0,0,0],"factor":0.5,"scaleTextures":false},)"
+        R"({"op":"rotateSectors","sectors":[3],"pivot":[0,0,0],"axis":[0,0,1],"angleDegrees":90},)"
+        R"({"op":"translateSectors","sectors":[3],"delta":[0,8,0]})";
+    const auto rooms = root / ("rooms-" + game + ext);
+    apply(root, source, rooms, build);
+    const auto level = sed::assets::loadFromJKL(rooms);
+    check(level.importedGeoVertexIndices.at(0) == original.importedGeoVertexIndices.at(0)
+            && level.importedGeoSurfaceIndices.at(0) == original.importedGeoSurfaceIndices.at(0)
+            && level.importedGeoTexVertexIndices.at(0) == original.importedGeoTexVertexIndices.at(0),
+        game + " extrusion and disconnected additions preserve the original slot prefix");
+    check(level.kind == original.kind && level.sectors.size() == 4, game + " persists additional rooms");
+    check(level.sectors.at(0).surfaces.at(start).adjoin.has_value(), game + " extrusion keeps the source portal");
+    check(level.sectors.at(3).surfaces.size() == 8, game + " hexagonal prism keeps its side count");
+    for ( const auto& point : level.sectors.at(3).vertices )
+        check(std::abs(point.x) < 0.44 && std::abs(point.y - 8.0) <= 0.50001
+                && point.z >= 0 && point.z <= 1.00001, game + " transformed prism stays inside expected bounds");
+
+    // A two-unit side in an NDY is not a 640-repeat surface. Test both
+    // axes, including the two caps that inherit the original mapping.
+    for ( const auto& wall : level.sectors.at(1).surfaces )
+    {
+        const auto& first = wall.texVertices.at(0);
+        double span = 0;
+        for ( const auto& v : wall.texVertices )
+            span = std::max({ span, std::abs(double(v.u - first.u)), std::abs(double(v.v - first.v)) });
+        check(std::abs(span - (indy ? 2.0 : 640.0)) < 0.001, game + " extrusion maps new faces in project units");
+        check(!indy || wall.tex == 3, "Indy extruded walls use NDY texture mode");
+    }
+    const auto joined = root / ("joined-" + game + ext);
+    apply(root, rooms, joined, surfacePair("adjoinSurfaces", 1, face(level.sectors[1], -1.0),
+        2, face(level.sectors[2], 1.0)));
+    const auto after = sed::assets::loadFromJKL(joined);
+    const auto& portal = after.sectors.at(1).surfaces.at(face(level.sectors[1], -1.0)).adjoin;
+    check(portal && portal->sector == 2
+            && after.sectors.at(2).surfaces.at(portal->surface).adjoin.has_value()
+            && after.sectors.at(2).surfaces.at(portal->surface).adjoin->sector == 1,
+        game + " complete-boundary adjoin is reciprocal after export");
+
+    const auto native = root / ("build-" + game + ".sed");
+    const auto edited = root / ("rooms-" + game + ".sed");
+    const auto exported = root / ("roundtrip-" + game + ext);
+    (void)sed_agent::runCommand("convert", { source.string(), native.string() });
+    apply(root, native, edited, build);
+    (void)sed_agent::runCommand("convert", { edited.string(), exported.string() });
+    check(sed_agent::readFileBytes(exported) == sed_agent::readFileBytes(rooms),
+        game + " geometry edits agree through the native and direct paths");
+}
+
+void missionThings(const fs::path& root, const bool indy)
+{
+    const std::string game = indy ? "ijim" : "droidworks";
+    const std::string ext = indy ? ".ndy" : ".jkl";
+    const auto starter = root / ("pose-base-" + game + ext);
+    (void)sed_agent::runCommand("new", { starter.string(), game });
+    auto level = sed::assets::loadFromJKL(starter);
+    check(!indy || level.sectors[0].tint.isZero(), "Indy starter uses the engine's untinted defaults");
+    sed::ThingTemplate proto{};
+    proto.name = "testplayer";
+    proto.parent = "none";
+    proto.values.push_back(sed::deserializeTplValue("type", "ghost"));
+    level.templates.push_back(proto);
+    // The DroidWorks starter already supplies a walkplayer in slot 0.
+    level.things.clear();
+    auto& actor = level.newThing();
+    actor.templateName = proto.name;
+    actor.name = "start";
+    actor.sector = 0;
+    const auto source = root / ("pose-src-" + game + ext);
+    writeText(source, sed::assets::buildJklExport(level).text);
+    const auto moved = root / ("pose-" + game + ext);
+    const std::string edit =
+        R"({"op":"addBox","center":[4,0,0],"halfSize":1},)"
+        R"({"op":"setThingPosition","thing":0,"sector":1,"position":[4,0,0]},)"
+        R"({"op":"setThingOrientation","thing":0,"orientation":[0,90,0]},)"
+        R"({"op":"translateThings","things":[0],"delta":[0,0.25,0]})";
+    const auto plan = apply(root, source, moved, edit);
+    const auto rowNumber = [](const sed_agent::Json& row, const char* name)
+    {
+        const auto* value = row.find(name);
+        return value && value->type == sed_agent::Json::Type::Number ? value->number : -1.0;
+    };
+    const auto* changes = plan.find("missionPlacement");
+    const auto* examples = changes ? changes->find("examples") : nullptr;
+    check(changes && rowNumber(*changes, "movedBetweenSectors") == 1 && rowNumber(*changes, "noRoute") == 1
+        && rowNumber(*changes, "notChecked") == 0 && examples && examples->array.size() == 1
+        && rowNumber(examples->array[0], "thing") == 0 && rowNumber(examples->array[0], "fromSector") == 0
+        && rowNumber(examples->array[0], "toSector") == 1 && examples->array[0].find("code")
+        && examples->array[0].find("code")->str == "missionNoPortalRoute",
+        game + " reports a disconnected placement without blocking it");
+    const auto result = sed::assets::loadFromJKL(moved);
+    const auto& spot = result.things.at(0);
+    check(spot.sector == 1 && spot.x == 4.0 && spot.y == 0.25 && spot.z == 0.0,
+        game + " mission placement updates the position and sector");
+    check(spot.yaw == 90.0 && spot.pch == 0.0 && spot.rol == 0.0,
+        game + " mission placement updates the requested orientation");
+    check(spot.name == "start" && spot.templateName == proto.name,
+        game + " mission placement keeps the name and template");
+    check(!indy || result.sectors[1].tint.isZero(), "a new Indy room is untinted");
+    expectRefusal(root, moved, R"({"op":"setThingPosition","thing":0,"sector":0,"position":[4,0,0]})",
+        "entityPositionOutsideSector");
+    expectRefusal(root, moved, R"({"op":"setThingPosition","thing":0,"sector":1,"position":[5,0,0]})",
+        "entityPositionOutsideSector");
+    const auto native = root / ("pose-src-" + game + ".sed");
+    const auto changed = root / ("pose-out-" + game + ".sed");
+    const auto exported = root / ("pose-out-" + game + ext);
+    (void)sed_agent::runCommand("convert", { source.string(), native.string() });
+    const auto nativePlan = apply(root, native, changed, edit);
+    const auto* warning = nativePlan.find("missionPlacement");
+    check(warning && rowNumber(*warning, "noRoute") == 1,
+        game + " reports a disconnected placement even through a native project");
+    (void)sed_agent::runCommand("convert", { changed.string(), exported.string() });
+    check(sed_agent::readFileBytes(moved) == sed_agent::readFileBytes(exported),
+        "mission placement via SED and direct export agrees");
+
+    const auto door = face(level.sectors[0], -1.0);
+    const auto joined = root / ("pose-joined-" + game + ext);
+    const auto through = apply(root, source, joined,
+        R"({"op":"extrudeSurface","sector":0,"surface":)" + std::to_string(door)
+        + R"(,"distance":2},{"op":"translateThings","things":[0],"delta":[2,0,0]})");
+    const auto* route = through.find("missionPlacement");
+    check(route && rowNumber(*route, "movedBetweenSectors") == 1 && rowNumber(*route, "noRoute") == 0
+        && rowNumber(*route, "notChecked") == 0, game + " uses exported adjoins when checking a translation");
+    const auto restored = apply(root, source, root / ("restored-" + game + ext),
+        edit + R"(,{"op":"setThingPosition","thing":0,"sector":0,"position":[0,0,0]})");
+    check(!restored.find("missionPlacement"), game + " ignores temporary visits to a disconnected sector");
+}
+
+void missionAppendBindings(const fs::path& root, const bool indy)
+{
+    const std::string game = indy ? "ijim" : "droidworks";
+    const std::string ext = indy ? ".ndy" : ".jkl";
+    const auto base = root / ("bind-" + game + ext);
+    (void)sed_agent::runCommand("new", { base.string(), game });
+    const auto starter = sed::assets::loadFromJKL(base);
+    const std::string add = R"({"op":"addBox","center":[4,0,0],"halfSize":1})";
+
+    auto irregular = starter;
+    irregular.sectors[0].vertices[0].x += 0.05;
+    const auto remote = root / ("distant-" + game + ext);
+    writeText(remote, sed::assets::buildJklExport(irregular).text);
+    const auto appended = root / ("appended-" + game + ext);
+    apply(root, remote, appended, add);
+    const auto preserved = sed::assets::loadFromJKL(appended);
+    check(preserved.sectors.size() == 2 && preserved.sectors[0].vertices[0].x
+            == sed::assets::loadFromJKL(remote).sectors[0].vertices[0].x,
+        "disjoint additions preserve imported nonplanar distant faces");
+    expectRefusal(root, remote, R"({"op":"addBox","center":[0,0,0],"halfSize":1})", "basicGeometryUnsupported");
+
+    auto level = starter;
+    auto& cog = level.newCog();
+    cog.name = "test_binding.cog";
+    sed::CogValue value{};
+    value.name = "param0";
+    value.cogType = sed::CogType::unk;
+    value.type = sed::ValueType::str;
+    value.stringValue = "1";
+    cog.values.push_back(value);
+    const auto script = root / ("typed-" + game + ext);
+    writeText(script, sed::assets::buildJklExport(level).text);
+    expectRefusal(root, script, add, "basicGeometryReferenceCapture");
+    for ( const std::string kind : { "sector", "surface" } )
+    {
+        const auto archive = root / (game + kind + ".gob");
+        const auto payload = sed::assets::buildGobBytes({
+            { indy ? "cog/test_binding.cog" : "mission/cog/test_binding.cog",
+                "symbols\n" + kind + " target\nend\ncode\nend\n" } });
+        writeText(archive, payload);
+        const auto patch = root / (game + kind + ".json");
+        writeText(patch, "{\"operations\":[" + add + "],\"resourceArchives\":[{\"path\":"
+            + sed_agent::toJsonString(sed_agent::Json::makeString(archive.string()))
+            + ",\"sha256\":\"" + sed_agent::sha256Hex(payload) + "\"}]}");
+        try
+        {
+            const auto plan = sed_agent::runCommand("plan", { script.string(), patch.string() });
+            check(kind == "surface", "a newly valid typed sector target must still be refused");
+            const auto* hash = plan.find("outputSha256");
+            if (!hash)
+                throw std::runtime_error("missing plan hash");
+            const auto out = root / (game + kind + "-out" + ext);
+            (void)sed_agent::runCommand("apply", { script.string(), patch.string(), out.string(), hash->str });
+            const auto saved = sed::assets::loadFromJKL(out);
+            check(saved.sectors.size() == 2 && saved.cogs.at(0).values.at(0).asString() == "1",
+                "an existing surface reference stays bound when adding sector 1");
+        }
+        catch (const sed_agent::AgentError& error)
+        {
+            check(kind == "sector" && error.errorCode == "basicGeometryReferenceCapture",
+                "mounted " + kind + " binding failed: " + error.errorCode + " " + error.message);
+        }
+    }
+}
+
+void indyVisibility(const fs::path& root)
+{
+    const auto starter = root / "visibility-base.ndy";
+    const auto source = root / "visibility.ndy";
+    (void)sed_agent::runCommand("new", { starter.string(), "ijim" });
+    const auto bytes = sed_agent::readFileBytes(starter);
+    const std::string pvs = "\r\nSECTION: pVs\r\nPVS size: 4\r\n0x01020304\r\n0x0\r\n";
+    writeText(source, bytes + pvs);
+    const std::string add = R"({"op":"addBox","center":[4,0,0],"halfSize":1})";
+    const std::string remove = R"({"op":"removeIndyPvs"})";
+    expectRefusal(root, source, add, "basicGeometryUnknownState");
+    expectRefusal(root, starter, remove, "indyPvsUnavailable");
+    const auto droid = root / "no-visibility.jkl";
+    (void)sed_agent::runCommand("new", { droid.string(), "droidworks" });
+    expectRefusal(root, droid, remove, "indyPvsUnavailable");
+
+    const auto duplicate = root / "visibility-duplicates.ndy";
+    writeText(duplicate, bytes + pvs + pvs);
+    expectRefusal(root, duplicate, remove, "indyPvsUnavailable");
+    expectRefusal(root, source, remove + "," + remove, "indyPvsUnavailable");
+
+    const auto direct = root / "visibility-out.ndy";
+    const auto plan = apply(root, source, direct, remove + "," + add);
+    const auto* reports = plan.find("editReports");
+    check(reports && reports->array.size() == 1 && reports->array[0].find("removedBytes")
+            && reports->array[0].find("removedBytes")->number == double(pvs.size() - 2),
+        "Indy PVS removal reports the section length in original bytes");
+    const auto result = sed::assets::loadFromJKL(direct);
+    check(result.sectors.size() == 2 && result.retainedJklUnknownSections.empty()
+            && sed_agent::readFileBytes(direct).find("0x01020304") == std::string::npos,
+        "Indy direct edit drops the requested PVS before changing topology");
+    const auto native = root / "visibility.sed";
+    const auto changed = root / "visibility-out.sed";
+    const auto exported = root / "visibility-export.ndy";
+    (void)sed_agent::runCommand("convert", { source.string(), native.string() });
+    apply(root, native, changed, remove + "," + add);
+    (void)sed_agent::runCommand("convert", { changed.string(), exported.string() });
+    check(sed_agent::readFileBytes(direct) == sed_agent::readFileBytes(exported),
+        "Indy native export cannot restore the discarded PVS from the source extension");
+    const auto opaque = root / "visibility-extra.ndy";
+    const auto stripped = root / "visibility-extra-out.ndy";
+    writeText(opaque, bytes + pvs + "END\r\nSECTION: CUSTOM\r\nretain this\r\nEND\r\n");
+    expectRefusal(root, opaque, remove + "," + add, "basicGeometryUnknownState");
+    apply(root, opaque, stripped, remove);
+    check(sed_agent::readFileBytes(stripped).find("retain this") != std::string::npos
+            && sed::assets::loadFromJKL(stripped).retainedJklUnknownSections.size() == 1,
+        "Indy visibility removal leaves unrelated opaque records intact");
+}
+
 void runTests(const fs::path& root)
 {
+    for ( const bool indy : { false, true } )
+    {
+        try
+        {
+            missionSurfaceEdits(root, indy);
+            missionGeometry(root, indy);
+            if ( indy ) indyVisibility(root);
+            for (const auto exercise : { missionAppendBindings, missionThings })
+            {
+                try
+                {
+                    exercise(root, indy);
+                }
+                catch ( const sed_agent::AgentError& error )
+                {
+                    check(false, (indy ? "Indy: " : "DroidWorks: ") + error.message);
+                }
+            }
+        }
+        catch ( const sed_agent::AgentError& error )
+        {
+            check(false, (indy ? "Indy: " : "DroidWorks: ") + error.message);
+        }
+    }
     inspectSharedPickupTemplates(root);
     const auto starter = root / "starter.jkl";
     (void)sed_agent::runCommand("new", { starter.string(), "mots" });

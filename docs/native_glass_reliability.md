@@ -312,23 +312,23 @@ The mechanism references below identify OpenJKDF2-MotS-Fixes commit
 `74e4657c4f1751d09af9ad9e056acb8f41997acb`. They support source analysis of this implementation. The native image
 evidence above has its own binary identity; a source citation is not an attestation of an arbitrary executable.
 
-[cache-alpha]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Raster/rdCache.c#L407-L422
-[gl-state]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Platform/GL/std3D.c#L2724-L2750
-[shader]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/resource/shaders/default_f.glsl#L335-L357
-[thing-load]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/World/sithThing.c#L1554-L1597
-[thing-list]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/World/sithThing.c#L777-L794
-[cache-sort]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Raster/rdCache.c#L1385-L1454
-[passes]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithRender.c#L575-L602
-[sector-pass]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithRender.c#L2475-L2539
-[ordinary-pass]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithRender.c#L2742-L2777
-[last-drawn]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithRender.c#L2969-L2998
-[mesh-collision]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithIntersect.c#L279-L306
-[face-mode]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Primitives/rdModel3.c#L1709-L1716
-[cache-mode]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Raster/rdCache.c#L655-L659
-[attach-ex]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Cog/sithCogFunctionThing.c#L1023-L1037
-[attach-owner]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/World/sithThing.c#L1348-L1377
-[child-sweep]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithCollision.c#L681-L706
-[child-position]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithCollision.c#L889-L895
-[nolink]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Cog/sithCogParse.c#L916-L924
-[cog-link]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Cog/sithCog.c#L1918-L1934
-[attach-flags]: https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/types_enums.h#L1116-L1123
+[cache-alpha]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Raster/rdCache.c#L407-L422
+[gl-state]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Platform/GL/std3D.c#L2724-L2750
+[shader]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/resource/shaders/default_f.glsl#L335-L357
+[thing-load]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/World/sithThing.c#L1554-L1597
+[thing-list]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/World/sithThing.c#L777-L794
+[cache-sort]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Raster/rdCache.c#L1385-L1454
+[passes]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithRender.c#L575-L602
+[sector-pass]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithRender.c#L2475-L2539
+[ordinary-pass]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithRender.c#L2742-L2777
+[last-drawn]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithRender.c#L2969-L2998
+[mesh-collision]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithIntersect.c#L279-L306
+[face-mode]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Primitives/rdModel3.c#L1709-L1716
+[cache-mode]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Raster/rdCache.c#L655-L659
+[attach-ex]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Cog/sithCogFunctionThing.c#L1023-L1037
+[attach-owner]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/World/sithThing.c#L1348-L1377
+[child-sweep]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithCollision.c#L681-L706
+[child-position]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Engine/sithCollision.c#L889-L895
+[nolink]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Cog/sithCogParse.c#L916-L924
+[cog-link]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/Cog/sithCog.c#L1918-L1934
+[attach-flags]: https://github.com/CodaLilitari/OpenJedaii/blob/74e4657c4f1751d09af9ad9e056acb8f41997acb/src/types_enums.h#L1116-L1123

@@ -1,6 +1,6 @@
 # Modern Graphics Authoring (Per-Level Fog, JKGM PBR Sidecars, ARGB1555 & High-Res MATs)
 
-RED provides end-to-end authoring, validation, auditing, and preview for the OpenJKDF2-MotS-Fixes Modern Graphics
+RED provides end-to-end authoring, validation, auditing, and preview for the OpenJedaii Modern Graphics
 stack while keeping retail JKDF2/MotS compatibility explicit and separate.
 
 Core logic lives in Qt-free `sed_core` (`level_fog.{hpp,cpp}`, `level_fog_scaffold.{hpp,cpp}`, `jkgm_pbr.{hpp,cpp}`,
@@ -9,7 +9,7 @@ Core logic lives in Qt-free `sed_core` (`level_fog.{hpp,cpp}`, `level_fog_scaffo
 
 ## 1. Per-Level Depth Fog (`misc/fog.json`, `schemaVersion: 1`)
 
-OpenJKDF2-MotS-Fixes draws distance fog from `misc/fog.json`. [Level fog](level_fog.md) is the contract for that
+OpenJedaii draws distance fog from `misc/fog.json`. [Level fog](level_fog.md) is the contract for that
 file: its fields and their ranges, how level names and sector keys match, the order in which the parts of an entry
 apply, what the engine clamps or ignores, and the findings RED reports. Every fog command reads the file through the
 same reader, `level/level_fog.{hpp,cpp}`.
@@ -126,4 +126,4 @@ Structural core tests (`sed_level_fog`, `sed_level_fog_scaffold`, `sed_jkgm_pbr`
 (`sed_agent_modern_gfx_command`, `sed_agent_mcp_parity`, `sed_agent_schema_contract`), and Qt GUI tests
 (`sed_app_material_authoring`, `sed_app_tests`) verify JSON parsing, exact `jkgm.cpp` MD5 parity, normal-map polarity
 detection, ARGB1555 binary layout, high-res mip clamping, and depth-fog snapshot compositing. Target-engine appearance
-still requires verifying packaged assets in the intended OpenJKDF2-MotS-Fixes build.
+still requires verifying packaged assets in the intended OpenJedaii build.

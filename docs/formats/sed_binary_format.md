@@ -1878,6 +1878,12 @@ A file cannot carry both `dwjk` and `ijny`. A reader reconstructs the imported g
 and unmodeled text, including any PVS block. It keeps the current native fields authoritative.
 The original game text includes comments and can contain private data. See [NDY editing](../indy.md).
 
+An explicit `removeIndyPvs` edit verifies the source hash, requires exactly one visibility
+section and checks the complete retained section list. It excises just that byte range and
+recalculates the embedded source hash. This prevents a later reopen from restoring a discarded
+visibility table. **Omit Indy PVS** in the Export As dialog uses a temporary copy and leaves
+the native source extension intact. Neither option changes the format version.
+
 ## Limits and implementation
 
 - complete native file: 256 MiB maximum;

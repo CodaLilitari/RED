@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Edit missions through the CLI and MCP.** Start a [DroidWorks](docs/droidworks.md) or
+  [Infernal Machine](docs/indy.md) room, add or join rooms, fit textures, edit vertex light
+  and reposition existing Things. RED preserves imported world indices when appending rooms
+  and checks for script references that could silently acquire a target.
+- **Choose what happens to visibility.** For an Indy layout change use **Omit Indy PVS** for one
+  export or review `removeIndyPvs` in a patch. Unrelated edits retain visibility. NDY sector
+  labels now use the separators expected by Urgon, including in compact output.
+- **Select OpenJedaii** in the engine profiles or use `openjedaii` in commands. Saved
+  settings and the machine-readable engine identifier remain compatible.
+
 - **Keep DroidWorks gravity on export.** RED preserves the mission's 34-row notice and writes a
   full block for new rooms. A short block could make the game reader skip the start of the header.
   Infernal Machine projects also keep empty lights and layers sections across repeated saves
@@ -35,12 +45,12 @@
 
 - **138 patch operations, 143 `red-agent` CLI commands and 141 `red-mcp` tools.**
 - **Thing light places.** The renderer keeps the lights of Things in a list of 32 a frame, and a lamp that comes
-  after the 32nd lights nothing. OpenJKDF2-MotS-Fixes and JKWeb raised the sector and Thing limits and kept this
+  after the 32nd lights nothing. OpenJedaii and JKWeb raised the sector and Thing limits and kept this
   one, so a large room full of lamps meets it first. The new `thingLights` collection of `query` (`sed_query`)
   counts the places a level's Things ask for from each viewpoint, in the engine's order, and names the Things a
   frame leaves without light. [Thing light places](docs/thing_light_budget.md)
 - **Level fog for the MotS-Fixes engine.** `fog-profile` (`sed_fog_profile`) writes a level's `misc\fog.json` for the
-  distance fog of OpenJKDF2-MotS-Fixes: haze, water and height zones, and other fog for sectors or a whole layer. It
+  distance fog of OpenJedaii: haze, water and height zones, and other fog for sectors or a whole layer. It
   refuses what that engine would clamp, drop or read differently. `fog-check` (`sed_fog_check`) reads an existing file
   by the engine's rules and says what a level gets: the file ignored for one comma, a field skipped for its capitals,
   a sector key dropped, fog that jumps at a doorway. No editor menu yet. [Level fog](docs/level_fog.md)
@@ -59,7 +69,7 @@
     alongside writable/mergeable `models.dat` and 3-field `sabers.dat`.
     [Target engine profiles and JKWeb/JKZone bundling](docs/target_engine_profiles.md)
 - **Online SP Co-op audit, 32-player MP flow audit, and OpenJKDF2 MCP 1.3.0 verification bridge.**
-  - `coop-audit` (`sed_coop_audit`) audits JK/MotS levels against OpenJKDF2-MotS-Fixes `jkCoop` contracts
+  - `coop-audit` (`sed_coop_audit`) audits JK/MotS levels against OpenJedaii `jkCoop` contracts
     (`episode.jk TYPE 1`, `NOEASY/NOMED/NOHARD` Thing-flag hygiene, `sithThing_AddSharedStarts` 32-player ring,
     `jkCoop_FindSafeRespawnSpot` 8-point `0.22u` ring + `0.20u` downward floor ray, `SITH_AF_BOSS` `+50%` HP tables,
     quest bins `43..56`, goal bins `100..149` with MotS `120..140` weapon-bin collision detection, one-way door/lift/pit

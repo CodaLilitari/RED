@@ -283,17 +283,33 @@ bool isModeledJklSection(const std::string_view upperName) noexcept
     return false;
 }
 
+struct VisibilityBlock
+{
+    std::size_t count{};
+    std::size_t index{};
+    std::size_t start{};
+    std::size_t end{};
+};
+
 // Collects the verbatim blocks of sections the importer does not model,
 // in source order, so export can re-emit them instead of dropping them.
-std::vector<std::string> extractRetainedUnknownSections(const std::string_view text, const ProjectType dialect)
+std::vector<std::string> extractRetainedUnknownSections(const std::string_view text, const ProjectType dialect,
+                                                        VisibilityBlock* pvs = nullptr)
 {
     std::vector<std::string> blocks{};
     std::string current{};
     bool collecting = false;
-    const auto flush = [&]()
+    bool visibility = false;
+    const auto flush = [&](const std::size_t end)
     {
         if (collecting && !current.empty())
         {
+            if (pvs && visibility)
+            {
+                ++pvs->count;
+                pvs->index = blocks.size();
+                pvs->end = end;
+            }
             blocks.push_back(current);
         }
         current.clear();
@@ -310,9 +326,12 @@ std::vector<std::string> extractRetainedUnknownSections(const std::string_view t
         const std::string trimmed = trim(line);
         if (istartsWithAscii(trimmed, "SECTION:"))
         {
-            flush();
+            flush(start);
             const std::string name = upperAscii(jklSectionName(trimmed, dialect));
             collecting = !isModeledJklSection(name);
+            visibility = dialect == ProjectType::IJIM && name == "PVS";
+            if (pvs && visibility)
+                pvs->start = start;
         }
         if (collecting)
         {
@@ -321,7 +340,7 @@ std::vector<std::string> extractRetainedUnknownSections(const std::string_view t
         }
         if (iequalsAscii(trimmed, "END"))
         {
-            flush();
+            flush(newline == std::string_view::npos ? text.size() : newline + 1);
         }
         if (newline == std::string_view::npos)
         {
@@ -329,7 +348,7 @@ std::vector<std::string> extractRetainedUnknownSections(const std::string_view t
         }
         start = newline + 1;
     }
-    flush();
+    flush(text.size());
     return blocks;
 }
 
@@ -1493,7 +1512,7 @@ std::string compactNumberFragments(
     return result;
 }
 
-std::string compactJklText(const std::string_view source)
+std::string compactJklText(const std::string_view source, const bool indy)
 {
     std::string result;
     result.reserve(source.size());
@@ -1591,7 +1610,8 @@ std::string compactJklText(const std::string_view source)
             result += line;
             result.push_back('\n');
         }
-        else if (preserveRawLayerLine || preserveRawSoundLine)
+        else if (preserveRawLayerLine || preserveRawSoundLine
+            || (indy && !startsSection && currentSection == "PVS"))
         {
             // Layer names and complete sound preload actions are opaque.
             // In particular, numeric marker spelling, comma/equals syntax and
@@ -1760,6 +1780,30 @@ std::string compactJklText(const std::string_view source)
                 protectedFields[0] = true;
             }
 
+            // Compound NDY labels are one field. Keep spaces inside the
+            // label and a tab before its value, even in compact output.
+            if (indy && !indexedRecord)
+            {
+                static constexpr std::string_view labels[] = {
+                    "WORLD GRAVITY", "CEILING SKY Z", "HORIZON DISTANCE", "HORIZON PIXELS PER REV",
+                    "HORIZON SKY OFFSET", "CEILING SKY OFFSET", "LOD DISTANCES", "WORLD SOUNDS",
+                    "WORLD MATERIALS", "WORLD VERTICES", "WORLD TEXTURE VERTICES", "WORLD ADJOINS",
+                    "WORLD SURFACES", "WORLD SECTORS", "AMBIENT LIGHT", "EXTRA LIGHT",
+                    "AVERAGE LIGHT INTENSITY", "AVERAGE LIGHT POSITION", "AVERAGE LIGHT FALLOFF",
+                    "WORLD AICLASSES", "WORLD MODELS", "WORLD SPRITES", "WORLD KEYFRAMES",
+                    "WORLD PUPPETS", "WORLD SOUNDCLASSES", "WORLD SCRIPTS", "WORLD COGS",
+                    "WORLD TEMPLATES", "WORLD THINGS", "EDITOR LAYERS", "EDITOR LIGHTS",
+                };
+                for (const auto label : labels)
+                {
+                    if (upper.starts_with(label) && compactLine.size() > label.size()
+                        && compactLine[label.size()] == '\t')
+                    {
+                        compactLine.replace(0, label.size(), trimmed, 0, label.size());
+                        break;
+                    }
+                }
+            }
             result += compactNumberFragments(
                 std::move(compactLine), protectedFields, protectFromField);
             result.push_back('\n');
@@ -1815,8 +1859,8 @@ std::string compactJklText(const std::string_view source)
 class CompactOutputScope
 {
 public:
-    CompactOutputScope(std::ostream& output, const bool enabled)
-        : output_(output), enabled_(enabled)
+    CompactOutputScope(std::ostream& output, const bool enabled, const bool indy)
+        : output_(output), enabled_(enabled), indy_(indy)
     {
         if (enabled_)
         {
@@ -1841,7 +1885,7 @@ public:
 
         output_.rdbuf(originalBuffer_);
         enabled_ = false;
-        const std::string compact = compactJklText(buffer_.str());
+        const std::string compact = compactJklText(buffer_.str(), indy_);
         output_.write(compact.data(), static_cast<std::streamsize>(compact.size()));
     }
 
@@ -1850,6 +1894,7 @@ private:
     std::ostringstream buffer_{};
     std::streambuf* originalBuffer_{};
     bool enabled_{};
+    bool indy_{};
 };
 
 void writeHex(std::ostream& out, const std::uint32_t value)
@@ -5623,7 +5668,7 @@ static void saveToJklImpl(
     ScopedStreamLocale scopedLocale(out);
     out.imbue(std::locale::classic());
     out << std::fixed;
-    CompactOutputScope compactOutput(out, options.compact && !reportOnly);
+    CompactOutputScope compactOutput(out, options.compact && !reportOnly, isIjim);
 
     auto capacityWithExtra = [](const std::size_t automaticCapacity, const std::uint32_t extra) -> std::size_t
     {
@@ -7661,16 +7706,20 @@ static void saveToJklImpl(
             noteFail("no imported GEORESOURCE slot identity was retained");
         }
         const std::size_t secCount = level.sectors.size();
-        if (level.importedGeoVertexIndices.size() != secCount
-            || level.importedGeoSurfaceIndices.size() != secCount
-            || level.importedGeoTexVertexIndices.size() != secCount
-            || level.importedGeoAdjoinIndices.size() != secCount
-            || level.importedGeoMaterialIndices.size() != secCount)
+        // Whole rooms can be appended without invalidating existing numeric
+        // references. Require every imported sector to retain its full span.
+        const auto prefix = retainImportedTables ? level.importedGeoSurfaceIndices.size() : secCount;
+        if (prefix > secCount
+            || level.importedGeoSurfaceIndices.size() != prefix
+            || level.importedGeoVertexIndices.size() != prefix
+            || level.importedGeoTexVertexIndices.size() != prefix
+            || level.importedGeoAdjoinIndices.size() != prefix
+            || level.importedGeoMaterialIndices.size() != prefix)
         {
             noteFail("sector count changed since import");
         }
         std::size_t editorSurfaces = 0;
-        for (std::size_t s = 0; s < secCount && fail.empty(); ++s)
+        for (std::size_t s = 0; s < prefix && fail.empty(); ++s)
         {
             const Sector& sector = level.sectors[s];
             editorSurfaces += sector.surfaces.size();
@@ -7707,6 +7756,7 @@ static void saveToJklImpl(
             && (level.importedGeoSurfaceCount < 0
                 || static_cast<std::size_t>(level.importedGeoSurfaceCount)
                     != editorSurfaces
+                || editorSurfaces > worldSurfaces.size()
                 || level.importedGeoAdjoinCount < 0
                 || static_cast<std::size_t>(level.importedGeoAdjoinCount)
                     != level.importedGeoAdjoinMirrors.size()
@@ -7735,7 +7785,7 @@ static void saveToJklImpl(
             if (hasCogSurface)
             {
                 std::int32_t globalIndex = 0;
-                for (std::size_t s = 0; s < secCount && fail.empty(); ++s)
+                for (std::size_t s = 0; s < prefix && fail.empty(); ++s)
                 {
                     for (std::size_t f = 0;
                          f < level.sectors[s].surfaces.size(); ++f)
@@ -7772,14 +7822,38 @@ static void saveToJklImpl(
             }
             std::vector<WorldTexVertex> keptT(nWorldT);
             std::vector<bool> filledT(nWorldT, false);
+            // A corner edited before its neighbours must not take their
+            // original slot. Distinguish unique from shared references up
+            // front, including repeated UVs on the same face.
+            std::vector<bool> sharedT;
+            std::unordered_map<std::int32_t, std::int32_t> appendedT;
+            if (retainImportedTables)
+            {
+                sharedT.resize(nWorldT, false);
+                for (const auto& sector : level.importedGeoTexVertexIndices)
+                {
+                    for (const auto& face : sector)
+                    {
+                        for (const auto slot : face)
+                        {
+                            if (slot < 0 || static_cast<std::size_t>(slot) >= nWorldT)
+                                continue;
+                            if (filledT[slot])
+                                sharedT[slot] = true;
+                            filledT[slot] = true;
+                        }
+                    }
+                }
+                std::fill(filledT.begin(), filledT.end(), false);
+            }
             for (std::size_t i = 0; i < nWorldT; ++i)
             {
                 keptT[i] = WorldTexVertex{
                     level.importedGeoWorldTexVertices[i].u,
                     level.importedGeoWorldTexVertices[i].v };
             }
-            std::vector<WorldSurface> keptS(nWorldS);
-            std::vector<bool> filledS(nWorldS, false);
+            std::vector<WorldSurface> keptS(worldSurfaces.size());
+            std::vector<bool> filledS(worldSurfaces.size(), false);
             std::vector<WorldAdjoin> keptA(nWorldA);
             for (std::size_t i = 0; i < nWorldA; ++i)
             {
@@ -7787,11 +7861,77 @@ static void saveToJklImpl(
                     level.importedGeoAdjoinFlags[i],
                     level.importedGeoAdjoinMirrors[i], 0.0 };
             }
+            // The first pass assigns temporary world numbers. Map newly
+            // connected faces to the tail, even when one belongs to an old
+            // sector (extrusion). A new pair cannot take an existing mate.
+            std::vector<std::int32_t> extraAdjoins;
+            if (retainImportedTables && worldAdjoins.size() > nWorldA)
+            {
+                extraAdjoins.assign(worldAdjoins.size(), -1);
+                for (std::size_t s = 0; s < secCount && fail.empty(); ++s)
+                {
+                    for (std::size_t f = 0; f < level.sectors[s].surfaces.size(); ++f)
+                    {
+                        if (!level.sectors[s].surfaces[f].adjoin
+                            || (s < prefix && level.importedGeoAdjoinIndices[s][f] >= 0))
+                            continue;
+                        const auto index = worldSurfaces.at(surfaceToWorldIndex[s][f]).nAdj;
+                        if (index < 0 || static_cast<std::size_t>(index) >= extraAdjoins.size()
+                            || extraAdjoins[index] != -1)
+                        {
+                            noteFail("new adjoin has no unique generated slot");
+                            break;
+                        }
+                        if (keptA.size() >= static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
+                            throw std::runtime_error("Too many adjoins for the imported world");
+                        extraAdjoins[index] = static_cast<std::int32_t>(keptA.size());
+                        keptA.push_back(worldAdjoins[index]);
+                    }
+                }
+                for (std::size_t i = nWorldA; i < keptA.size(); ++i)
+                {
+                    auto& mirror = keptA[i].mirror;
+                    if (mirror < 0 || static_cast<std::size_t>(mirror) >= extraAdjoins.size()
+                        || extraAdjoins[mirror] < 0)
+                    {
+                        noteFail("new adjoin changes an imported pair");
+                        break;
+                    }
+                    mirror = extraAdjoins[mirror];
+                }
+            }
+            const auto adjoinSlot = [&](std::size_t s, std::size_t f) -> std::int32_t
+            {
+                if (s < prefix && level.importedGeoAdjoinIndices[s][f] >= 0)
+                    return level.importedGeoAdjoinIndices[s][f];
+                const auto index = worldSurfaces.at(surfaceToWorldIndex[s][f]).nAdj;
+                return index >= 0 && static_cast<std::size_t>(index) < extraAdjoins.size()
+                    ? extraAdjoins[index] : -1;
+            };
+            // Reuse coincident original vertices for new rooms, leaving all
+            // original slots (including unused ones) in place.
+            std::vector<std::vector<std::int32_t>> appendedVertices(secCount - prefix);
+            std::vector<std::int32_t> vertexSlots(prefix < secCount ? worldVertices.size() : 0, -1);
             for (std::size_t s = 0; s < secCount && fail.empty(); ++s)
             {
-                const Sector& sector = level.sectors[s];
+                const auto& sector = level.sectors[s];
+                const bool fresh = s >= prefix;
                 for (std::size_t v = 0; v < sector.vertices.size(); ++v)
                 {
+                    const auto generated = sectorVertexToWorld[s][v];
+                    if (fresh)
+                    {
+                        auto& slot = vertexSlots.at(generated);
+                        if (slot < 0)
+                        {
+                            if (keptV.size() >= static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
+                                throw std::runtime_error("Too many vertices for the imported world");
+                            slot = static_cast<std::int32_t>(keptV.size());
+                            keptV.push_back(worldVertices[generated]);
+                        }
+                        appendedVertices[s - prefix].push_back(slot);
+                        continue;
+                    }
                     const std::int32_t slot =
                         level.importedGeoVertexIndices[s][v];
                     if (slot < 0
@@ -7812,16 +7952,18 @@ static void saveToJklImpl(
                         break;
                     }
                     keptV[static_cast<std::size_t>(slot)] = candidate;
+                    if (!vertexSlots.empty())
+                        vertexSlots.at(generated) = slot;
                     filledV[static_cast<std::size_t>(slot)] = true;
                 }
+                const auto& indices = fresh ? appendedVertices[s - prefix] : level.importedGeoVertexIndices[s];
                 for (std::size_t f = 0;
                      f < sector.surfaces.size() && fail.empty(); ++f)
                 {
                     const Surface& surf = sector.surfaces[f];
-                    const std::int32_t slot =
-                        level.importedGeoSurfaceIndices[s][f];
+                    const auto slot = fresh ? surfaceToWorldIndex[s][f] : level.importedGeoSurfaceIndices[s][f];
                     if (slot < 0
-                        || static_cast<std::size_t>(slot) >= nWorldS
+                        || static_cast<std::size_t>(slot) >= (fresh ? keptS.size() : nWorldS)
                         || filledS[static_cast<std::size_t>(slot)])
                     {
                         noteFail("imported surface slots are not a bijection");
@@ -7849,11 +7991,8 @@ static void saveToJklImpl(
                             noteFail("surface vertex reference is out of range");
                             break;
                         }
-                        kept.vxs[k] =
-                            level.importedGeoVertexIndices[s][
-                                static_cast<std::size_t>(local)];
-                        const std::int32_t tslot =
-                            level.importedGeoTexVertexIndices[s][f][k];
+                        kept.vxs[k] = indices[static_cast<std::size_t>(local)];
+                        const auto tslot = fresh ? -1 : level.importedGeoTexVertexIndices[s][f][k];
                         if ( retainImportedTables && tslot == -1 && kept.nMat == -1
                             && k < surf.texVertices.size() && surf.texVertices[k].u == 0.0f
                             && surf.texVertices[k].v == 0.0f )
@@ -7862,43 +8001,50 @@ static void saveToJklImpl(
                             // No texture slot is allocated or dereferenced in this case.
                             continue;
                         }
-                        if (tslot < 0
-                            || static_cast<std::size_t>(tslot) >= nWorldT
-                            || k >= worldSurfaces[
-                                    static_cast<std::size_t>(regen)].tvxs.size())
+                        const bool missing = retainImportedTables && tslot == -1;
+                        if ((!missing && (tslot < 0 || static_cast<std::size_t>(tslot) >= nWorldT))
+                            || k >= worldSurfaces[static_cast<std::size_t>(regen)].tvxs.size())
                         {
                             noteFail("imported texture vertex slot is out of range");
                             break;
                         }
+                        const std::int32_t regenT = worldSurfaces[static_cast<std::size_t>(regen)].tvxs[k];
+                        if (regenT < 0 || static_cast<std::size_t>(regenT) >= worldTexVertices.size())
+                        {
+                            noteFail("generated texture vertex slot is out of range");
+                            break;
+                        }
+                        const WorldTexVertex wire = worldTexVertices[static_cast<std::size_t>(regenT)];
+                        if (missing || (retainImportedTables && sharedT[tslot] && compareTXVX(keptT[tslot], wire) != 0))
+                        {
+                            // Append the changed mapping only. The generated
+                            // index already identifies a unique signed UV pair.
+                            if (keptT.size() >= static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
+                                throw std::runtime_error("Too many texture vertices for the imported world");
+                            const auto [entry, added] = appendedT.emplace(regenT, static_cast<std::int32_t>(keptT.size()));
+                            if (added)
+                                keptT.push_back(wire);
+                            kept.tvxs[k] = entry->second;
+                            continue;
+                        }
                         kept.tvxs[k] = tslot;
-                        const std::int32_t regenT = worldSurfaces[
-                            static_cast<std::size_t>(regen)].tvxs[k];
-                        const WorldTexVertex wire = worldTexVertices[
-                            static_cast<std::size_t>(regenT)];
-                        if (filledT[static_cast<std::size_t>(tslot)]
-                            && (keptT[static_cast<std::size_t>(tslot)].u != wire.u
-                                || keptT[static_cast<std::size_t>(tslot)].v != wire.v
-                                || std::signbit(keptT[static_cast<std::size_t>(tslot)].u)
-                                    != std::signbit(wire.u)
-                                || std::signbit(keptT[static_cast<std::size_t>(tslot)].v)
-                                    != std::signbit(wire.v)))
+                        if (filledT[tslot] && compareTXVX(keptT[tslot], wire) != 0)
                         {
                             noteFail("a shared imported texture vertex slot diverged");
                             break;
                         }
-                        keptT[static_cast<std::size_t>(tslot)] = wire;
-                        filledT[static_cast<std::size_t>(tslot)] = true;
+                        keptT[tslot] = wire;
+                        filledT[tslot] = true;
                     }
                     if (!fail.empty())
                     {
                         break;
                     }
-                    const std::int32_t adjSlot =
-                        level.importedGeoAdjoinIndices[s][f];
+                    const auto adjSlot = adjoinSlot(s, f);
                     if (surf.adjoin)
                     {
                         if (adjSlot < 0
-                            || static_cast<std::size_t>(adjSlot) >= nWorldA)
+                            || static_cast<std::size_t>(adjSlot) >= keptA.size())
                         {
                             noteFail("adjoined surface has no imported adjoin slot");
                             break;
@@ -7913,13 +8059,9 @@ static void saveToJklImpl(
                             noteFail("adjoin target is out of range");
                             break;
                         }
-                        const std::int32_t targetSlot =
-                            level.importedGeoAdjoinIndices[
-                                static_cast<std::size_t>(dst.sector)][
-                                static_cast<std::size_t>(dst.surface)];
-                        if (targetSlot < 0
-                            || level.importedGeoAdjoinMirrors[
-                                static_cast<std::size_t>(adjSlot)] != targetSlot)
+                        const auto targetSlot = adjoinSlot(static_cast<std::size_t>(dst.sector),
+                                                          static_cast<std::size_t>(dst.surface));
+                        if (targetSlot < 0 || keptA[adjSlot].mirror != targetSlot)
                         {
                             noteFail("adjoin pairing changed since import");
                             break;
@@ -7953,7 +8095,7 @@ static void saveToJklImpl(
             }
             if (fail.empty())
             {
-                for (std::size_t i = 0; i < nWorldS; ++i)
+                for (std::size_t i = 0; i < filledS.size(); ++i)
                 {
                     if (!filledS[i])
                     {
@@ -7968,7 +8110,7 @@ static void saveToJklImpl(
                 worldTexVertices = std::move(keptT);
                 worldSurfaces = std::move(keptS);
                 worldAdjoins = std::move(keptA);
-                for (std::size_t s = 0; s < secCount; ++s)
+                for (std::size_t s = 0; s < prefix; ++s)
                 {
                     sectorVertexToWorld[s] =
                         level.importedGeoVertexIndices[s];
@@ -7984,6 +8126,8 @@ static void saveToJklImpl(
                             level.importedGeoSurfaceIndices[s][f];
                     }
                 }
+                for (std::size_t s = prefix; s < secCount; ++s)
+                    sectorVertexToWorld[s] = std::move(appendedVertices[s - prefix]);
                 geoPreserved = true;
             }
         }
@@ -8004,13 +8148,15 @@ static void saveToJklImpl(
         JklLoadOptions load{};
         load.projectType = level.kind;
         const Level baseline = loadJklDocument(input, load, &original);
-        if ( baseline.kind != level.kind || original.sectors.size() != level.sectors.size()
-            || baseline.sectors.size() != original.sectors.size()
-            || baseline.importedGeoWorldVertices.size() != worldVertices.size() )
+        if ( baseline.kind != level.kind || original.sectors.size() != level.importedGeoSurfaceIndices.size()
+            || baseline.sectors.size() != original.sectors.size() || original.sectors.size() > level.sectors.size()
+            || baseline.importedGeoWorldVertices.size() != level.importedGeoWorldVertices.size()
+            || baseline.importedGeoWorldVertices.size() > worldVertices.size() )
         {
             throw std::runtime_error("Cannot export JKL/NDY: inconsistent imported geometry.");
         }
-        for ( std::size_t s = 0; s < level.sectors.size(); ++s )
+        original.sectors.resize(level.sectors.size());
+        for ( std::size_t s = 0; s < baseline.sectors.size(); ++s )
         {
             auto& records = original.sectors[s];
             records.unchanged = sameImportedSector(baseline, level, s);
@@ -8063,6 +8209,14 @@ static void saveToJklImpl(
                 }
             }
         }
+    }
+    if (!reportOnly && hasIndyPvs(level) && (!geoPreserved
+        || original.sectors.size() != level.sectors.size()
+        || std::any_of(original.sectors.begin(), original.sectors.end(),
+            [](const auto& record) { return !record.unchanged; })))
+    {
+        throw std::runtime_error("Cannot export Indy NDY with stale PVS visibility after a geometry change. "
+            "Use Export As with 'Omit Indy PVS' or put removeIndyPvs before the geometry operations.");
     }
     if (builtExport != nullptr)
     {
@@ -8454,7 +8608,7 @@ static void saveToJklImpl(
                     || sector.tint.g != 0.0f
                     || sector.tint.b != 0.0f)
                 {
-                    out << "TINT " << sector.tint.r << ' ' << sector.tint.g << ' ' << sector.tint.b << '\n';
+                    out << "TINT\t" << sector.tint.r << ' ' << sector.tint.g << ' ' << sector.tint.b << '\n';
                 }
                 if (pointLightHasAuthoredParameters(sector.pointLight))
                 {
@@ -8463,36 +8617,39 @@ static void saveToJklImpl(
                     // origin does not grow a synthetic POSITION record.
                     if (!sector.pointLight.color.isRGBZero())
                     {
-                        out << "AVERAGE LIGHT INTENSITY " << sector.pointLight.color.r << ' ' << sector.pointLight.color.g << ' ' << sector.pointLight.color.b << '\n';
+                        out << "AVERAGE LIGHT INTENSITY\t" << sector.pointLight.color.r << ' ' << sector.pointLight.color.g << ' ' << sector.pointLight.color.b << '\n';
                     }
                     if (!sector.pointLight.position.IsZero())
                     {
-                        out << "AVERAGE LIGHT POSITION " << sector.pointLight.position.x << ' ' << sector.pointLight.position.y << ' ' << sector.pointLight.position.z
+                        out << "AVERAGE LIGHT POSITION\t" << sector.pointLight.position.x << ' ' << sector.pointLight.position.y << ' ' << sector.pointLight.position.z
                             << '\n';
                     }
                     if (!sed::IsZero(sector.pointLight.minRange) || !sed::IsZero(sector.pointLight.maxRange))
                     {
-                        out << "AVERAGE LIGHT FALLOFF " << sector.pointLight.minRange << ' ' << sector.pointLight.maxRange << '\n';
+                        out << "AVERAGE LIGHT FALLOFF\t" << sector.pointLight.minRange << ' ' << sector.pointLight.maxRange << '\n';
                     }
                 }
             }
 
-            out << "BOUNDBOX " << bbox.x1 << ' ' << bbox.y1 << ' ' << bbox.z1 << ' ' << bbox.x2 << ' ' << bbox.y2 << ' ' << bbox.z2 << '\n';
+            // NDY readers use a literal tab to find the end of optional
+            // sector keys and the following bounds and center records.
+            const char valueSep = isIjim ? '\t' : ' ';
+            out << "BOUNDBOX" << valueSep << bbox.x1 << ' ' << bbox.y1 << ' ' << bbox.z1 << ' ' << bbox.x2 << ' ' << bbox.y2 << ' ' << bbox.z2 << '\n';
 
             if (hasCollideBox)
             {
-                out << "COLLIDEBOX " << collideBox.x1 << ' ' << collideBox.y1 << ' ' << collideBox.z1 << ' ' << collideBox.x2
+                out << "COLLIDEBOX" << valueSep << collideBox.x1 << ' ' << collideBox.y1 << ' ' << collideBox.z1 << ' ' << collideBox.x2
                     << ' ' << collideBox.y2 << ' ' << collideBox.z2 << '\n';
             }
 
             if (!sector.sound.empty())
             {
-                out << "SOUND " << sector.sound << ' ' << sector.soundVolume << '\n';
+                out << "SOUND" << valueSep << sector.sound << ' ' << sector.soundVolume << '\n';
             }
 
             if (isIjim && !sector.thrust.IsZero())
             {
-                out << "THRUST " << sector.thrust.x << ' ' << sector.thrust.y << ' ' << sector.thrust.z << '\n';
+                out << "THRUST\t" << sector.thrust.x << ' ' << sector.thrust.y << ' ' << sector.thrust.z << '\n';
             }
 
             auto bounds = sed::level::sectorCalcBoundingSphere(geometrySector);
@@ -8501,7 +8658,7 @@ static void saveToJklImpl(
                 bounds.center = *saved->center;
                 bounds.radius = *saved->radius;
             }
-            out << "CENTER " << bounds.center.x << ' ' << bounds.center.y << ' ' << bounds.center.z << '\n';
+            out << "CENTER" << valueSep << bounds.center.x << ' ' << bounds.center.y << ' ' << bounds.center.z << '\n';
             out << "RADIUS " << bounds.radius << '\n';
         }
 
@@ -9138,6 +9295,43 @@ static std::string serializeJklText(
     std::ostringstream staged{};
     saveToJklImpl(level, staged, options, nullptr, false, nullptr);
     return staged.str();
+}
+
+bool hasIndyPvs(const Level& level)
+{
+    return level.kind == ProjectType::IJIM
+        && std::any_of(level.retainedJklUnknownSections.begin(), level.retainedJklUnknownSections.end(),
+            [](const std::string& block)
+            {
+                const auto line = trimView(std::string_view(block).substr(0, block.find('\n')));
+                return istartsWithAscii(line, "SECTION:")
+                    && iequalsAscii(jklSectionName(line, ProjectType::IJIM), "PVS");
+            });
+}
+
+std::size_t removeIndyPvs(Level& level)
+{
+    if (!hasIndyPvs(level))
+        throw std::runtime_error("Expected an imported Indy mission with a PVS section.");
+    verifyRetainedJklSource(level);
+
+    // Native projects recover the opaque sections from their embedded text.
+    // Remove only the selected range, including its original line endings,
+    // and check the other retained sections before updating the working copy.
+    VisibilityBlock pvs{};
+    auto blocks = extractRetainedUnknownSections(level.retainedJklSourceText, level.kind, &pvs);
+    if (pvs.count != 1 || pvs.start >= pvs.end || blocks != level.retainedJklUnknownSections)
+        throw std::runtime_error("Expected one unambiguous PVS section matching the imported Indy source.");
+    std::string text = level.retainedJklSourceText;
+    text.erase(pvs.start, pvs.end - pvs.start);
+    blocks.erase(blocks.begin() + static_cast<std::ptrdiff_t>(pvs.index));
+    if (extractRetainedUnknownSections(text, level.kind) != blocks)
+        throw std::runtime_error("Removing the PVS section would alter other imported records.");
+    auto hash = jklSourceSha256Hex(text);
+    level.retainedJklSourceText = std::move(text);
+    level.retainedJklSourceHash = std::move(hash);
+    level.retainedJklUnknownSections = std::move(blocks);
+    return pvs.end - pvs.start;
 }
 
 std::string jklSourceSha256Hex(const std::string_view text)

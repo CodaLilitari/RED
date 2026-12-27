@@ -572,7 +572,7 @@ Json probesJson(const sed::Level& level, const LevelFogEntry& entry, const Json&
 }
 
 constexpr const char* kScope =
-    "Level fog is drawn by the OpenJKDF2-MotS-Fixes engine's accelerated renderer when the player has turned "
+    "Level fog is drawn by the OpenJedaii engine's accelerated renderer when the player has turned "
     "level fog on. Retail Jedi Knight, Mysteries of the Sith and JKWeb do not read fog.json. This is a reading "
     "of the file by the engine's rules, not a game run.";
 

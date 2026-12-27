@@ -2,7 +2,9 @@
 
 `red-agent` and `red-mcp` share the same design-operation implementation. A patch edits an isolated Level, prepares
 the complete output, and publishes a new file only after the request and preservation checks succeed. Keep the source
-and use a fresh output name for every accepted step. The current bounded design adapters support JKDF2 and MotS.
+and use a fresh output name for every accepted step. Individual operations list their JKDF2 and MotS requirements.
+[Indy](indy.md) and [DroidWorks](droidworks.md) support the mission operations listed under
+[geometry and materials](#geometry-material-uv-and-vertex-light).
 
 Start a closed two-unit room with `red-agent new start.jkl mots` or `red-agent new start.jkl jk`. The scaffold's
 `scaffold.mat` and `scaffold.cmp` names are placeholders; this does not install game assets or produce a playable
@@ -18,7 +20,7 @@ receipts have different schemas. The file-based agent keeps its existing native 
 
 ## Discover exact request shapes
 
-The shared agent implementation exposes 138 patch operations, 143 CLI commands and 141 named MCP tools.
+The shared agent implementation exposes 139 patch operations, 143 CLI commands and 141 named MCP tools.
 Run `red-agent schema` for the full inventory. Focused topics return standalone Draft 2020-12 JSON Schemas.
 
 ```text
@@ -291,8 +293,8 @@ flag checks regardless of its other flags.
 
 The JK/MotS loader combines `0x1000`, `0x2000` or `0x4000` with `0x10000` (single-player) or `0x8000`
 (multiplayer), then tests the Thing after reading its instance arguments. Player setup enumerates Things of player
-type. See the pinned [world loader](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/b1be98bd4f170b5384cb71b15443a274aac6a937/src/World/sithThing.c#L1547-L1604)
-and [player setup](https://github.com/CodaLilitari/OpenJKDF2-MotS-Fixes/blob/b1be98bd4f170b5384cb71b15443a274aac6a937/src/Gameplay/sithPlayer.c#L63-L105).
+type. See the pinned [world loader](https://github.com/CodaLilitari/OpenJedaii/blob/b1be98bd4f170b5384cb71b15443a274aac6a937/src/World/sithThing.c#L1547-L1604)
+and [player setup](https://github.com/CodaLilitari/OpenJedaii/blob/b1be98bd4f170b5384cb71b15443a274aac6a937/src/Gameplay/sithPlayer.c#L63-L105).
 
 The census admits up to 65,536 Things, 65,536 templates, one million combined instance/template parameter records,
 and 255 bytes per compared template or parent name. It refuses a larger document with `queryDetailsTooLarge`
@@ -374,10 +376,10 @@ same retail profile. The profile determines the limits used for the sampled view
 | Translucent portal faces queued per view | 32 | 1,024 |
 | Thing lights kept per view | 32 | 32 |
 
-The last count is the same for both, and for OpenJKDF2-MotS-Fixes. The `thingLights` collection checks it from the
+The last count is the same for both, and for OpenJedaii. The `thingLights` collection checks it from the
 same viewpoints: see [Thing light places](thing_light_budget.md).
 
-JKWeb and OpenJKDF2-MotS-Fixes read their field of view setting as the height of the picture unless the player
+JKWeb and OpenJedaii read their field of view setting as the height of the picture unless the player
 changes that, and the setting starts at 90 degrees. Their picture is then 106.3 degrees across on a 4:3 screen and
 121.3 on 16:9, wider than the default `fieldOfViewDegrees` of 90. Pass the wider number to trace what such a player
 sees. The traced canvas stays 4:3, so at 121.3 it also covers a strip above and below a 16:9 picture.
@@ -477,6 +479,27 @@ MAT, export without a colormap and build with `format: "rgb565"`.
 Every field shown below is required unless described otherwise. Unknown fields are refused, so misspelled controls
 cannot silently become no-ops. Indices address the document state after preceding operations in the same patch.
 
+For an Indy mission start with `red-agent new room.ndy ijim`. For DroidWorks use
+`red-agent new room.jkl droidworks`. Use the same kind for a native `.sed` scaffold. These profiles
+support box and prism creation, full-face adjoins, extrusion, sector translation, scale and rotation,
+absolute vertex placement, material registration and assignment, render modes, UV edits, fit and alignment,
+and per-vertex light. Edit existing Things with `setThingPosition`, `setThingOrientation` or
+`translateThings`. Positions must lie strictly inside one sector. DroidWorks also accepts
+`registerColormap`, `renameColormap` and `setSectorColormap`. Cleaves and entity creation still require JK or MotS. Shared resource banks have no rooms to edit.
+
+For mission Things that change sectors, the plan and apply results include `missionPlacement`.
+It compares original and reopened placements after the complete patch. `noRoute` counts moves
+without a structural route in the final layout, using the paired portal policy. `notChecked`
+counts moves without usable sector addresses or outside the route analysis budget. The check
+uses up to 16 starting sectors and shows at most 32 problem examples with Thing and sector indices.
+Review cutscenes and AI routes separately. A connected layout can still have locked doors, drops
+or scripted movement limits.
+
+When an imported NDY carries a precomputed visibility section, geometry edits require an explicit
+`{"op":"removeIndyPvs"}` before the change. It removes one PVS section from the output copy, records
+`removedBytes` in `editReports`, and leaves unrelated sections in place. Omit this operation on maps
+that already lack PVS. [Check the visibility tradeoff](indy.md#visibility-and-layout).
+
 The existing `setSectorFlags` operation accepts the legacy `flags` spelling or RED's original `value` spelling,
 with exactly one present. Stored bit patterns must fit 32 bits; oversized integers cannot wrap into another value.
 
@@ -489,12 +512,12 @@ with exactly one present. Stored bit patterns must fit 32 bits; oversized intege
 | `registerColormap` | `name` | The same registration contract for `.cmp` basenames. |
 | `setSurfaceMaterial` | `sector`, `surface`, `materialIndex` | Uses an already registered exact material slot and name. |
 | `setSectorColormap` | `sector`, `colormapIndex` | Uses an already registered exact colormap slot and name. |
-| `setSurfaceRenderModes` | `sector`, `surface`, `geometryMode`, `lightMode`, `textureMode` | Geometry is `0..4`; light and texture modes are `0..3`. Geometry mode zero hides a face; this operation does not change portal flags. |
-| `setSurfaceUv` | `sector`, `surface`, `uv` | One `[u,v]` texel pair for each existing corner, in its current order, with `3..64` corners. Signed coordinates are bounded to `+/-1000000`. Vertex-light channels remain unchanged. |
+| `setSurfaceRenderModes` | `sector`, `surface`, `geometryMode`, `lightMode`, `textureMode` | Geometry is `0..4`. Light and texture modes are `0..3`. Indy requires texture mode 3. Geometry mode zero hides a face without changing portal flags. |
+| `setSurfaceUv` | `sector`, `surface`, `uv`, optional `uvCoordinateSpace` | One signed `[u,v]` pair per existing corner in query order. Supply 3 to 64 pairs with each value within ±1000000. Vertex light stays unchanged. |
 | `setVertexPosition` | `sector`, `vertex`, `position` | Sets one sector-local vertex to absolute `[x,y,z]`, following exact reciprocal portal copies. Coordinates are finite and bounded to `+/-1000000`; all affected rooms must remain closed and convex with simple planar convex faces. |
-| `fitSurfaceTexture` | `sector`, `surface`, `width`, `height` | Fits the face's dominant world-axis projection to explicit texel dimensions. Width and height are integers in `1..16384`. Requires texture-pixel UV space and preserves target lighting, scales and flags. |
+| `fitSurfaceTexture` | `sector`, `surface`, mapping units below | Fit one repeat over the dominant projection. Supply dimensions for texels or explicit normalized units. Lighting, scales and flags stay intact. |
 | `alignSurfaceTexture` | `sector`, `surface`, `otherSector`, `otherSurface` | The first face is the target; the other face is the reference. Continues a supported affine reference mapping over one exact complete shared edge through the shared UV service. The reference remains unchanged. |
-| `setVertexLight` | `sector`, `vertex`, `channel`, `value` | Updates every corner referring to the sector-local vertex. `channel` is `mono`, `red`, `green`, or `blue`; value is `0..1000`. Other channels and other vertices remain unchanged. JK stores mono only; RGB edits require MotS. This is direct authored light, not a bake. |
+| `setVertexLight` | `sector`, `vertex`, `channel`, `value` | Update every corner at this local vertex with a value in `0..1000`. JK and DroidWorks use `mono`. Indy uses `red`, `green` or `blue`. MotS accepts all four channels. |
 
 Room creation/extrusion admission requires finite coordinates within `+/-1000000`, closed manifold convex rooms,
 and planar convex faces wound inward. It rejects malformed corners, existing adjoins on the requested face, and any
@@ -517,14 +540,20 @@ their decimal numeric prefix and explicit hexadecimal interpretation against bot
 does not assert that an unknown argument is a reference: resolve its COG schema or explicitly repair its binding
 before retrying. Preserving a raw argument's bytes alone cannot establish that its meaning stayed unchanged.
 
-`setSurfaceUv` accepts explicit **texture-pixel coordinates**. A normalized-UV native document is refused with
-`basicUvCoordinateSpaceUnsupported`; the adapter does not guess texture dimensions or treat texels as normalized
-fractions. Use a pixel-space engine copy or an editor workflow with verified dimensions. A source surface's corner
-order is part of the request, so preserve it when editing UVs.
+For a mission with numeric COG arguments, include the matching game archives in the patch's
+`resourceArchives` array with `path` and `sha256` for each. RED reads those declarations on a copy
+when checking a room append. A known Thing or surface argument can equal the new sector number.
+Missing or unrecognized declarations still get the conservative check.
+
+`setSurfaceUv` uses the `uvCoordinateSpace` reported by the surface query. Omitted units mean
+`texturePixels`. Pass `"uvCoordinateSpace":"normalized"` for Indy and other normalized documents.
+A mismatch returns `basicUvCoordinateSpaceUnsupported`. Keep the original corner order. When a
+shared UV changes in an imported mission, RED gives the changed mapping its own slot so that
+other faces keep their coordinates.
 
 ### Absolute vertices and fitted/aligned textures
 
-The three restored edit operations support JKDF2 and MotS. Their indices must address existing records. Every touched
+These three operations support all four games. Indices must address existing records. Every touched
 face has 3..64 distinct corner references and a matching UV/light array, finite positions and UVs within
 `+/-1000000`, nonzero edges, and a simple planar convex boundary. Crossed polygons, self-touching/retraced boundaries
 and unsupported geometry refuse before publication.
@@ -542,10 +571,10 @@ checks, repeated portal matching and normal updates count before expensive work.
 general Level format or GUI geometry limits. Separate operations each have their own allowance, within the existing
 patch operation-count limit.
 
-`fitSurfaceTexture` uses the legacy dimension-based projection: XY for a dominant Z normal, XZ for dominant Y, and YZ
-for dominant X. The projected coordinate bounds become `0..width` and `0..height`. It does not set a world-space
-texture density. Normalized native UV space refuses with `editUvCoordinateSpaceUnsupported` instead of guessing MAT
-dimensions.
+`fitSurfaceTexture` projects onto XY for a dominant Z normal, XZ for dominant Y, and YZ for
+dominant X. In texture pixels set integer `width` and `height` in `1..16384`. The bounds become
+`0..width` and `0..height`. For normalized space, omit dimensions and set
+`"uvCoordinateSpace":"normalized"`. Both axes then run from 0 to 1.
 
 `alignSurfaceTexture` requires different source/target faces, exactly one complete edge with identical endpoints, and
 a consistent affine reference mapping. Coplanar neighbors must lie on opposite sides of the edge. Either declared
