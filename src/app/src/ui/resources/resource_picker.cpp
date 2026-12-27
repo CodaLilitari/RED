@@ -1,4 +1,5 @@
 #include "ui/resources/resource_picker.hpp"
+#include "ui/resources/prism_review.hpp"
 #include "ui/shortcuts/key_sequence_display.hpp"
 #include "app_logging.hpp"
 #include "ui/resources/resource_picker_kind_utils.hpp"
@@ -3672,6 +3673,15 @@ public:
         layoutMenu_ = new ui::shortcuts::KeySequenceDisplayMenu(layoutButton_);
         layoutButton_->setMenu(layoutMenu_);
         bottomLayout->addWidget(layoutButton_);
+        if ( options_.kind == ResourcePickerKind::material )
+        {
+            prismButton_ = new QPushButton(tr("Prism…"), bottom);
+            prismButton_->setObjectName("resourcePickerPrism");
+            prismButton_->setToolTip(tr("Review a copy of this material and its project colormap in Coda Prism"));
+            prismButton_->setEnabled(false);
+            bottomLayout->addWidget(prismButton_);
+            connect(prismButton_, &QPushButton::clicked, this, [this] { reviewMaterialInPrism(); });
+        }
 
         buttons_ = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, bottom);
         bottomLayout->addWidget(buttons_);
@@ -3965,6 +3975,7 @@ public:
         }
         result.itemBold = selected && selected->font().bold();
         updateOkState();
+        result.prismAvailable = prismButton_ && prismButton_->isEnabled();
         updateStorageMetadata(currentResourceName());
         // This drives the same selection preview update as the real picker,
         // while keeping WAV selection silent in the test harness. One focused
@@ -7114,9 +7125,45 @@ private:
         }
     }
 
+    void reviewMaterialInPrism()
+    {
+        const auto name = currentResourceName();
+        if ( closing_ || !resources_ || name.isEmpty() || options_.kind != ResourcePickerKind::material ) return;
+        const auto section = currentSourceKind();
+        const int index = currentSourceIndex();
+        resources::PrismSelection selection{resources_, name.toStdString(), options_.previewCmp};
+        if ( section == SourceKind::diskRoot )
+        {
+            const auto roots = collectDiskRoots(*resources_, options_.preferredDiskRoot, spec_.includeConfiguredDiskRoots);
+            if ( index < 0 || static_cast<std::size_t>(index) >= roots.size() ) return;
+            selection.root = roots[static_cast<std::size_t>(index)];
+        }
+        else if ( section == SourceKind::gob )
+        {
+            if ( index < 0 ) return;
+            selection.archive = static_cast<std::size_t>(index);
+        }
+        else
+        {
+            selection.preferred = options_.preferredDiskRoot;
+        }
+        resources::reviewInPrism(this, name, false,
+            [selection] { return resources::capturePrismSelection(selection); },
+            [this, name, section, index, locator = resources_]
+            {
+                return !closing_ && resources_ == locator && currentSourceKind() == section
+                    && currentSourceIndex() == index && currentResourceName() == name;
+            });
+    }
+
     void updateOkState()
     {
         const QString desired = normalizeChosenName();
+        if ( prismButton_ )
+        {
+            const auto name = currentResourceName();
+            prismButton_->setEnabled(!name.isEmpty() && desired.compare(name, Qt::CaseInsensitive) == 0);
+        }
         if (okButton_)
         {
             okButton_->setEnabled(!desired.isEmpty());
@@ -7507,6 +7554,7 @@ private:
     QComboBox* sortCombo_{};
     QLineEdit* selectedEdit_{};
     QToolButton* layoutButton_{};
+    QPushButton* prismButton_{};
     QMenu* layoutMenu_{};
     QDialogButtonBox* buttons_{};
     QPushButton* okButton_{};

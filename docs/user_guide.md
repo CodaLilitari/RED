@@ -1865,6 +1865,9 @@ The **Storage** line follows selection independently of thumbnail or model loadi
 previews and inside text/audio metadata. Material, sprite, model, and template views show images or rendered previews
 where supported; text and audio resources use their corresponding preview pages.
 
+In the Material Picker, choose **Prism…** to [review a copy in Coda Prism](prism.md). Check the source
+and hashes, then save a fresh GOB or open it with a trusted Prism CLI. The selection stays in the picker.
+
 #### Sound preview
 
 The WAV picker displays decoded duration and channel information and converts IJIM sounds for preview automatically.

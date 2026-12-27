@@ -67,6 +67,9 @@ to select its material explicitly. The override is for inspection and leaves the
 unchanged. Indexed materials use the project's captured master colormap, or a **Loose CMP** of your choice. Check
 the winning source and SHA-256 in the capture readout. Editing the MAT/CMP inputs clears old colors immediately;
 choose **Load material** again to capture the new inputs.
+Choose **Prism…** to [review the loaded snapshot in Coda Prism](prism.md) or save a portable GOB. Load an
+edited file as a loose override to inspect it against the same UVs before assigning it anywhere.
+
 Changing LOD, mesh or material clears the loose MAT override. Opening a new model also clears the loose CMP.
 
 The background is one origin tile of cel 0, mip 0, at its real aspect ratio. U increases right and V down in native

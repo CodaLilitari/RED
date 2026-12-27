@@ -154,6 +154,7 @@ struct ResourcePickerStorageMetadataTestSnapshot
     bool itemBold{};
     bool labelWordWrap{};
     int labelMaximumWidth{};
+    bool prismAvailable{};
     std::string text{};
 };
 

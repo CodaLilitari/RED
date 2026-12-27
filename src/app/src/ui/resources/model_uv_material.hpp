@@ -3,6 +3,7 @@
 #include "sed/assets/mat.hpp"
 #include "sed/assets/resource_locator.hpp"
 
+#include <QByteArray>
 #include <QColor>
 #include <QImage>
 #include <QSize>
@@ -22,6 +23,7 @@ struct ModelUvMaterialRequest
     std::string paletteName;
     std::filesystem::path materialPath;
     std::filesystem::path palettePath;
+    std::shared_ptr<const assets::ResourceLocator> paletteResources{}; // Optional independent picker dependency lookup.
 };
 
 struct ModelUvMaterialSource
@@ -29,6 +31,7 @@ struct ModelUvMaterialSource
     assets::ResourceReadOrigin origin;
     QString sha256;
     QString description;
+    QByteArray payload; // Original bounded capture, shared by value with a Prism review.
 };
 
 struct ModelUvMaterialCapture

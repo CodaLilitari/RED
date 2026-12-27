@@ -1,6 +1,7 @@
 #include "ui/resources/model_uv_inspector.hpp"
 
 #include "ui/components/preview_worker_pool.hpp"
+#include "ui/resources/prism_review.hpp"
 
 #include <QAbstractTableModel>
 #include <QComboBox>
@@ -108,6 +109,7 @@ struct ModelUvInspector::State
     QLineEdit* mat{};
     QLineEdit* cmp{};
     QPushButton* load{};
+    QPushButton* prism{};
     QLabel* status{};
     QWidget* solidChip{};
     QLabel* summary{};
@@ -149,6 +151,10 @@ struct ModelUvInspector::State
         load->setObjectName("uvLoadMaterial");
         auto* reframe = new QPushButton(tr("Reframe UV"));
         reframe->setObjectName("uvReframe");
+        prism = new QPushButton(tr("Prism…"));
+        prism->setObjectName("uvPrism");
+        prism->setToolTip(tr("Review the captured MAT and colormap in Coda Prism"));
+        inputs->addWidget(prism, 3, 0);
         inputs->addWidget(load, 3, 1);
         inputs->addWidget(reframe, 3, 2);
         status = new QLabel;
@@ -181,6 +187,20 @@ struct ModelUvInspector::State
         layout->addWidget(table);
         QObject::connect(reframe, &QPushButton::clicked, canvas, &NativeModelUvPreview::reframe);
         QObject::connect(load, &QPushButton::clicked, &widget, [this] { start(); });
+        QObject::connect(prism, &QPushButton::clicked, &widget, [this]
+        {
+            if ( !captured || !document || active || materialSlot() < 0 ) return;
+            if ( const auto error = contextError(); !error.isEmpty() )
+            {
+                invalidate();
+                status->setText(error);
+                return;
+            }
+            const auto& model = document->geosets()[selection.geoset];
+            const auto name = QString::fromStdString(model.materials[static_cast<std::size_t>(materialSlot())]);
+            reviewInPrism(&widget, name, true, [copy = *captured] { return copy; },
+                [this, generation = requestGeneration] { return generation == requestGeneration && contextError().isEmpty(); });
+        });
         QObject::connect(slot, &QComboBox::currentIndexChanged, &widget, [this]
         {
             const QSignalBlocker block(mat);
@@ -193,7 +213,11 @@ struct ModelUvInspector::State
 
     int materialSlot() const { return slot->currentIndex() < 0 ? -1 : slot->currentData().toInt(); }
 
-    void updateButton() { load->setEnabled(document.has_value() && materialSlot() >= 0 && !active); }
+    void updateButton()
+    {
+        load->setEnabled(document.has_value() && materialSlot() >= 0 && !active);
+        prism->setEnabled(captured.has_value() && !active);
+    }
 
     void invalidate(bool keepMaterialExtent = false)
     {
@@ -274,6 +298,7 @@ struct ModelUvInspector::State
                 return;
             }
             captured = std::move(result.capture);
+            updateButton();
             if ( captured->solidColor.isValid() )
             {
                 auto palette = solidChip->palette();

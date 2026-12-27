@@ -118,6 +118,8 @@ It also compares RED's target workflow with **TrenchBroom, Radiant, DarkRadiant,
 those tools serve other engines; RED directly interprets Sith sectors, resources, COGs and episode packages.
 There is no measured claim that RED is faster than every alternative.
 
+The Material Picker and Model Studio also support [optional Coda Prism review](docs/prism.md) of a MAT and its colormap.
+
 ## Games and interchange
 
 | Target | Level workflow | Scope |

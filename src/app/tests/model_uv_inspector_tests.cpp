@@ -101,14 +101,19 @@ void checkPanel()
     auto* mat = child<QLineEdit>(panel, "uvMaterialPath");
     auto* palette = child<QLineEdit>(panel, "uvPalettePath");
     auto* load = child<QPushButton>(panel, "uvLoadMaterial");
+    auto* prism = child<QPushButton>(panel, "uvPrism");
+    expect(!prism->isEnabled(), "Prism requires a completed material snapshot");
     const auto reload = [&] { load->click(); waitFor([&] { return !panel.busy(); }); };
     reload();
     expect(panel.capture() && panel.capture()->sourceSize == QSize(2, 2) && panel.capture()->image.isNull(),
         "missing palette retains dimensions for project material");
+    expect(prism->isEnabled(), "can review uncolored captured MAT in Prism");
     palette->setText(first);
+    expect(!prism->isEnabled(), "Prism cannot reuse a stale palette capture");
     expect(!panel.capture(), "palette change immediately clears old capture");
     reload();
     expect(panel.capture() && panel.capture()->image.pixelColor(0, 0) == QColor(255, 0, 0), "captured palette colors");
+    expect(prism->isEnabled(), "can review captured MAT and CMP in Prism");
     const auto originalMatHash = panel.capture()->material.sha256;
     const auto originalCmpHash = panel.capture()->palette.sha256;
     const auto edited = doc.applyTextureVertexEdits(std::array{sed::assets::NativeTextureVertexEdit{0, 0, 1, -4, 7}});

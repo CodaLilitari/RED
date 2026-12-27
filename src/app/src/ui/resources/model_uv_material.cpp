@@ -130,6 +130,7 @@ std::vector<std::byte> captureBytes(const assets::ResourceLocator* resources, co
     const auto view = QByteArrayView(reinterpret_cast<const char*>(bytes->data()), static_cast<qsizetype>(bytes->size()));
     source.sha256 = QString::fromLatin1(QCryptographicHash::hash(view, QCryptographicHash::Sha256).toHex());
     source.description = describe(origin);
+    source.payload = QByteArray(view.data(), view.size());
     source.origin = std::move(origin);
     return std::move(*bytes);
 }
@@ -155,7 +156,8 @@ ModelUvMaterialCapture captureModelUvMaterial(const ModelUvMaterialRequest& requ
         std::optional<assets::CmpFile> cmp;
         try
         {
-            const auto bytes = captureBytes(request.resources.get(), request.paletteName, request.palettePath,
+            const auto& lookup = request.paletteResources ? request.paletteResources : request.resources;
+            const auto bytes = captureBytes(lookup.get(), request.paletteName, request.palettePath,
                 kPaletteByteLimit, result.palette);
             cmp = assets::parseCmp(bytes);
             if ( !cmp )

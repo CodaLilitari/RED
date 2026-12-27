@@ -1363,6 +1363,7 @@ void runResourcePickerStorageMetadataTests()
     keyOptions.kind = ui::ResourcePickerKind::key;
     keyOptions.previewProjectType = ProjectType::JKDF2;
     bool archiveRewrittenAfterMount = false;
+    check(!wavTrace.empty() && !wavTrace[0].prismAvailable, "No Prism action on WAV selection");
     const auto keyTrace = ui::resourcePickerStorageMetadataTraceForTest(resources, keyOptions, {
         {0, -1, "Tracked.Key", {}},
         {1, 0, "Tracked.Key", {}},
@@ -1593,6 +1594,8 @@ void runResourcePickerStorageMetadataTests()
                 && materialTrace[0].itemFound && materialTrace[0].labelFound
                 && materialTrace[0].text == expectedMaterialPath,
             "Storage metadata remains available beside a rendered MAT preview");
+        check(materialTrace.size() == 1u && materialTrace[0].prismAvailable,
+            "Prism review is available for the active MAT picker selection");
     }
 
     ThingTemplate templateOverride{};

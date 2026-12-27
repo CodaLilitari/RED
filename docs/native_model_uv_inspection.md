@@ -74,6 +74,13 @@ Changes to material/CMP inputs, target or source invalidate pending work. Closin
 of a late image. The project-context callback is invoked only on the GUI thread and a changed context is visible.
 Inspection never modifies Level, source files, resources, model history or published variants.
 
+## External review
+
+[Prism…](prism.md) reuses a single bounded capture. It retains the original MAT and optional indexed CMP
+alongside the decoded swatch. Reframing or numerical UV edits do not reread or alter those bytes. Selection
+changes revoke stale reviews. An explicit save publishes a separate, create-only GOB. It does not publish
+a model variant or change the material slot.
+
 ## Acceptance
 
 Use an owned nonsquare material with distinct corner colors and a two-LOD model. Two faces share one UV row;
