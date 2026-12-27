@@ -1,10 +1,12 @@
 #pragma once
 
 #include "ui/resources/model_uv_material.hpp"
+#include "sed/level.hpp"
 #include "ui/resources/native_model_uv_preview.hpp"
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace sed::ui::resources
 {
@@ -16,6 +18,7 @@ public:
         std::shared_ptr<const assets::ResourceLocator> resources;
         std::string masterColormap;
         std::function<bool()> isCurrent; // GUI thread only.
+        std::optional<ProjectType> project{};
     };
     struct WorkHooksForTests
     {

@@ -227,6 +227,7 @@ PrismCapture capturePrismSelection(const PrismSelection& selection)
         resolveRoot(*selection.preferred);
     }
     PrismCapture result = captureModelUvMaterial(request);
+    result.project = selection.project;
     if ( selection.archive && QString::fromStdString(result.material.origin.archiveEntry).replace('\\', '/')
         .compare(QString::fromStdString(request.materialName), Qt::CaseInsensitive) != 0 )
     {
@@ -287,6 +288,22 @@ PrismReview preparePrismReview(const PrismCapture& capture, const QString& name,
         members.emplace_back("misc/textures.cmp", capture.texturePalette.payload.toStdString());
         result.hasPalette = true;
         details << QObject::tr("Paint palette") << capture.texturePalette.description << capture.texturePalette.sha256;
+    }
+    if ( capture.project )
+    {
+        // Identical RGB565 bytes can belong to several games. A tiny
+        // review-only hint preserves that choice across later reopenings.
+        const char* key = nullptr;
+        switch ( *capture.project )
+        {
+        case ProjectType::JKDF2: key = "jkdf2"; break;
+        case ProjectType::MOTS: key = "mots"; break;
+        case ProjectType::IJIM: key = "ijim"; break;
+        case ProjectType::DroidWorks: key = "droidworks"; break;
+        default: throw std::invalid_argument("Unknown Prism project type.");
+        }
+        members.emplace_back("misc/prism/profile.txt", std::string(key) + '\n');
+        details << QObject::tr("Project profile: %1").arg(QString::fromLatin1(key));
     }
     details += capture.notes;
     result.details = details.join('\n');

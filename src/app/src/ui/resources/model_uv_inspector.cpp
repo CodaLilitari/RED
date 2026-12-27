@@ -198,7 +198,9 @@ struct ModelUvInspector::State
             }
             const auto& model = document->geosets()[selection.geoset];
             const auto name = QString::fromStdString(model.materials[static_cast<std::size_t>(materialSlot())]);
-            reviewInPrism(&widget, name, true, [copy = *captured] { return copy; },
+            PrismCapture copy(*captured);
+            copy.project = context.project;
+            reviewInPrism(&widget, name, true, [copy = std::move(copy)] { return copy; },
                 [this, generation = requestGeneration] { return generation == requestGeneration && contextError().isEmpty(); });
         });
         QObject::connect(slot, &QComboBox::currentIndexChanged, &widget, [this]

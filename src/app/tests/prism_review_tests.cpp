@@ -50,6 +50,17 @@ void write(const QString& path, const QByteArray& bytes)
     expect(file.open(QIODevice::WriteOnly | QIODevice::NewOnly) && file.write(bytes) == bytes.size(), "fixture");
 }
 
+void expectProfile(const PrismReview& review, const QByteArray& expected)
+{
+    const auto* data = reinterpret_cast<const std::byte*>(review.gob.constData());
+    const auto archive = sed::assets::GobArchive::fromBytes(
+        std::vector<std::byte>(data, data + review.gob.size()));
+    constexpr auto path = "misc/prism/profile.txt";
+    expect(archive.contains(path) && archive.entrySha256Hex(path)
+            == QCryptographicHash::hash(expected + '\n', QCryptographicHash::Sha256).toHex().toStdString(),
+        "review carries the project profile without local file paths");
+}
+
 void checkDroidWorks(const QByteArray& mat, const QByteArray& cmp)
 {
     using Locator = sed::assets::ResourceLocator;
@@ -164,7 +175,9 @@ void checkDroidWorks(const QByteArray& mat, const QByteArray& cmp)
     configureResourceLocator(*menus, {}, Kind::IJIM);
     PrismSelection font{menus, "Book Serif 24.mat", ""};
     font.archive = 0;
+    font.project = Kind::IJIM;
     const auto atlas = preparePrismReview(capturePrismSelection(font), "Book Serif 24.mat", false);
+    expectProfile(atlas, "ijim");
     expect(atlas.material == "mat/book serif 24.mat", "Indy review GOB retains spaces inside font atlas names");
     for ( const auto name : { " leading.mat", "bad\tname.mat", "old*.mat", "..\\bad.mat", "a:bad.mat" } )
     {
@@ -199,6 +212,14 @@ void checkReview()
     const auto capture = captureModelUvMaterial({locator, "relay_skin.mat", {}, {}, QFileInfo(cmpPath).filesystemFilePath()});
     expect(capture.palette.payload == cmp && !capture.material.payload.isEmpty(), "exact captured bytes");
     checkDroidWorks(capture.material.payload, cmp);
+    PrismCapture labelled(capture);
+    for ( const auto& [kind, name] : {
+        std::pair{sed::ProjectType::JKDF2, "jkdf2"}, std::pair{sed::ProjectType::MOTS, "mots"},
+        std::pair{sed::ProjectType::DroidWorks, "droidworks"}, std::pair{sed::ProjectType::IJIM, "ijim"} } )
+    {
+        labelled.project = kind;
+        expectProfile(preparePrismReview(labelled, "relay_skin.mat", true), name);
+    }
     const auto review = preparePrismReview(capture, "relay_skin.mat", true);
     expect(review.material == "3do/mat/relay_skin.mat" && review.hasPalette, "3DO namespace and valid palette");
     expect(QFile::remove(cmpPath), "remove private fixture after capture");

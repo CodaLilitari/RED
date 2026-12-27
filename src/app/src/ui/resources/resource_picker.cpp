@@ -7152,6 +7152,7 @@ private:
         const auto section = currentSourceKind();
         const int index = currentSourceIndex();
         resources::PrismSelection selection{resources_, name.toStdString(), options_.previewCmp};
+        selection.project = options_.previewProjectType;
         if ( section == SourceKind::diskRoot )
         {
             const auto roots = collectDiskRoots(*resources_, options_.preferredDiskRoot, spec_.includeConfiguredDiskRoots);

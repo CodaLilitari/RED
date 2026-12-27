@@ -79,7 +79,8 @@ Inspection never modifies Level, source files, resources, model history or publi
 [Prism…](prism.md) reuses a single bounded capture. It retains the original MAT and optional indexed CMP
 alongside the decoded swatch. Reframing or numerical UV edits do not reread or alter those bytes. Selection
 changes revoke stale reviews. An explicit save publishes a separate, create-only GOB. It does not publish
-a model variant or change the material slot.
+a model variant or change the material slot. The [profile hint](prism.md#project-profile) follows the
+project that supplied the captured resources, including when a loose override was used.
 
 ## Acceptance
 

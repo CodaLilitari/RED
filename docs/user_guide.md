@@ -1869,6 +1869,8 @@ In the Material Picker, choose **Prism…** to [review a copy in Coda Prism](pri
 and hashes, then save a fresh GOB or open it with a trusted Prism CLI. The selection stays in the picker.
 For a DroidWorks part, check the [paint pair and palettes](prism.md#droidworks-parts-and-indy-fonts)
 in the review before you save. Selecting a particular archive scopes the base and mask together.
+Prism 0.3.1 reads the [game identifier](prism.md#project-profile) from the saved GOB. Check your
+output settings if you want a different game.
 
 #### Sound preview
 

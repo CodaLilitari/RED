@@ -17,6 +17,18 @@ Choose **Save GOB…** for an independent copy. Use a new name outside game reso
 
 The GOB stores the full captured MAT under `mat/` or `3do/mat/` for ordinary projects. An available indexed colormap goes to `misc/cmp/preview.cmp`. Check the status if external index colors are unavailable. Packed swatches need no palette. Folder names in this review package describe an editing context. Check the original in-game path before building a replacement pack.
 
+## Project profile
+
+The picker and Model Studio record the current game in `misc/prism/profile.txt` inside the review
+GOB. This file contains only `jkdf2`, `mots`, `ijim` or `droidworks` and a newline. It carries no
+project paths, scripts or launch options. Prism 0.3.1 can select the corresponding output profile
+even when two games use identical RGB565 bytes. Check any pinned output settings. Older studios
+can open the MAT and CMP and let you choose the profile yourself.
+
+For an agent, check `review_profile` in `prism browse review.gob`. It uses Prism's names `jk`,
+`mots`, `indy` and `droid`. The hint describes this editor project. Confirm the active game
+and resource location separately before deploying an override.
+
 ## DroidWorks parts and Indy fonts
 
 In a **DroidWorks** project, the picker also recognizes `mission/mat/`, `mission/3do/mat/` and

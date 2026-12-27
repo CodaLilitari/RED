@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sed/editor/native_model_session.hpp"
+#include "sed/level.hpp"
 
 #include <QDialog>
 #include <functional>
@@ -24,6 +25,7 @@ public:
         // GUI thread only. Never retained or invoked by a worker.
         std::function<bool()> isCurrent;
         std::string masterColormap;
+        std::optional<ProjectType> project{};
     };
 
     struct State

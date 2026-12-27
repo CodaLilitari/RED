@@ -270,7 +270,7 @@ void MainWindow::setupMenus()
                     && owner->resources_.previewCacheIdentity() == identity
                     && owner->document_.level().kind == project
                     && owner->document_.level().masterCMP == masterColormap;
-            }, masterColormap}, this);
+            }, masterColormap, project}, this);
         dialog.exec();
     });
     addWiringAction(QStringLiteral("Model Lighting"), "tools.model_lighting", [this]()

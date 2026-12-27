@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Keep the project type in Prism.** Review copies from the picker and Model Studio identify the
+  game even when an identical MAT could work in several engines.
+
 - **Review DroidWorks parts with their masks.** The Material Picker recognizes mission and part
   folders and can send the selected pair, paint rows and scene palette to [Prism](docs/prism.md).
   Indy font atlases keep their internal spaces. Opening game archives preserves implicit DroidWorks

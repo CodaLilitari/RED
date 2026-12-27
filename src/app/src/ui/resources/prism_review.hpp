@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/resources/model_uv_material.hpp"
+#include "sed/level.hpp"
 
 #include <QByteArray>
 #include <QStringList>
@@ -22,6 +23,7 @@ struct PrismSelection
     std::optional<std::filesystem::path> root{};
     std::optional<std::size_t> archive{};
     std::optional<std::filesystem::path> preferred{};
+    std::optional<ProjectType> project{};
 };
 
 // Model Studio reuses the exact reviewed swatch. The picker can additionally
@@ -30,6 +32,7 @@ struct PrismCapture : ModelUvMaterialCapture
 {
     PrismCapture(ModelUvMaterialCapture source) : ModelUvMaterialCapture(std::move(source)) {}
 
+    std::optional<ProjectType> project{};
     QString droidFolder;
     QString peerName;
     ModelUvMaterialSource peer;

@@ -297,7 +297,8 @@ struct ModelStudioDialog::Impl
         auto* reframe = button(tr("Reframe selected mesh"), "modelStudioReframe");
         geometryLayout->addWidget(reframe);
         visualTabs->addTab(geometry, tr("Geometry"));
-        uvInspector = new ModelUvInspector({context.resources, context.masterColormap, context.isCurrent}, visualTabs);
+        uvInspector = new ModelUvInspector(
+            {context.resources, context.masterColormap, context.isCurrent, context.project}, visualTabs);
         visualTabs->addTab(uvInspector, tr("UVs"));
         details = new QPlainTextEdit(visual);
         details->setObjectName(QStringLiteral("modelStudioDetails"));
