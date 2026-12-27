@@ -2975,6 +2975,9 @@ JKL output preserves its marker text. Export appends newly inferred sounds after
 separate **Export options** dialog. **Export As...** always repeats both steps. Legacy .jed export remains available for
 JKDF2/MotS only and skips the runtime options dialog. Canceling either chooser or options dialog leaves the document unchanged.
 
+For Infernal Machine levels, use the [NDY guide](indy.md) to start from a converted map,
+find its resources and check a first round trip. Keep the original CND and a separate project.
+
 DroidWorks can export new rooms and imported VERSION-1 missions. Keep a separate native project
 and export to a fresh JKL. A project made from an imported mission contains the original level text,
 including comments. Older RED versions can discard the import data on save. The

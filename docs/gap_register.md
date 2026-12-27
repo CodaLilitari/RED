@@ -136,7 +136,7 @@ Every game lane requires a controlled edit, save/reopen and semantic/unknown-dat
 | X-03 | Reconstruct evidenced LEIA/ModelX DroidWorks capabilities separately. | Inherited: inaccessible historical tools; partial classic-JKL RED profile. | Follow W-rows from disc/format/runtime evidence, not lineage guesses. | Research + DroidWorks maintainer | A-DW | Historical executable/source inaccessible; real semantics absent. |
 | X-04 | Diagnose Holocron unresolved data and interoperate with `HOLOCRON_*` only when evidenced. | Inherited: overlapping diagnostics; extension grammar unknown. | Grammar/interop and stale-bake versus interpolation-error evidence. | Research + diagnostics maintainer | A-JK, A-MOTS; Holocron separately | Executed editor/source license and grammar unavailable. |
 | X-05 | Evaluate Shred in-game editing as a reviewed revision-bound workflow. | Inherited: read-only Game Preview; no Shred code integration. | Recover reusable source and establish save/undo/runtime fidelity before design. | Research + runtime maintainer | A-JK | Reusable source inaccessible. |
-| X-06 | Keep IJIM CND distinct from NDY and support evidenced Urgon workflows. | Inherited: NDY support; no CND parser. | Format-specific parser/resources/preservation and runtime acceptance. | Formats/assets maintainers + QA | A-IJIM | CND implementation and real evidence missing. |
+| X-06 | Keep IJIM CND distinct from NDY and support evidenced Urgon workflows. | [18 converted NDY inputs](indy.md#evidence-and-limits) preserved through direct, native and resource-backed edits. | Format-specific parser/resources/preservation and runtime acceptance. | Formats/assets maintainers + QA | A-IJIM | Native CND and game acceptance remain open. |
 
 ## DroidWorks bring-up
 

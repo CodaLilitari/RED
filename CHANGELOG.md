@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Preserve Infernal Machine maps during editing.** [NDY projects](docs/indy.md) keep the original
+  resource tables, visibility block and unchanged geometry records through native Save and export.
+  RED also discovers `JONES3D.GOB` and loose assets beside the `ndy` folder.
+
 - **Keep the project type in Prism.** Review copies from the picker and Model Studio identify the
   game even when an identical MAT could work in several engines.
 

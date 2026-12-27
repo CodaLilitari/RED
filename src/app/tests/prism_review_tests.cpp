@@ -166,12 +166,29 @@ void checkDroidWorks(const QByteArray& mat, const QByteArray& cmp)
     refuses([&] { capturePrismSelection(item); }, "no substitution for a missing loose mission MAT");
 
     // The retail Indy menu uses internal spaces in several MAT filenames.
-    const auto indy = temp.filePath("indy.gob");
+    const auto indy = temp.filePath("indy/Resource/JONES3D.GOB");
+    expect(QDir().mkpath(QFileInfo(indy).path()), "isolated Indy install");
     write(indy, QByteArray::fromStdString(sed::assets::buildGobBytes({
         { "mat/Book Serif 24.mat", arm },
     })));
     auto menus = std::make_shared<Locator>();
-    menus->mountGob(QFileInfo(indy).filesystemFilePath());
+    const auto install = root / "indy";
+    const auto found = findDefaultProjectResources(Kind::IJIM, install);
+    const auto validation = validateProjectInstallPath(Kind::IJIM, install);
+    expect(found.gobs.size() == 1 && found.gobs.front() == QFileInfo(indy).filesystemFilePath()
+            && validation.detectedKind == Kind::IJIM && validation.canUse(),
+        "Indy resource discovery includes the menu and font archive without either CD bank");
+    menus->mountGob(found.gobs.front());
+    expect(QDir().mkpath(temp.filePath("indy/mat")) && QDir().mkpath(temp.filePath("indy/ndy")),
+        "isolated converted project");
+    write(temp.filePath("indy/mat/secret wall.mat"), mat);
+    Locator indyLoose;
+    configureResourceLocator(indyLoose, install / "ndy" / "room.ndy", Kind::IJIM);
+    expect(indyLoose.tryReadText("secret wall.mat") == arm,
+        "Indy NDY in a converted project finds the sibling materials");
+    Locator other;
+    configureResourceLocator(other, install / "ndy" / "room.jkl", Kind::JKDF2);
+    expect(!other.tryReadText("secret wall.mat"), "the Indy project root convention stays local to that profile");
     configureResourceLocator(*menus, {}, Kind::IJIM);
     PrismSelection font{menus, "Book Serif 24.mat", ""};
     font.archive = 0;

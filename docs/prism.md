@@ -43,7 +43,9 @@ later. Check the chosen mask and palette before saving your own separate output.
 inventory with the CLI, use `prism droid-parts review.gob`. Model Studio sends the material
 and its captured preview palette. Use the picker to collect paint companions.
 
-An Infernal Machine font atlas can contain spaces inside its name. Keep the complete member
+RED can discover `JONES3D.GOB` beside the disc archives. A converted [NDY project](indy.md)
+can also resolve loose materials beside its `ndy/` directory. An Infernal Machine font atlas can
+contain spaces inside its name. Keep the complete member
 path in quotes on the command line. This private review copy has no effect on the stricter
 filename rules for runtime packaging. Embedded CND material slots are available in Prism
 directly from a separate local copy of the CND.

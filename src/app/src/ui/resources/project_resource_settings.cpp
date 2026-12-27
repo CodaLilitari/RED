@@ -15,7 +15,8 @@ namespace sed::ui::resources
 namespace
 {
 
-constexpr std::array<std::string_view, 2> kIjimArchiveNames{
+constexpr std::array<std::string_view, 3> kIjimArchiveNames{
+    "JONES3D.GOB",
     "CD1.GOB",
     "CD2.GOB",
 };
@@ -51,7 +52,7 @@ struct ProjectPathSignature
     std::string_view filenameLower{};
 };
 
-constexpr std::array<ProjectPathSignature, 12>
+constexpr std::array<ProjectPathSignature, 13>
     kProjectPathSignatures{
         ProjectPathSignature{ ProjectType::JKDF2, "res1hi.gob" },
         ProjectPathSignature{ ProjectType::JKDF2, "res1low.gob" },
@@ -60,6 +61,7 @@ constexpr std::array<ProjectPathSignature, 12>
         ProjectPathSignature{ ProjectType::MOTS, "jkmres.goo" },
         ProjectPathSignature{ ProjectType::MOTS, "jkmsndlo.goo" },
         ProjectPathSignature{ ProjectType::MOTS, "jkm.goo" },
+        ProjectPathSignature{ ProjectType::IJIM, "jones3d.gob" },
         ProjectPathSignature{ ProjectType::IJIM, "cd1.gob" },
         ProjectPathSignature{ ProjectType::IJIM, "cd2.gob" },
         ProjectPathSignature{ ProjectType::DroidWorks, "dwmin.gob" },
@@ -635,11 +637,12 @@ void configureResourceLocator(
     const auto project = levelDir.parent_path();
     const auto folder = QString::fromStdU16String(levelDir.filename().u16string());
     const bool levelFolder = folder.compare(QStringLiteral("jkl"), Qt::CaseInsensitive) == 0
+        || (archiveKindFilter == ProjectType::IJIM && folder.compare(QStringLiteral("ndy"), Qt::CaseInsensitive) == 0)
         || (locator.droidWorksLayout() && folder.compare(QStringLiteral("mission"), Qt::CaseInsensitive) == 0);
     if ( !project.empty() && levelFolder
         && std::find(roots.begin(), roots.end(), project) == roots.end() )
     {
-        // Allow sibling resource trees beside jkl/ or mission/. Lookups search
+        // Allow sibling resource trees beside jkl/, ndy/ or mission/. Lookups search
         // roots in reverse order, so prepend the fallback below all existing roots.
         auto staged = locator;
         staged.clearRoots();

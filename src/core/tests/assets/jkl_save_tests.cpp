@@ -3198,6 +3198,153 @@ END
     }
 
     {
+        // An NDY with unused slots, non-alphabetic dependencies, extended
+        // surface light, a non-derived normal and an opaque visibility block.
+        constexpr std::string_view source = R"NDY(SECTION: HEADER
+VERSION 3
+WORLD GRAVITY 2
+END
+SECTION: SOUNDS
+WORLD SOUNDS 6
+z.wav
+a.wav
+z.wav
+END
+SECTION: MATERIALS
+WORLD MATERIALS 66
+0: canyon.mat
+1: idle wall.mat
+END
+SECTION: GEORESOURCE
+WORLD VERTICES 3
+0: 0 0 0
+1: 1 0 0
+2: 0 1 0
+WORLD TEXTURE VERTICES 3
+0: 0 0
+1: 1 0
+2: 0 1
+WORLD ADJOINS 0
+WORLD SURFACES 1
+0: 0 0x0 0x0 4 3 3 -1 2.54999995 1.25 0 1 3 0,0 1,1 2,2 0.75 0.5 0.25 1 1 1 0 0 0
+0: 0.00012345 0 1
+END
+SECTION: SECTORS
+WORLD SECTORS 1
+SECTOR 0
+FLAGS 0
+AMBIENT LIGHT 0.25 0.5 1
+EXTRA LIGHT 0 0 0
+BOUNDBOX -1 -1 -1 1 1 1
+CENTER 0 0 0
+RADIUS 1.5
+VERTICES 3
+0: 2
+1: 0
+2: 1
+SURFACES 0 1
+END
+SECTION: MODELS
+WORLD MODELS 6
+0: zebra.3do
+1: apple.3do
+END
+SECTION: TEMPLATES
+WORLD TEMPLATES 6
+spare none type=cog
+child spare type=cog
+END
+SECTION: PVS
+PVS size: 4
+0x01020304
+0x0
+)NDY";
+        std::istringstream input{std::string(source)};
+        auto edited = sed::assets::loadFromJKL(input);
+        edited.header.gravity = 5.25;
+        const auto built = sed::assets::buildJklExport(edited);
+        const auto& text = built.text;
+        check(edited.kind == sed::ProjectType::IJIM
+                && built.buffers.sounds.total == 6 && built.buffers.models.total == 6
+                && built.buffers.templates.total == 6 && built.buffers.materials.total == 66
+                && text.find("WORLD SOUNDS 6\nz.wav\na.wav\nz.wav\nEND") != std::string::npos
+                && text.find("0: zebra.3do\n1: apple.3do") != std::string::npos,
+            "Indy NDY: preserve imported asset order, unused records, duplicates and capacities");
+        check(text.find("0: 0.00012345 0.00000000 1.00000000") != std::string::npos
+                && text.find("0: 2\n1: 0\n2: 1") != std::string::npos
+                && text.find("0x01020304") != std::string::npos,
+            "Indy NDY: retain grouped normals, sector vertices and PVS");
+        std::istringstream reload(text);
+        const auto copy = sed::assets::loadFromJKL(reload);
+        check(copy.header.gravity == 5.25 && copy.templates.size() == 2 && copy.materials == edited.materials
+                && copy.sectors[0].surfaces[0].extraLight.r == 2.55f
+                && copy.sectors[0].surfaces[0].extraLight.g == 1.25f,
+            "Indy NDY: a gravity edit retains the original high-intensity light and unused templates");
+        const auto scripts = sed::assets::buildGobBytes({
+            { "misc/items.dat", "cog=inventory.cog\n" },
+            { "cog/inventory.cog", "symbols\nsound item=unrelated.wav\nend\ncode\nend\n" },
+        });
+        const auto* payload = reinterpret_cast<const std::byte*>(scripts.data());
+        sed::assets::ResourceLocator resources;
+        resources.setArchivesOnly(true);
+        resources.mountGob(sed::assets::GobArchive::fromBytes(
+            std::vector<std::byte>(payload, payload + scripts.size())));
+        sed::assets::JklSaveOptions mounted{};
+        mounted.resources = &resources;
+        const auto reviewed = sed::assets::buildJklExport(edited, mounted);
+        check(reviewed.text.find("1: idle wall.mat\n") != std::string::npos
+                && reviewed.text.find("unrelated.wav") == std::string::npos
+                && reviewed.buffers.sounds.total == 6,
+            "Indy NDY: mounting inventory keeps spaced MAT names and adds no unrelated script defaults");
+        edited.sectors[0].surfaces[0].extraLight.r = 4.0f;
+        const auto changed = sed::assets::buildJklExport(edited);
+        std::istringstream changedInput(changed.text);
+        const auto changedCopy = sed::assets::loadFromJKL(changedInput);
+        check(changedCopy.sectors[0].surfaces[0].extraLight.r == 1.0f,
+            "Indy NDY: the default export clamp still applies to edited lighting");
+
+        std::vector<sed::assets::SedOptionalSection> sections;
+        sed::assets::appendSedExtendedSections(copy, sections);
+        auto native = sed::assets::loadSedFileBytes(sed::assets::saveToSedBytes(copy, sections));
+        sed::assets::applySedExtendedSections(native.level, native.optionalSections);
+        native.level.header.gravity = 6;
+        const auto again = sed::assets::buildJklExport(native.level);
+        check(native.level.retainedJklSourceText == text && native.level.importedGeoSurfaceIndices == copy.importedGeoSurfaceIndices
+                && again.text.find("0: zebra.3do\n1: apple.3do") != std::string::npos
+                && again.text.find("WORLD GRAVITY 6.") != std::string::npos,
+            "Indy SED: native round trip restores source-only records and keeps later edits authoritative");
+        const auto it = std::find_if(sections.begin(), sections.end(), [](const auto& section)
+        {
+            return section.type == std::array<char, 4>{ 'i', 'j', 'n', 'y' };
+        });
+        check(it != sections.end(), "Indy SED: expected an ijny import section");
+        if ( it != sections.end() && !it->payload.empty() )
+        {
+            const auto rejects = [&](const auto& bad, const auto kind)
+            {
+                sed::Level target{};
+                target.kind = kind;
+                target.header.version = kind == sed::ProjectType::IJIM ? 3 : 1;
+                try
+                {
+                    sed::assets::applySedExtendedSections(target, bad);
+                }
+                catch ( const std::invalid_argument& )
+                {
+                    return target.retainedJklSourceText.empty();
+                }
+                return false;
+            };
+            auto bad = sections;
+            bad.push_back(*it);
+            check(rejects(bad, sed::ProjectType::IJIM) && rejects(sections, sed::ProjectType::DroidWorks),
+                "Indy SED: reject duplicate or cross-profile sources before applying data");
+            it->payload.back() ^= std::byte{1};
+            check(rejects(sections, sed::ProjectType::IJIM), "Indy SED: altered source is rejected");
+        }
+    }
+
+    {
         const auto unique                 = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
         const std::filesystem::path root  = "tmp_jkl_save_lists_root_" + unique;
         const std::filesystem::path pupFile = root / "misc" / "pup" / "test.pup";

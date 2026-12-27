@@ -447,7 +447,8 @@ std::string buildNativeOutput(const OpenedDocument& doc, const sed::Level& level
                     && section.type != sed::assets::SedLogicalCogSectionType
                     && section.type != sed::assets::SedLightingMetaSectionType
                     && section.type != sed::assets::SedWorkspaceMetaSectionType
-                    && section.type != sed::assets::SedDroidWorksImportSectionType;
+                    && section.type != sed::assets::SedDroidWorksImportSectionType
+                    && section.type != sed::assets::SedIjimImportSectionType;
             }) )
         {
             failCoded(kExitRefusal, "nativeWorkspaceEditUnsupported",

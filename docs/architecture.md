@@ -97,6 +97,11 @@ reconstructs import metadata for native documents without replacing current auth
 [Structural comparisons](droidworks.md#evidence-and-limits) do not establish whether edited maps have
 passed retail-game acceptance.
 
+[Indy NDY](indy.md) uses the same checked resource and geometry retention with a separate
+[`ijny` section](formats/sed_binary_format.md#ijny). The IJIM profile keeps the source's material
+names, RGB values, normalized coordinates and omitted script arguments. An imported level's
+resource list excludes unrelated inventory defaults. Other profiles keep their usual scans.
+
 Level entity IDs use `curId` as the next candidate. `INT32_MAX` is reserved as the exhausted sentinel, so
 `INT32_MAX - 1` is the final assignable ID. `Level::canAllocateIds(count)` uses constant-time wide arithmetic to
 preflight known batches; exact remaining capacity succeeds, while exhaustion rejects before publication. Core factories,

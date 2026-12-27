@@ -863,55 +863,67 @@ namespace
 
 // The optional section is a source baseline. Current geometry, templates,
 // COGs and project settings always come from the editable native Level.
-constexpr std::size_t kMaxDroidWorksJklBytes = 8u * 1024u * 1024u;
-constexpr std::size_t kDroidWorksHashLength = 64;
+constexpr std::size_t kSourceHashLength = 64;
+constexpr std::size_t kSourceOverhead = 9 + kSourceHashLength;
 
-void checkDroidWorksSource(const std::string& text, const std::string& digest)
+std::size_t sourceLimit(const ProjectType kind)
 {
-    if ( text.empty() || text.size() > kMaxDroidWorksJklBytes || text.find('\0') != std::string::npos
-        || digest.size() != kDroidWorksHashLength || jklSourceSha256Hex(text) != digest )
+    return (kind == ProjectType::IJIM ? 32u : 8u) * 1024u * 1024u;
+}
+
+void checkLevelSource(const ProjectType kind, const std::string& text, const std::string& digest)
+{
+    if ( text.empty() || text.size() > sourceLimit(kind) || text.find('\0') != std::string::npos
+        || digest.size() != kSourceHashLength || jklSourceSha256Hex(text) != digest )
     {
-        throw std::invalid_argument("Invalid or changed DroidWorks JKL source in the native project.");
+        throw std::invalid_argument("Invalid or changed JKL/NDY source in the native project.");
     }
 }
 
 } // namespace
 
-std::optional<SedOptionalSection> makeSedDroidWorksImportSection(const Level& level)
+std::optional<SedOptionalSection> makeSedLevelImportSection(const Level& level)
 {
-    if ( level.kind != ProjectType::DroidWorks
+    if ( (level.kind != ProjectType::DroidWorks && level.kind != ProjectType::IJIM)
         || (level.retainedJklSourceText.empty() && level.retainedJklSourceHash.empty()) )
     {
         return std::nullopt;
     }
-    checkDroidWorksSource(level.retainedJklSourceText, level.retainedJklSourceHash);
+    checkLevelSource(level.kind, level.retainedJklSourceText, level.retainedJklSourceHash);
     SedOptionalSection section{};
-    section.type = SedDroidWorksImportSectionType;
-    section.payload.reserve(9 + kDroidWorksHashLength + level.retainedJklSourceText.size());
+    section.type = level.kind == ProjectType::IJIM ? SedIjimImportSectionType : SedDroidWorksImportSectionType;
+    section.payload.reserve(kSourceOverhead + level.retainedJklSourceText.size());
     appendU8(section.payload, kPayloadVersion);
     appendString(section.payload, level.retainedJklSourceHash);
     appendString(section.payload, level.retainedJklSourceText);
     return section;
 }
 
-bool applySedDroidWorksImportSection(Level& level, const std::span<const SedOptionalSection> sections)
+bool applySedLevelImportSection(Level& level, const std::span<const SedOptionalSection> sections)
 {
-    const auto* section = findSection(sections, SedDroidWorksImportSectionType, "DroidWorks JKL baseline");
+    const auto* dw = findSection(sections, SedDroidWorksImportSectionType, "DroidWorks JKL baseline");
+    const auto* indy = findSection(sections, SedIjimImportSectionType, "Indy NDY baseline");
+    const auto* section = indy != nullptr ? indy : dw;
     if ( section == nullptr )
     {
         return false;
     }
-    Reader reader{ section->payload };
-    if ( level.kind != ProjectType::DroidWorks || level.header.version != 1
-        || section->payload.size() > kMaxDroidWorksJklBytes + 9 + kDroidWorksHashLength
-        || reader.u8("dwjk version") != kPayloadVersion )
+    const auto kind = indy != nullptr ? ProjectType::IJIM : ProjectType::DroidWorks;
+    const auto validVersion = [kind](const auto version)
     {
-        throw std::invalid_argument("Invalid DroidWorks JKL baseline version, project or size.");
+        return kind == ProjectType::IJIM ? version == 2 || version == 3 : version == 1;
+    };
+    Reader reader{ section->payload };
+    if ( (dw != nullptr && indy != nullptr) || level.kind != kind || !validVersion(level.header.version)
+        || section->payload.size() > sourceLimit(kind) + kSourceOverhead
+        || reader.u8("level import version") != kPayloadVersion )
+    {
+        throw std::invalid_argument("Invalid JKL/NDY baseline version, project or size.");
     }
-    const auto hash = reader.string("dwjk SHA-256");
-    const auto source = reader.string("dwjk source");
-    reader.expectEnd("dwjk");
-    checkDroidWorksSource(source, hash);
+    const auto hash = reader.string("level import SHA-256");
+    const auto source = reader.string("level import source");
+    reader.expectEnd("level import");
+    checkLevelSource(kind, source, hash);
 
     Level baseline{};
     try
@@ -920,19 +932,19 @@ bool applySedDroidWorksImportSection(Level& level, const std::span<const SedOpti
         // resource lookups. A static resource bank has no SECTORS section.
         std::istringstream input(source);
         JklLoadOptions load{};
-        load.projectType = ProjectType::DroidWorks;
+        load.projectType = kind;
         load.requireSectionHeader = true;
         load.requireLevelIdentity = true;
         baseline = loadFromJKL(input, load);
     }
     catch ( const std::runtime_error& e )
     {
-        throw std::invalid_argument(std::string("Invalid DroidWorks JKL baseline: ") + e.what());
+        throw std::invalid_argument(std::string("Invalid JKL/NDY baseline: ") + e.what());
     }
-    if ( baseline.kind != ProjectType::DroidWorks || baseline.header.version != 1
+    if ( baseline.kind != kind || !validVersion(baseline.header.version)
         || baseline.retainedJklSourceHash != hash )
     {
-        throw std::invalid_argument("The retained source is not a DroidWorks VERSION 1 JKL.");
+        throw std::invalid_argument("The retained JKL/NDY does not match its project.");
     }
 
     // The current scene can legitimately be very different from its source.
@@ -959,7 +971,7 @@ bool applySedDroidWorksImportSection(Level& level, const std::span<const SedOpti
 void appendSedExtendedSections(
     const Level& level, std::vector<SedOptionalSection>& out)
 {
-    if ( auto source = makeSedDroidWorksImportSection(level) )
+    if ( auto source = makeSedLevelImportSection(level) )
     {
         out.push_back(std::move(*source));
     }
@@ -980,7 +992,7 @@ void appendSedExtendedSections(
 void applySedExtendedSections(
     Level& level, const std::span<const SedOptionalSection> sections)
 {
-    (void)applySedDroidWorksImportSection(level, sections);
+    (void)applySedLevelImportSection(level, sections);
     (void)applySedLogicalCogSection(level, sections);
     (void)applySedLightingMetaSection(level, sections);
     (void)applySedWorkspaceMetaSection(level, sections);

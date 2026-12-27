@@ -56,7 +56,8 @@ All native versions are deliberately separate from the engine text formats:
 - JKDF2 and MotS export runtime levels as `.jkl`;
 - [DroidWorks](droidworks.md) uses classic VERSION-1 JKL. Native working copies of imported missions
   preserve the original resource and geometry baseline through the optional [`dwjk` section](formats/sed_binary_format.md#dwjk).
-- IJIM exports runtime levels as `.ndy`;
+- [IJIM](indy.md) exports `.ndy` and retains the imported text through the optional
+  [`ijny` section](formats/sed_binary_format.md#ijny).
 - classic `.jed` remains an optional legacy editor export for JKDF2 and MotS only.
 
 JKL/NDY importers construct the common `sed::Level` model and their exporters apply the target engine's compatibility

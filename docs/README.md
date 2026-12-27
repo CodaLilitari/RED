@@ -353,6 +353,7 @@ staging, inspect the manifest, extract the package into a clean Windows director
   selection, portal and coverage certificates, residual model packing and target-precision limits.
 - [porting_guide.md](porting_guide.md) - original-editor parity checklist and modernization roadmap.
 - [porting.md](porting.md) - concise compatibility principles used when replacing legacy behavior.
+- [Infernal Machine levels](indy.md) covers conversion, native working copies and NDY export.
 - [DroidWorks missions](droidworks.md) covers native projects, JKL export and reviewed headless edits.
 - [sed_format.md](sed_format.md) - accessible overview of the native `.sed` format.
 - [jkl_sound_preloads.md](jkl_sound_preloads.md) - ordered JK/MotS preload actions, capacity accounting, native persistence,

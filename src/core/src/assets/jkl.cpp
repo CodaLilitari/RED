@@ -416,24 +416,24 @@ ImportedResourceLists readImportedResourceLists(const std::string_view source, c
     return lists;
 }
 
-// In DroidWorks a row may have no discoverable user (scripts can choose
+// In DroidWorks and Indy a row may have no discoverable user (scripts can choose
 // resources at runtime). Indexes, repeated sound rows and material scales
 // are authored data. Read these narrowly before writing anything.
-struct DroidWorksTables
+struct ImportedAssetTables
 {
     bool hasWorld{};
     std::vector<std::string> sounds{};
     std::vector<std::string> materialScales{};
 };
 
-DroidWorksTables readDroidWorksTables(const Level& level)
+ImportedAssetTables readImportedAssetTables(const Level& level)
 {
     static constexpr std::pair<std::string_view, std::string_view> headers[]{
         { "AICLASS", "AICLASSES" }, { "MODELS", "MODELS" }, { "SPRITES", "SPRITES" },
         { "KEYFRAMES", "KEYFRAMES" }, { "ANIMCLASS", "PUPPETS" }, { "SOUNDCLASS", "SOUNDCLASSES" },
         { "COGSCRIPTS", "SCRIPTS" }, { "SOUNDS", "SOUNDS" }, { "MATERIALS", "MATERIALS" },
     };
-    DroidWorksTables tables{};
+    ImportedAssetTables tables{};
     std::unordered_set<std::string> seen;
     std::string_view active{};
     std::string_view table{};
@@ -441,7 +441,8 @@ DroidWorksTables readDroidWorksTables(const Level& level)
     std::size_t next = 0;
     const auto reject = [&](const std::string_view why)
     {
-        throw std::runtime_error("Cannot export DroidWorks JKL: " + std::string(active) + " "
+        throw std::runtime_error(std::string(level.kind == ProjectType::DroidWorks
+            ? "Cannot export DroidWorks JKL: " : "Cannot export Indy NDY: ") + std::string(active) + " "
             + std::string(why) + ". The imported resource list was not changed.");
     };
     std::string_view source = level.retainedJklSourceText;
@@ -461,7 +462,7 @@ DroidWorksTables readDroidWorksTables(const Level& level)
             {
                 reject("is missing END");
             }
-            const auto name = jklSectionName(text, ProjectType::DroidWorks);
+            const auto name = jklSectionName(text, level.kind);
             if ( iequalsAscii(name, "GEORESOURCE") || iequalsAscii(name, "SECTORS") || iequalsAscii(name, "THINGS") )
             {
                 tables.hasWorld = true;
@@ -532,10 +533,18 @@ DroidWorksTables readDroidWorksTables(const Level& level)
             {
                 reject("has missing or out-of-order indexes");
             }
+            // A material can have an internal space, including some retail
+            // Indy wall textures. Match the complete name read by the loader.
+            const auto materialRow = trimView(fields);
             auto name = detail::nextJklField(fields);
             if ( active == "MATERIALS" && iequalsAscii(name, "MAT:") )
             {
                 name = detail::nextJklField(fields);
+            }
+            if ( active == "MATERIALS" && level.kind == ProjectType::IJIM )
+            {
+                name = istartsWithAscii(materialRow, "MAT:") ? trimView(materialRow.substr(4)) : materialRow;
+                fields = {};
             }
             if ( name.empty() || name.find(':') != std::string_view::npos )
             {
@@ -575,7 +584,7 @@ DroidWorksTables readDroidWorksTables(const Level& level)
 
 // Keep all original slots (including repetitions), then append each genuinely
 // new dependency once. Never alphabetize the imported prefix.
-void retainDroidWorksPrefix(std::vector<std::string>& names, const std::vector<std::string>& prefix)
+void retainImportedPrefix(std::vector<std::string>& names, const std::vector<std::string>& prefix)
 {
     std::unordered_set<std::string> seen;
     std::vector<std::string> result = prefix;
@@ -1833,7 +1842,7 @@ void setDefaultHeader(Level& level, const ProjectType projectType)
 // different calculations and list additional vertices on some sectors.
 // Collect these fields only when comparing an export to its verified source.
 // The editable document and the native geometry schema stay independent.
-struct DroidWorksSectorRecords
+struct ImportedSectorRecords
 {
     bool unchanged{};
     bool keepCollision{};
@@ -1843,9 +1852,9 @@ struct DroidWorksSectorRecords
     std::vector<std::int32_t> vertices{};
 };
 
-struct DroidWorksGeometry
+struct ImportedGeometryRecords
 {
-    std::vector<DroidWorksSectorRecords> sectors{};
+    std::vector<ImportedSectorRecords> sectors{};
     std::vector<std::optional<double>> distances{};
     std::vector<std::optional<TVector>> normals{};
 };
@@ -1865,7 +1874,7 @@ std::optional<TVector> readVectorAt(const std::vector<std::string_view>& fields,
     return std::nullopt;
 }
 
-bool sameDroidWorksSector(const Level& source, const Level& current, const std::size_t index)
+bool sameImportedSector(const Level& source, const Level& current, const std::size_t index)
 {
     const auto& a = source.sectors[index];
     const auto& b = current.sectors[index];
@@ -1898,7 +1907,7 @@ bool sameDroidWorksSector(const Level& source, const Level& current, const std::
     return true;
 }
 
-bool sameDroidWorksCollision(const Sector& source, const Sector& current)
+bool sameImportedCollision(const Sector& source, const Sector& current)
 {
     const auto& a = source.collideBox;
     const auto& b = current.collideBox;
@@ -2639,7 +2648,7 @@ bool finalizeJklImportCogValuesImpl(
         {
             if (index >= candidateValues.size())
             {
-                if ( level.kind == ProjectType::DroidWorks )
+                if ( level.kind == ProjectType::DroidWorks || level.kind == ProjectType::IJIM )
                 {
                     // Missing trailing arguments use the script's own defaults.
                     // Turning them into explicit overrides on import freezes them.
@@ -2887,7 +2896,7 @@ void finalizeJklImportResources(
     finalizeJklImportUv(level, resources, std::move(onDiagnostic));
 }
 
-static Level loadJklDocument(std::istream& in, const JklLoadOptions& options, DroidWorksGeometry* const retained)
+static Level loadJklDocument(std::istream& in, const JklLoadOptions& options, ImportedGeometryRecords* const retained)
 {
     std::string retainedSourceText{};
     bool synthesizedFinalNewline = false;
@@ -3917,7 +3926,7 @@ static Level loadJklDocument(std::istream& in, const JklLoadOptions& options, Dr
                             if ( !slot || *slot < 0 || static_cast<std::size_t>(*slot) >= gVertices.size()
                                 || parseLineIndexToken(row[0]) != i )
                             {
-                                throw std::runtime_error("Cannot export DroidWorks JKL: invalid sector vertex list.");
+                                throw std::runtime_error("Cannot export JKL/NDY: invalid sector vertex list.");
                             }
                             records->vertices.push_back(*slot);
                         }
@@ -5454,11 +5463,12 @@ static void saveToJklImpl(
             + "' before serialization.");
     }
     verifyRetainedJklSource(level);
-    const bool importedDroidWorks = level.kind == ProjectType::DroidWorks && !level.retainedJklSourceHash.empty();
-    const auto droidTables = importedDroidWorks ? readDroidWorksTables(level) : DroidWorksTables{};
-    const bool preserveTemplates = options.preserveDocumentTemplates || importedDroidWorks;
+    const bool retainImportedTables = (level.kind == ProjectType::DroidWorks || level.kind == ProjectType::IJIM)
+        && !level.retainedJklSourceHash.empty();
+    const auto importedTables = retainImportedTables ? readImportedAssetTables(level) : ImportedAssetTables{};
+    const bool preserveTemplates = options.preserveDocumentTemplates || retainImportedTables;
     // A static JKL supplies defaults to maps. It has no spatial tables.
-    const bool resourceBank = importedDroidWorks && !droidTables.hasWorld
+    const bool resourceBank = level.kind == ProjectType::DroidWorks && retainImportedTables && !importedTables.hasWorld
         && level.sectors.empty() && level.things.empty();
     validateJklCogValues(level);
     validateLegacyFrameOrder(level);
@@ -5657,6 +5667,7 @@ static void saveToJklImpl(
         const Surface* src{};
         TVector normal{};
         bool weldChanged{};
+        bool keepImportedLight{};
 
         std::int32_t nMat{-1};
         std::int32_t surfFlags{};
@@ -5936,7 +5947,7 @@ static void saveToJklImpl(
             case CogType::wav:
                 // Some mission sounds are script arguments only. Do not
                 // invent a preload on resolving a previously untyped value.
-                if ( !importedDroidWorks || !importedLists().asksFor(v.stringValue) )
+                if ( !retainImportedTables || !importedLists().asksFor(v.stringValue) )
                 {
                     usedWavs.add(v.stringValue);
                 }
@@ -5947,7 +5958,9 @@ static void saveToJklImpl(
         }
     }
 
-    if (options.resources != nullptr)
+    // Indy missions ship with their own lists. items.dat includes inventory
+    // scripts for other levels whose local defaults must stay external.
+    if (options.resources != nullptr && !(isIjim && retainImportedTables))
     {
         if (const auto itemsDatText = options.resources->tryReadText("items.dat"))
         {
@@ -6134,7 +6147,7 @@ static void saveToJklImpl(
     // discover dependencies for additions to these tables.
     const auto listedInBank = [&](std::string_view section, const std::string& name)
     {
-        return importedDroidWorks && importedLists().lists(section, name);
+        return retainImportedTables && importedLists().lists(section, name);
     };
 
     auto processCog = [&](const CogWorkItem& item)
@@ -6394,7 +6407,7 @@ static void saveToJklImpl(
         }
     }
 
-    if ( !importedDroidWorks && (options.resources == nullptr || buffersMayBeUnderestimated) )
+    if ( !retainImportedTables && (options.resources == nullptr || buffersMayBeUnderestimated) )
     {
         // Some of what the level uses could not be read, so nothing shows that a row of the imported file has lost its last
         // user. Dropping it would take a puppet's animations or a script's models away from the level.
@@ -6501,11 +6514,11 @@ static void saveToJklImpl(
         }
         return heldBack;
     };
-    const HeldBackNames heldBackSprites = importedDroidWorks
+    const HeldBackNames heldBackSprites = retainImportedTables
         ? HeldBackNames{} : holdBackMissing(usedSprs, "SPRITES", ".spr");
-    const HeldBackNames heldBackKeyframes = importedDroidWorks
+    const HeldBackNames heldBackKeyframes = retainImportedTables
         ? HeldBackNames{} : holdBackMissing(usedKeys, "KEYFRAMES", ".key");
-    if ( importedDroidWorks )
+    if ( retainImportedTables )
     {
         if ( resourceBank )
         {
@@ -6513,13 +6526,13 @@ static void saveToJklImpl(
             // Keep these external unless the author registered an actual slot.
             std::erase_if(usedMats.items, [&](const auto& name) { return importedLists().asksFor(name); });
         }
-        retainDroidWorksPrefix(usedWavs.items, droidTables.sounds);
+        retainImportedPrefix(usedWavs.items, importedTables.sounds);
         const auto& rows = importedLists().rows;
         const auto retain = [&](const char* section, UsedStrings& list)
         {
             if ( const auto it = rows.find(section); it != rows.end() )
             {
-                retainDroidWorksPrefix(list.items, it->second);
+                retainImportedPrefix(list.items, it->second);
             }
         };
         retain("AICLASS", usedAIs);
@@ -7798,7 +7811,7 @@ static void saveToJklImpl(
                                 static_cast<std::size_t>(local)];
                         const std::int32_t tslot =
                             level.importedGeoTexVertexIndices[s][f][k];
-                        if ( importedDroidWorks && tslot == -1 && kept.nMat == -1
+                        if ( retainImportedTables && tslot == -1 && kept.nMat == -1
                             && k < surf.texVertices.size() && surf.texVertices[k].u == 0.0f
                             && surf.texVertices[k].v == 0.0f )
                         {
@@ -7938,26 +7951,26 @@ static void saveToJklImpl(
                 : fail;
         }
     }
-    DroidWorksGeometry original{};
-    if ( importedDroidWorks && geoPreserved )
+    ImportedGeometryRecords original{};
+    if ( retainImportedTables && geoPreserved )
     {
         // Re-read the verified source only for the export. Reusing the same
         // reader keeps both styles of normal records and the original slot
         // numbers aligned. No resource lookup or implicit repair runs here.
         std::istringstream input(level.retainedJklSourceText);
         JklLoadOptions load{};
-        load.projectType = ProjectType::DroidWorks;
+        load.projectType = level.kind;
         const Level baseline = loadJklDocument(input, load, &original);
-        if ( baseline.kind != ProjectType::DroidWorks || original.sectors.size() != level.sectors.size()
+        if ( baseline.kind != level.kind || original.sectors.size() != level.sectors.size()
             || baseline.sectors.size() != original.sectors.size()
             || baseline.importedGeoWorldVertices.size() != worldVertices.size() )
         {
-            throw std::runtime_error("Cannot export DroidWorks JKL: inconsistent imported geometry.");
+            throw std::runtime_error("Cannot export JKL/NDY: inconsistent imported geometry.");
         }
         for ( std::size_t s = 0; s < level.sectors.size(); ++s )
         {
             auto& records = original.sectors[s];
-            records.unchanged = sameDroidWorksSector(baseline, level, s);
+            records.unchanged = sameImportedSector(baseline, level, s);
             // Some listed vertices are unused by any face of this sector.
             for ( const auto slot : records.vertices )
             {
@@ -7971,7 +7984,7 @@ static void saveToJklImpl(
                 }
             }
             records.keepCollision = records.unchanged
-                && sameDroidWorksCollision(baseline.sectors[s], level.sectors[s]);
+                && sameImportedCollision(baseline.sectors[s], level.sectors[s]);
         }
         for ( std::size_t s = 0; s < level.sectors.size(); ++s )
         {
@@ -7983,6 +7996,16 @@ static void saveToJklImpl(
             for ( std::size_t f = 0; f < sector.surfaces.size(); ++f )
             {
                 const auto slot = static_cast<std::size_t>(surfaceToWorldIndex[s][f]);
+                if ( isIjim )
+                {
+                    // An imported Indy effect may be brighter than white.
+                    // Preserve a matching original without lifting the normal
+                    // export clamp on a replacement.
+                    const auto& before = baseline.sectors[s].surfaces[f].extraLight;
+                    const auto& now = worldSurfaces[slot].extraLight;
+                    worldSurfaces[slot].keepImportedLight = before.r == now.r && before.g == now.g
+                        && before.b == now.b && before.a == now.a;
+                }
                 if ( slot < original.normals.size() && original.normals[slot] )
                 {
                     worldSurfaces[slot].normal = *original.normals[slot];
@@ -8122,9 +8145,9 @@ static void saveToJklImpl(
     for (std::size_t i = 0; i < materials.size(); ++i)
     {
         out << i << ": " << materials[i];
-        if ( i < droidTables.materialScales.size() && !droidTables.materialScales[i].empty() )
+        if ( i < importedTables.materialScales.size() && !importedTables.materialScales[i].empty() )
         {
-            out << ' ' << droidTables.materialScales[i];
+            out << ' ' << importedTables.materialScales[i];
         }
         else if ( !isIjim )
         {
@@ -8198,7 +8221,7 @@ static void saveToJklImpl(
             out << ' ' << a.mirror << ' ';
             {
                 ScopedStreamState scopedDist(out);
-                out << std::setprecision(importedDroidWorks ? 8 : 2) << a.dist;
+                out << std::setprecision(retainImportedTables ? 8 : 2) << a.dist;
             }
             out << '\n';
         }
@@ -8233,13 +8256,14 @@ static void saveToJklImpl(
             }
             else
             {
-                const float red = options.clampExtraLight
+                const bool limit = options.clampExtraLight && !s.keepImportedLight;
+                const float red = limit
                     ? clampSignedUnit(s.extraLight.r)
                     : s.extraLight.r;
-                const float green = options.clampExtraLight
+                const float green = limit
                     ? clampSignedUnit(s.extraLight.g)
                     : s.extraLight.g;
-                const float blue = options.clampExtraLight
+                const float blue = limit
                     ? clampSignedUnit(s.extraLight.b)
                     : s.extraLight.b;
                 out << red << ' '
@@ -8276,7 +8300,7 @@ static void saveToJklImpl(
             else
             {
                 // DroidWorks authored six-place intensities on untextured portals as well.
-                out << std::setprecision(importedDroidWorks ? std::numeric_limits<float>::max_digits10 : 4);
+                out << std::setprecision(retainImportedTables ? std::numeric_limits<float>::max_digits10 : 4);
                 for (const ColorF& c : s.colors)
                 {
                     out << ' ' << c.a;
@@ -8317,7 +8341,7 @@ static void saveToJklImpl(
         const TVector secCenter = sed::level::sectorCalcCenter(geometrySector);
         TBox collideBox{};
         // Keep the exact retail collision record for an unmodified
-        // DroidWorks sector. Otherwise an authored box must still fit.
+        // sector. Otherwise an authored box must still fit.
         // Geometry edits (cleaves, vertex moves) leave the old
         // box behind, and the engine treats a sphere inside the box as inside
         // the Sector without testing its faces, so a stale box would hide the
@@ -8328,10 +8352,10 @@ static void saveToJklImpl(
             && ((saved != nullptr && saved->keepCollision)
                 || sed::level::sectorContainsBox(geometrySector, sector.collideBox));
         // A missing collide box is an intentional part of the disc's
-        // sector flags. Retain its absence on imported DroidWorks maps.
+        // sector flags. Retain its absence on imported DroidWorks and Indy maps.
         const bool hasCalculatedCollideBox =
             !hasExplicitCollideBox
-            && (!importedDroidWorks || (sector.flags & SECF_CollideBox) != 0)
+            && (!retainImportedTables || (sector.flags & SECF_CollideBox) != 0)
             && sed::level::sectorFindCollideBox(
                 geometrySector,
                 bbox,
@@ -8890,7 +8914,7 @@ static void saveToJklImpl(
         out << "END\n\n";
     }
 
-    if ( options.includeLights && (!importedDroidWorks || !level.lights.empty()) )
+    if ( options.includeLights && (!retainImportedTables || !level.lights.empty()) )
     {
         out << "Section: Lights\n";
         out << "EDITOR LIGHTS " << level.lights.size() << '\n';
@@ -8973,7 +8997,7 @@ static void saveToJklImpl(
         out << "END\n\n";
     }
 
-    if ( options.includeLayers && (!importedDroidWorks || !level.layers.empty() || !level.lvisstring.empty()) )
+    if ( options.includeLayers && (!retainImportedTables || !level.layers.empty() || !level.lvisstring.empty()) )
     {
         out << "Section: Layers\n";
         out << "EDITOR LAYERS " << level.layers.size() << '\n';

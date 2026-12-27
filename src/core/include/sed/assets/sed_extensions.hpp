@@ -76,19 +76,20 @@ bool applySedLightingMetaSection(
 bool applySedWorkspaceMetaSection(
     Level& level, std::span<const SedOptionalSection> sections);
 
-/** Original DroidWorks level text for export of data that has no native
+/** Original DroidWorks or Indy level text for export of data that has no native
  * Level counterpart. Does not replace editable fields or pending COG state. */
 inline constexpr std::array<char, 4> SedDroidWorksImportSectionType{ 'd', 'w', 'j', 'k' };
-[[nodiscard]] std::optional<SedOptionalSection> makeSedDroidWorksImportSection(
+inline constexpr std::array<char, 4> SedIjimImportSectionType{ 'i', 'j', 'n', 'y' };
+[[nodiscard]] std::optional<SedOptionalSection> makeSedLevelImportSection(
     const Level& level);
-bool applySedDroidWorksImportSection(
+bool applySedLevelImportSection(
     Level& level, std::span<const SedOptionalSection> sections);
 
-/** Appends all present optional core RED extension sections (`lcog`, `lmet`, `wmet`, `dwjk`). */
+/** Appends all present optional core RED extension sections (`lcog`, `lmet`, `wmet`, `dwjk`, `ijny`). */
 void appendSedExtendedSections(
     const Level& level, std::vector<SedOptionalSection>& out);
 
-/** Applies all present optional core RED extension sections (`lcog`, `lmet`, `wmet`, `dwjk`). */
+/** Applies all present optional core RED extension sections (`lcog`, `lmet`, `wmet`, `dwjk`, `ijny`). */
 void applySedExtendedSections(
     Level& level, std::span<const SedOptionalSection> sections);
 

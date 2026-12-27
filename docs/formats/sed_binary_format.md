@@ -124,6 +124,7 @@ Every labeled semantic section in this overview is physically
     - [Canonical bounds and outer protection](#canonical-bounds-and-outer-protection)
 - [Strict loading, partial recovery, and resilient I/O](#strict-loading-partial-recovery-and-resilient-io)
 - [DroidWorks import data](#dwjk)
+- [Indy import data](#ijny)
 - [Limits and implementation](#limits-and-implementation)
 
 ## Version and upgrade rules
@@ -1867,6 +1868,15 @@ templates, pending COG values and buffer allowances. The JKL writer checks the p
 and compares geometry before reusing derived records. An old editor that does not recognize
 this extension can discard it on save. Low-level clients that handle `SedFile::optionalSections`
 must use `appendSedExtendedSections` and `applySedExtendedSections` for the document round trip.
+
+### `ijny`
+
+This optional document extension retains an Infernal Machine VERSION 2 or 3 NDY. Its version byte,
+lowercase SHA-256 and source string follow [`dwjk`](#dwjk). The NDY string accepts 1 through
+33,554,432 bytes without NUL. The same integrity, length, duplicate and identity checks apply.
+A file cannot carry both `dwjk` and `ijny`. A reader reconstructs the imported geometry indices
+and unmodeled text, including any PVS block. It keeps the current native fields authoritative.
+The original game text includes comments and can contain private data. See [NDY editing](../indy.md).
 
 ## Limits and implementation
 

@@ -996,6 +996,33 @@ int main(int argc, char** argv)
               && contains(readFile(exported), "WORLD GRAVITY 5.25") && readFile(testImport) == withPreloads,
               "DroidWorks SED: keep ordered sound slots and edited gravity through native apply and re-export");
 
+        const auto ndyInput = root / "indy-import.ndy";
+        const auto ndyProject = root / "indy-project.sed";
+        const auto ndyEdit = root / "indy-edited.sed";
+        const auto ndyExport = root / "indy-export.ndy";
+        const std::string ndySource =
+            "SECTION: HEADER\nVERSION 3\nWORLD GRAVITY 2\nEND\n"
+            "SECTION: SOUNDS\nWORLD SOUNDS 4\nold.wav\nidle.wav\nold.wav\nEND\n"
+            "SECTION: MATERIALS\nWORLD MATERIALS 65\n0: brick wall.mat\nEND\n"
+            "SECTION: GEORESOURCE\nWORLD VERTICES 0\nWORLD TEXTURE VERTICES 0\n"
+            "WORLD ADJOINS 0\nWORLD SURFACES 0\nEND\n"
+            "SECTION: SECTORS\nWORLD SECTORS 0\nEND\n"
+            "SECTION: MODELS\nWorld models 5\n0: last.3do\n1: first.3do\nEND\n";
+        writeFile(ndyInput, ndySource);
+        check(runAgent({ "convert", ndyInput.string(), ndyProject.string() }, "", out, root) == 0
+              && runAgent({ "plan", ndyProject.string(), req.string() }, "", out, root) == 0,
+              "Indy SED: convert a static NDY and plan a native change");
+        const auto indySha = extractSha(out, "outputSha256");
+        check(!indySha.empty()
+              && runAgent({ "apply", ndyProject.string(), req.string(), ndyEdit.string(), indySha }, "", out, root) == 0
+              && runAgent({ "convert", ndyEdit.string(), ndyExport.string() }, "", out, root) == 0
+              && contains(readFile(ndyExport), "WORLD SOUNDS 4\nold.wav\nidle.wav\nold.wav\nEND")
+              && contains(readFile(ndyExport), "0: last.3do\n1: first.3do\nEND")
+              && contains(readFile(ndyExport), "0: brick wall.mat\nEND")
+              && contains(readFile(ndyExport), "WORLD GRAVITY 5.25") && readFile(ndyInput) == ndySource
+              && runAgent({ "inspect", ndyExport.string() }, "", out, root) == 0 && contains(out, "\"kind\":2"),
+              "Indy SED: applying the reviewed change preserves the static bank and reopens with the Indy profile");
+
         const auto robot = root / "droid-with-sound.jkl";
         const auto soundBank = root / "mission.gob";
         const auto result = root / "droid-with-preload.jkl";

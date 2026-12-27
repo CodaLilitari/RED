@@ -67,6 +67,7 @@ struct JklSaveOptions
     bool compact{false};
 
     // Clamp exported signed surface extra-light scalar/RGB values to [-1, 1].
+    // An unchanged imported IJIM face retains its original extended RGB.
     // Alpha keeps the existing [0, 1] wire clamp in all modes.
     bool clampExtraLight{true};
 
