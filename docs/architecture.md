@@ -90,10 +90,11 @@ Key types:
   - position, range/intensity/color, flags, `layer`
 - `sed::Cog` + `sed::CogValue`
 
-`ProjectType::DroidWorks` has value `3`. It shares the classic VERSION-1 JKL model and native `.sed` container rather
-than introducing another native wire version. New RED-created maps may use the conservative JKL writer; every imported
-DroidWorks JKL source is rejected before serialization because its resource table is not yet preserved. Copyright text
-identifies the dialect but does not prove safe export provenance. This gate does not claim that created maps have
+`ProjectType::DroidWorks` has value `3`. Classic VERSION-1 imports retain a verified source baseline.
+`jkl.cpp` validates the ordered resource prefixes and reuses authored geometry records only while
+their slots and shape still agree. The optional [`dwjk` section](formats/sed_binary_format.md#dwjk)
+reconstructs import metadata for native documents without replacing current authored values.
+[Structural comparisons](droidworks.md#evidence-and-limits) do not establish whether edited maps have
 passed retail-game acceptance.
 
 Level entity IDs use `curId` as the next candidate. `INT32_MAX` is reserved as the exhausted sentinel, so
@@ -125,7 +126,7 @@ the 3DO version until a model-to-Level or rendering boundary performs an explici
 | Native `.sed` V2/V3 | Normalized | Normalized, bit-exact through Save/Open; V3 also retains the MotS ARCHLIGHTING table field and optional authored bake provenance | [`sed.cpp`](../src/core/src/assets/sed.cpp) and [`sed_level_tests.cpp`](../src/core/tests/assets/sed_level_tests.cpp) |
 | Native `.sed` V1/V4 | Legacy texture pixels | Raw codec/direct-open result is explicitly tagged pixel space; V4 also retains the MotS ARCHLIGHTING table field and optional authored bake provenance, and MainWindow then applies the configured complete-document policy | [`sed.cpp`](../src/core/src/assets/sed.cpp) preserves both profiles exactly; [`uv_promotion.cpp`](../src/core/src/editor/uv_promotion.cpp) converts the current Level and all Undo/Redo states atomically only after real MAT dimensions resolve |
 | JKDF2/MotS JKL | Texture pixels | Normalized when every material-bearing surface's referenced MAT dimension resolves; no-material surfaces follow the explicit exception below | [`jkl.cpp`](../src/core/src/assets/jkl.cpp) and [`jkl_save_tests.cpp`](../src/core/tests/assets/jkl_save_tests.cpp) |
-| DroidWorks classic VERSION-1 JKL | Texture pixels | The same failure-atomic classic conversion path; real-map resource semantics remain unverified | [`jkl.cpp`](../src/core/src/assets/jkl.cpp) and the DroidWorks synthetic project tests |
+| DroidWorks classic VERSION-1 JKL | Texture pixels | Classic conversion plus retained scale pairs, world slots and original resource prefixes | [`jkl.cpp`](../src/core/src/assets/jkl.cpp) and the DroidWorks synthetic project tests |
 | IJIM NDY | Normalized | Normalized | [`jkl.cpp`](../src/core/src/assets/jkl.cpp) and [`jkl_save_tests.cpp`](../src/core/tests/assets/jkl_save_tests.cpp) |
 | Legacy JED, ASC, and LEV | Texture pixels | Normalized when resource-backed import resolves every referenced MAT dimension | [`jed.cpp`](../src/core/src/assets/jed.cpp), [`asc.cpp`](../src/core/src/assets/asc.cpp), [`lev.cpp`](../src/core/src/assets/lev.cpp), and their focused asset tests |
 | 3DO 2.1 | Texture pixels | Version-native model pixels; Sector import/export converts at the Level boundary | [`3do.cpp`](../src/core/src/assets/3do.cpp), [`model3do_tests.cpp`](../src/core/tests/assets/model3do_tests.cpp), and [`sector_import_utils.cpp`](../src/app/src/ui/sector/sector_import_utils.cpp) |

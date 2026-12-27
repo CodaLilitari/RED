@@ -545,6 +545,10 @@ memory or elapsed time. Identifier strings use the receipt's reversible `textEnc
 
 `.ndy` denotes IJIM text; it is refused for JK, MotS and DroidWorks creation/conversion. `convert` changes the supported container, not the project's game identity.
 
+For DroidWorks, [review a gravity edit](droidworks.md#review-with-an-agent) directly or through
+a native working copy. Imported resource prefixes, scale pairs and sound rows survive a fresh export.
+Start from the original JKL if an older build already dropped this data.
+
 For a **geometry-only MotS draft from JK**, plan a patch containing only
 `{"op":"makeMotsGeometryCopy"}`, then apply its reviewed output hash to a new file.
 Use a JK `.jkl`, `.jed`, `.ned` or `.sed` source. Plan and apply recheck the serialized MotS output and refuse

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Reopen and export DroidWorks missions.** Direct JKL edits and native RED working copies keep the
+  original resource tables, MAT scales, sound preloads, unused templates and unchanged geometry records.
+  See [the editing guide](docs/droidworks.md) for a checked first edit and compatibility limits.
+
 - **Check COGs for all four games.** The editor, CLI and MCP now use the measured Infernal Machine and
   DroidWorks verbs and message IDs. [The compiler reference](docs/cog_compiler.md) explains the shared
   parser, Indy table sizes and separate JK/MotS simulation.

@@ -123,6 +123,7 @@ Every labeled semantic section in this overview is physically
     - [Shifted-tail reuse](#shifted-tail-reuse)
     - [Canonical bounds and outer protection](#canonical-bounds-and-outer-protection)
 - [Strict loading, partial recovery, and resilient I/O](#strict-loading-partial-recovery-and-resilient-io)
+- [DroidWorks import data](#dwjk)
 - [Limits and implementation](#limits-and-implementation)
 
 ## Version and upgrade rules
@@ -1840,6 +1841,32 @@ byte-identical `.sed` output for ordinary documents.
 
 Canonical codec implementation: [sed_extensions.hpp](../../src/core/include/sed/assets/sed_extensions.hpp) and
 [sed_extensions.cpp](../../src/core/src/assets/sed_extensions.cpp).
+
+### `dwjk`
+
+RED writes this optional document extension for an imported DroidWorks VERSION-1 JKL.
+It follows the existing optional-section rules, including two parity streams and the containing
+file version. Ordinary maps without a retained import omit it. The native version, eight required
+schemas, history frame layout and `jimp` semantics remain unchanged.
+
+```text
+u8 version = 1
+string lowercaseSha256
+string sourceJkl
+```
+
+The first string contains exactly 64 lowercase hexadecimal digits. The second holds the original
+JKL bytes, including comments, with a length of 1 through 8,388,608 bytes and no NUL. The digest
+is over the second string's bytes only. A duplicate section, altered digest, foreign project, wrong
+version, invalid source identity, inconsistent lengths or trailing bytes aborts document admission.
+
+The extension reader uses the in-memory JKL parser without resource lookup to reconstruct unknown
+sections and lines, world vertex, UV, adjoin and material slot maps and the source baseline.
+The current native Level remains authoritative for every editable field, including geometry,
+templates, pending COG values and buffer allowances. The JKL writer checks the preserved lists
+and compares geometry before reusing derived records. An old editor that does not recognize
+this extension can discard it on save. Low-level clients that handle `SedFile::optionalSections`
+must use `appendSedExtendedSections` and `applySedExtendedSections` for the document round trip.
 
 ## Limits and implementation
 

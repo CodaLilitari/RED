@@ -111,10 +111,9 @@ update that normative contract/version.
   player insertion-offset handling.
 - DroidWorks is a separate `ProjectType` using classic VERSION-1 JKL and native SED persistence. Its starter identity
   uses `mission.cmp`, `dflt.mat`, and `walkplayer`; resource discovery checks `dwMin.gob`, `dwHD.gob`, and `dwCD.gob`
-  in that order and does not infer GOO support. Synthetic coverage includes creation, native save/reopen, new-map JKL
-  export, imported-map identity, and export refusal. Every imported DroidWorks JKL source refuses re-export because
-  resource-table preservation is not implemented; copyright text is not treated as export provenance. This profile has
-  no actual-game acceptance.
+  in that order and does not infer GOO support. Imported missions preserve their resource prefixes through
+  direct JKL edits and native working copies. See [DroidWorks](droidworks.md) for retained fields, checks
+  and edit boundaries. Gameplay in the original executable remains unverified.
 - The main editor starts maximized by default, remembers window geometry/state, and shows the taskbar/app icon as early
   as the startup dialog.
 - The main editor title bar shows only `<path>*`, or `Untitled*` for a new level; the `*` appears while the level has

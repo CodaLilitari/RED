@@ -2971,10 +2971,10 @@ JKL output preserves its marker text. Export appends newly inferred sounds after
 separate **Export options** dialog. **Export As...** always repeats both steps. Legacy .jed export remains available for
 JKDF2/MotS only and skips the runtime options dialog. Canceling either chooser or options dialog leaves the document unchanged.
 
-DroidWorks JKL export is limited to new RED-created maps in the supported classic-JKL profile. Re-exporting any imported
-DroidWorks JKL source is refused because preserving its resource table is not implemented; this includes a JKL file
-originally written by RED. Keep a native `.sed` working copy instead. Synthetic creation/save/reopen/export/refusal
-tests do not establish compatibility with the retail DroidWorks game.
+DroidWorks can export new rooms and imported VERSION-1 missions. Keep a separate native project
+and export to a fresh JKL. A project made from an imported mission contains the original level text,
+including comments. Older RED versions can discard the import data on save. The
+[DroidWorks guide](droidworks.md) lists the preserved resources, checks and gameplay limits.
 
 Face flags are written as authored, except the editor's mirrored-texture marker (bit `0x80000000`), which is
 recomputed from the geometry whenever a level is opened and, as in RED, is never written to a JKL or NDY file.

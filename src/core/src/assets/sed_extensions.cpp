@@ -1,6 +1,10 @@
 #include "sed/assets/sed_extensions.hpp"
 
+#include "sed/assets/jkl.hpp"
+
 #include <bit>
+#include <sstream>
+#include <utility>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -854,9 +858,111 @@ bool applySedWorkspaceMetaSection(
     return true;
 }
 
+namespace
+{
+
+// The optional section is a source baseline. Current geometry, templates,
+// COGs and project settings always come from the editable native Level.
+constexpr std::size_t kMaxDroidWorksJklBytes = 8u * 1024u * 1024u;
+constexpr std::size_t kDroidWorksHashLength = 64;
+
+void checkDroidWorksSource(const std::string& text, const std::string& digest)
+{
+    if ( text.empty() || text.size() > kMaxDroidWorksJklBytes || text.find('\0') != std::string::npos
+        || digest.size() != kDroidWorksHashLength || jklSourceSha256Hex(text) != digest )
+    {
+        throw std::invalid_argument("Invalid or changed DroidWorks JKL source in the native project.");
+    }
+}
+
+} // namespace
+
+std::optional<SedOptionalSection> makeSedDroidWorksImportSection(const Level& level)
+{
+    if ( level.kind != ProjectType::DroidWorks
+        || (level.retainedJklSourceText.empty() && level.retainedJklSourceHash.empty()) )
+    {
+        return std::nullopt;
+    }
+    checkDroidWorksSource(level.retainedJklSourceText, level.retainedJklSourceHash);
+    SedOptionalSection section{};
+    section.type = SedDroidWorksImportSectionType;
+    section.payload.reserve(9 + kDroidWorksHashLength + level.retainedJklSourceText.size());
+    appendU8(section.payload, kPayloadVersion);
+    appendString(section.payload, level.retainedJklSourceHash);
+    appendString(section.payload, level.retainedJklSourceText);
+    return section;
+}
+
+bool applySedDroidWorksImportSection(Level& level, const std::span<const SedOptionalSection> sections)
+{
+    const auto* section = findSection(sections, SedDroidWorksImportSectionType, "DroidWorks JKL baseline");
+    if ( section == nullptr )
+    {
+        return false;
+    }
+    Reader reader{ section->payload };
+    if ( level.kind != ProjectType::DroidWorks || level.header.version != 1
+        || section->payload.size() > kMaxDroidWorksJklBytes + 9 + kDroidWorksHashLength
+        || reader.u8("dwjk version") != kPayloadVersion )
+    {
+        throw std::invalid_argument("Invalid DroidWorks JKL baseline version, project or size.");
+    }
+    const auto hash = reader.string("dwjk SHA-256");
+    const auto source = reader.string("dwjk source");
+    reader.expectEnd("dwjk");
+    checkDroidWorksSource(source, hash);
+
+    Level baseline{};
+    try
+    {
+        // Reconstruct derived indices with the real reader, without external
+        // resource lookups. A static resource bank has no SECTORS section.
+        std::istringstream input(source);
+        JklLoadOptions load{};
+        load.projectType = ProjectType::DroidWorks;
+        load.requireSectionHeader = true;
+        load.requireLevelIdentity = true;
+        baseline = loadFromJKL(input, load);
+    }
+    catch ( const std::runtime_error& e )
+    {
+        throw std::invalid_argument(std::string("Invalid DroidWorks JKL baseline: ") + e.what());
+    }
+    if ( baseline.kind != ProjectType::DroidWorks || baseline.header.version != 1
+        || baseline.retainedJklSourceHash != hash )
+    {
+        throw std::invalid_argument("The retained source is not a DroidWorks VERSION 1 JKL.");
+    }
+
+    // The current scene can legitimately be very different from its source.
+    // The exporter's topology and slot checks decide which entries to reuse.
+    level.retainedJklSourceText = std::move(baseline.retainedJklSourceText);
+    level.retainedJklSourceHash = std::move(baseline.retainedJklSourceHash);
+    level.retainedJklUnknownSections = std::move(baseline.retainedJklUnknownSections);
+    level.retainedJklHeaderUnknownLines = std::move(baseline.retainedJklHeaderUnknownLines);
+    level.retainedJklSectorUnknownLines = std::move(baseline.retainedJklSectorUnknownLines);
+    level.importedGeoWorldVertices = std::move(baseline.importedGeoWorldVertices);
+    level.importedGeoWorldTexVertices = std::move(baseline.importedGeoWorldTexVertices);
+    level.importedGeoAdjoinFlags = std::move(baseline.importedGeoAdjoinFlags);
+    level.importedGeoAdjoinMirrors = std::move(baseline.importedGeoAdjoinMirrors);
+    level.importedGeoVertexIndices = std::move(baseline.importedGeoVertexIndices);
+    level.importedGeoSurfaceIndices = std::move(baseline.importedGeoSurfaceIndices);
+    level.importedGeoTexVertexIndices = std::move(baseline.importedGeoTexVertexIndices);
+    level.importedGeoAdjoinIndices = std::move(baseline.importedGeoAdjoinIndices);
+    level.importedGeoMaterialIndices = std::move(baseline.importedGeoMaterialIndices);
+    level.importedGeoSurfaceCount = baseline.importedGeoSurfaceCount;
+    level.importedGeoAdjoinCount = baseline.importedGeoAdjoinCount;
+    return true;
+}
+
 void appendSedExtendedSections(
     const Level& level, std::vector<SedOptionalSection>& out)
 {
+    if ( auto source = makeSedDroidWorksImportSection(level) )
+    {
+        out.push_back(std::move(*source));
+    }
     if ( const auto s = makeSedLogicalCogSection(level) )
     {
         out.push_back(*s);
@@ -874,6 +980,7 @@ void appendSedExtendedSections(
 void applySedExtendedSections(
     Level& level, const std::span<const SedOptionalSection> sections)
 {
+    (void)applySedDroidWorksImportSection(level, sections);
     (void)applySedLogicalCogSection(level, sections);
     (void)applySedLightingMetaSection(level, sections);
     (void)applySedWorkspaceMetaSection(level, sections);

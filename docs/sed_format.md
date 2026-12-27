@@ -54,8 +54,8 @@ payload schemas; the native version distinguishes the coordinate space of `TexVe
 All native versions are deliberately separate from the engine text formats:
 
 - JKDF2 and MotS export runtime levels as `.jkl`;
-- DroidWorks uses the classic VERSION-1 JKL profile for new RED-created maps; every imported JKL source refuses
-  re-export while resource-table preservation is unimplemented, so a native `.sed` working copy is the supported handoff;
+- [DroidWorks](droidworks.md) uses classic VERSION-1 JKL. Native working copies of imported missions
+  preserve the original resource and geometry baseline through the optional [`dwjk` section](formats/sed_binary_format.md#dwjk).
 - IJIM exports runtime levels as `.ndy`;
 - classic `.jed` remains an optional legacy editor export for JKDF2 and MotS only.
 
@@ -945,7 +945,7 @@ and a semantically unchanged plan/apply preserve every optional payload, its ord
 comparison uses the complete protected Level representation, including retained import identity, ordered authored sound
 preload rows and their capacity base, and understood RGB and ARCH authoring extensions. It does not infer equivalence from visible geometry alone.
 
-Changed documents containing only understood Level extensions such as `sndp`, `lrgb`, and `arca` remain editable.
+Changed documents containing only understood Level extensions such as `sndp`, `lrgb`, `arca` and `dwjk` remain editable.
 Those extensions are regenerated from the edited Level. A changed document carrying `edit`, `hist`, or another opaque optional section is
 refused with `nativeWorkspaceEditUnsupported` before output publication. This conservative boundary prevents the
 headless adapter from discarding workspace state or carrying stale history across a model edit. Use the GUI for those

@@ -241,6 +241,7 @@ std::string serializeLevelBytes(
                     || sec.type == sed::assets::SedLogicalCogSectionType
                     || sec.type == sed::assets::SedLightingMetaSectionType
                     || sec.type == sed::assets::SedWorkspaceMetaSectionType
+                    || sec.type == sed::assets::SedDroidWorksImportSectionType
                     || sec.type == sed::level::SedSurfaceBakeSectionType )
                 {
                     continue;

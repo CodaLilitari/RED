@@ -129,7 +129,7 @@ alongside RED. The [agent guide](docs/prism.md#for-agents) covers its `sith-pris
 | **Jedi Knight** | JKL, JED and native RED `.sed` | Editing, assets, COG tools and packaging. Named RED-authored/conversion fixtures have retail JK 1.01 observations in both renderers. |
 | **Mysteries of the Sith** | JKL, JED and native RED `.sed` | Editing and packaging with RGB source lights and ARCH tools; target-specific qualification remains separate from JK. |
 | **Indiana Jones and the Infernal Machine** | NDY and native RED `.sed`; JED import | IJIM geometry, fog, sound, sector lighting and thrust. No JED export or JK/MotS compiler guarantee for IJIM scripts. |
-| **DroidWorks** | Experimental classic JKL and native RED `.sed` | Newly authored maps can export. Re-export of an imported DroidWorks JKL is refused until its resource tables can be preserved safely. |
+| **DroidWorks** | Experimental classic JKL and native RED `.sed` | [Edit and re-export a mission](docs/droidworks.md) with its resource slots intact. Retail gameplay checks remain open. |
 
 ASC and Dark Forces LEV provide additional import paths, not export support for those games.
 JO/JA conversion is a supported-scene import into JK/MotS, not a Raven BSP round trip or automatic mission-logic port.

@@ -6,6 +6,7 @@
 #include "sed/assets/material_dimensions.hpp"
 #include "sed/assets/resource_locator.hpp"
 #include "sed/assets/sed.hpp"
+#include "sed/assets/sed_extensions.hpp"
 #include "sed/assets/tpl.hpp"
 #include "sed/level.hpp"
 #include "sed/text.hpp"
@@ -2833,32 +2834,309 @@ void runJklSaveTests()
         check(reopenedCreated.kind == sed::ProjectType::DroidWorks,
             "DroidWorks JKL: RED-created maps retain their identity after reopening");
         std::ostringstream reexportedCreated;
-        bool refusedReopenedExport = false;
-        try
-        {
-            sed::assets::saveToJKL(reopenedCreated, reexportedCreated);
-        }
-        catch (const std::runtime_error& error)
-        {
-            refusedReopenedExport = std::string_view(error.what()).find(
-                "DroidWorks resource-table preservation") != std::string_view::npos;
-        }
-        check(refusedReopenedExport && reexportedCreated.str().empty(),
-            "DroidWorks JKL: copyright text is not export provenance; every imported source fails closed");
+        sed::assets::saveToJKL(reopenedCreated, reexportedCreated);
+        std::istringstream savedStarter(reexportedCreated.str());
+        const auto starter = sed::assets::loadFromJKL(savedStarter);
+        check(starter.kind == sed::ProjectType::DroidWorks
+                && starter.things.size() == 1 && starter.things.front().templateName == "walkplayer",
+            "DroidWorks JKL: RED-created maps can be opened, saved and opened again");
 
-        bool refusedImportedExport = false;
-        std::ostringstream importedOutput;
+        // A synthetic classic map with unreferenced assets, non-unit scales,
+        // unused templates, repeated sound names and non-alphabetic lists.
+        std::string source = detectedText;
+        constexpr std::string_view oldMaterial = "WORLD MATERIALS 1\n        0: MAT: uv_boundary.mat";
+        source.replace(source.find(oldMaterial), oldMaterial.size(),
+            "WORLD MATERIALS 8\n0: uv_boundary.mat 2.100000 2.400000\n1: spare.mat 1.125 3.5");
+        source += R"JKL(
+SECTION: SOUNDS
+WORLD SOUNDS 6
+z.wav
+a.wav
+z.wav
+END
+SECTION: AICLASS
+World AIClasses 2
+0: scout.ai
+1: guard.ai
+END
+SECTION: MODELS
+World models 5
+0: zed.3do
+1: alpha.3do
+END
+SECTION: SPRITES
+World sprites 3
+0: unused.spr
+END
+SECTION: KEYFRAMES
+World keyframes 4
+0: z.key
+1: a.key
+END
+SECTION: ANIMCLASS
+World puppets 2
+0: walk.pup
+1: idle.pup
+END
+SECTION: SOUNDCLASS
+World soundclasses 3
+0: z.snd
+1: a.snd
+END
+SECTION: COGSCRIPTS
+World scripts 2
+0: z.cog
+1: a.cog
+END
+SECTION: TEMPLATES
+World templates 3
+zbase none type=cog
+aparent none type=cog
+achild aparent type=cog
+END
+SECTION: EXTRA_DW
+DATA 987
+END
+)JKL";
+        std::istringstream src(source);
+        sed::Level edit = sed::assets::loadFromJKL(src);
+        edit.header.gravity = 5.25;
+        const auto usage = sed::assets::inspectJklExportBuffers(edit);
+        check(usage.sounds.total == 6 && usage.models.total == 5 && usage.keyframes.total == 4
+                && usage.materials.total == 8 && usage.templates.total == 3,
+            "DroidWorks JKL: retained resource slots and spare capacity are included in buffer reports");
+        const auto built = sed::assets::buildJklExport(edit);
+        const std::string& text = built.text;
+        const auto has = [&](const std::string_view block) { return text.find(block) != std::string::npos; };
+        check(has("WORLD SOUNDS 6\nz.wav\na.wav\nz.wav\nEND") && has("WORLD MATERIALS 8\n0: uv_boundary.mat 2.100000 2.400000\n1: spare.mat 1.125 3.5")
+                && has("World AIClasses 2\n0: scout.ai\n1: guard.ai") && has("World models 5\n0: zed.3do\n1: alpha.3do")
+                && has("World sprites 3\n0: unused.spr") && has("World keyframes 4\n0: z.key\n1: a.key")
+                && has("World puppets 2\n0: walk.pup\n1: idle.pup") && has("World soundclasses 3\n0: z.snd\n1: a.snd")
+                && has("World scripts 2\n0: z.cog\n1: a.cog") && has("DATA 987"),
+            "DroidWorks JKL: preserve the exact preload prefix, material scales and all seven indexed resource lists");
+        std::istringstream fresh(text);
+        sed::Level roundtrip = sed::assets::loadFromJKL(fresh);
+        check(roundtrip.kind == sed::ProjectType::DroidWorks && close(roundtrip.header.gravity, 5.25)
+                && roundtrip.templates.size() == 3 && roundtrip.templates[0].name == "zbase"
+                && roundtrip.templates[1].name == "aparent" && roundtrip.templates[2].name == "achild"
+                && roundtrip.materials == edit.materials,
+            "DroidWorks JKL: edited gravity and unused templates in loader order survive fresh import");
+        roundtrip.sectors.front().sound = "custom.wav";
+        roundtrip.sectors.front().surfaces.front().material = "next.mat";
+        const auto appended = sed::assets::buildJklExport(roundtrip);
+        check(appended.text.find("WORLD SOUNDS 7\nz.wav\na.wav\nz.wav\ncustom.wav\nEND") != std::string::npos
+                && appended.text.find("WORLD MATERIALS 9\n0: uv_boundary.mat 2.100000 2.400000\n1: spare.mat 1.125 3.5\n2: next.mat ") != std::string::npos,
+            "DroidWorks JKL: append new dependencies without renumbering imports or losing original scales");
+
+        const auto refused = [&](const std::string& variant)
+        {
+            std::ostringstream dest;
+            try
+            {
+                std::istringstream file(variant);
+                const auto badLevel = sed::assets::loadFromJKL(file);
+                sed::assets::saveToJKL(badLevel, dest);
+            }
+            catch ( const std::runtime_error& e )
+            {
+                return dest.str().empty() && std::string_view(e.what()).find("DroidWorks") != std::string_view::npos;
+            }
+            return false;
+        };
+        const auto replace = [&](const std::string_view needle, const std::string_view replacement)
+        {
+            auto copy = source;
+            copy.replace(copy.find(needle), needle.size(), replacement);
+            return copy;
+        };
+        check(refused(replace("0: zed.3do", "1: zed.3do")) && refused(replace("a.key", "a.key extra"))
+                && refused(replace("1.125 3.5", "2x 3.5")) && refused(replace("World models 5", "World models 1"))
+                && refused(replace("z.wav\nEND", "z.wav")) && refused(source + "\nSECTION: MODELS\nWorld models 0\nEND\n"),
+            "DroidWorks JKL: malformed resource framing, values and duplicate sections fail before output");
+
+        // Retail portals with no material store -1 texture references and
+        // retain per-corner light values independently from the UV register.
+        auto portal = replace("0: 0 0x0 0x0 0 3 3 -1 0 3 0,0 1,1 2,2 1 1 1",
+            "0: -1 0x0 0x0 0 3 3 -1 0 3 0,-1 1,-1 2,-1 0.250375 0.636106 0.269643");
+        std::istringstream inPortal(portal);
+        const auto port = sed::assets::loadFromJKL(inPortal);
+        const auto slots = sed::assets::buildJklExport(port);
+        std::istringstream portalBack(slots.text);
+        const auto portAgain = sed::assets::loadFromJKL(portalBack);
+        const auto& face = portAgain.sectors.front().surfaces.front();
+        check(!slots.geoResourceRenumbered && slots.text.find("0,-1 1,-1 2,-1") != std::string::npos
+                && portAgain.importedGeoTexVertexIndices == port.importedGeoTexVertexIndices,
+            "DroidWorks JKL: untextured corners keep -1 without renumbering every world vertex");
+        check(face.texVertices.front().color.a == port.sectors.front().surfaces.front().texVertices.front().color.a
+                && face.texVertices[1].color.a == port.sectors.front().surfaces.front().texVertices[1].color.a,
+            "DroidWorks JKL: corner intensities survive export without four-place rounding");
+
+        // The retail writer uses different bounds, normals, and ordering
+        // than RED. An unrelated edit must not quietly replace those records.
+        auto tower = makeBoxSectorLevel(sed::ProjectType::DroidWorks, 1.0, 0.25, 1.0);
+        tower.sectors.front().flags |= sed::SECF_CollideBox;
+        auto towerText = sed::assets::buildJklExport(tower).text;
+        const auto line = [&](const std::string_view prefix, const std::string_view record)
+        {
+            const auto at = towerText.find(prefix);
+            towerText.replace(at, towerText.find('\n', at + 1) - at, record);
+        };
+        line("\nCOLLIDEBOX ", "\nCOLLIDEBOX 0.02 0.02 0.02 0.98 0.25002 0.98");
+        line("\nCENTER ", "\nCENTER 0.502 0.125 0.5");
+        line("\nRADIUS ", "\nRADIUS 0.75015");
+        const auto list = towerText.find("\nVERTICES 8\n");
+        towerText.replace(list, towerText.find("\nSURFACES ", list) - list,
+            "\nVERTICES 9\n0: 7\n1: 6\n2: 5\n3: 4\n4: 3\n5: 2\n6: 1\n7: 0\n8: 7");
+        std::istringstream towerInput(towerText);
+        auto room = sed::assets::loadFromJKL(towerInput);
+        room.header.gravity = 6.0;
+        const auto intact = sed::assets::buildJklExport(room);
+        const auto metrics = parseJklGeometry(intact.text);
+        check(metrics.sectorCollideBoxes.size() == 1 && close(metrics.sectorCollideBoxes[0].y2, 0.25002)
+                && close(metrics.sectorCenters[0].x, 0.502) && intact.text.find("RADIUS 0.75015") != std::string::npos
+                && intact.text.find("VERTICES 9\n0: 7\n1: ") != std::string::npos,
+            "DroidWorks JKL: preserve retail sector vertex order, bounds and collision for unchanged geometry");
+        room.sectors[0].collideBox.y2 = 0.95;
+        const auto authored = parseJklGeometry(sed::assets::buildJklExport(room).text);
+        check(authored.sectorCollideBoxes.size() == 1 && authored.sectorCollideBoxes[0].y2 <= 0.25,
+            "DroidWorks JKL: changing the box still runs containment checks");
+        room.sectors[0].collideBox.y2 = 0.25002;
+        for (auto& point : room.sectors[0].vertices)
+        {
+            point.y *= 0.5;
+        }
+        const auto moved = sed::assets::buildJklExport(room);
+        const auto tighter = parseJklGeometry(moved.text);
+        check(tighter.sectorCollideBoxes.size() == 1 && tighter.sectorCollideBoxes[0].y2 <= 0.125
+                && close(tighter.sectorCenters[0].y, 0.0625)
+                && moved.text.find("VERTICES 9") == std::string::npos,
+            "DroidWorks JKL: moving the sector recalculates its bounds, vertex list and collision");
+
+        auto tunedPort = replace("WORLD ADJOINS 0", "WORLD ADJOINS 2\n0: 0x7 1 8.25\n1: 0x7 0 4.75");
+        tunedPort.replace(tunedPort.find("3 3 -1 0 3"), 10, "3 3 0 0 3");
+        tunedPort.replace(tunedPort.find("3 3 -1 0 4"), 10, "3 3 1 0 4");
+        tunedPort.replace(tunedPort.find("0: 0 0 1\n        1:"), 8, "0: 0.00002 0 1");
+        std::istringstream portalRecords(tunedPort);
+        auto tuning = sed::assets::loadFromJKL(portalRecords);
+        const auto retained = parseJklGeometry(sed::assets::buildJklExport(tuning).text);
+        check(retained.adjoinDistances == std::vector<double>{ 8.25, 4.75 }
+                && !retained.surfaceNormals.empty() && close(retained.surfaceNormals.front().x, 0.00002),
+            "DroidWorks JKL: preserve authored portal distances and normals without recomputing them");
+        auto grouped = tunedPort;
+        const auto first = grouped.find("0: 0.00002 0 1\n");
+        grouped.erase(first, grouped.find('\n', first) + 1 - first);
+        const auto last = grouped.find("0: 0 0 1\n        END", first);
+        grouped.replace(last, 8, "0: 0.00002 0 1\n1: 0 0 1");
+        std::istringstream groupedFile(grouped);
+        const auto groupedResult = parseJklGeometry(
+            sed::assets::buildJklExport(sed::assets::loadFromJKL(groupedFile)).text);
+        check(groupedResult.surfaceNormals.size() == 2 && close(groupedResult.surfaceNormals[0].x, 0.00002)
+                && close(groupedResult.surfaceNormals[1].x, 0),
+            "DroidWorks JKL: first grouped normal belongs to face zero, not the preceding final face");
+        tuning.sectors.front().vertices.front().x += 0.1;
+        const auto different = parseJklGeometry(sed::assets::buildJklExport(tuning).text);
+        check(different.adjoinDistances != retained.adjoinDistances
+                && !different.surfaceNormals.empty() && close(different.surfaceNormals.front().x, 0.0),
+            "DroidWorks JKL: discard authored portal distances and normals after moving geometry");
+
+        // A native round trip must carry the source tables without
+        // overriding edits in the authoritative Level.
+        const auto extensions = [](const sed::Level& state)
+        {
+            std::vector<sed::assets::SedOptionalSection> sections;
+            sed::assets::appendSedExtendedSections(state, sections);
+            return sections;
+        };
+        const auto dwSection = [](const sed::assets::SedOptionalSection& section)
+        {
+            return section.type == std::array<char, 4>{ 'd', 'w', 'j', 'k' };
+        };
+        const auto none = extensions(created);
+        check(std::none_of(none.begin(), none.end(), dwSection),
+            "DroidWorks SED: new maps have no imported baseline");
+        auto native = sed::assets::loadSedFileBytes(sed::assets::saveToSedBytes(edit, extensions(edit)));
+        sed::assets::applySedExtendedSections(native.level, native.optionalSections);
+        check(native.level.retainedJklSourceText == source
+                && native.level.retainedJklSourceHash == edit.retainedJklSourceHash
+                && native.level.importedGeoTexVertexIndices == edit.importedGeoTexVertexIndices
+                && native.level.importedGeoSurfaceIndices == edit.importedGeoSurfaceIndices
+                && native.level.header.gravity == 5.25,
+            "DroidWorks SED: restore only the checked JKL baseline, including world slots");
+        native.level.header.gravity = 6;
+        const auto rebound = sed::assets::buildJklExport(native.level);
+        check(rebound.text.find("0: uv_boundary.mat 2.100000 2.400000") != std::string::npos
+                && rebound.text.find("z.wav\na.wav\nz.wav") != std::string::npos
+                && rebound.text.find("DATA 987") != std::string::npos
+                && rebound.text.find("WORLD GRAVITY 6.") != std::string::npos,
+            "DroidWorks SED: later edits still retain original dependencies, scales, and unknown fields");
+        const auto it = std::find_if(native.optionalSections.begin(), native.optionalSections.end(), dwSection);
+        check(it != native.optionalSections.end(), "DroidWorks SED: expected a dwjk import section");
+        if ( it != native.optionalSections.end() && it->payload.size() > 75 )
+        {
+            const auto rejected = [&](auto sections, const sed::ProjectType kind = sed::ProjectType::DroidWorks)
+            {
+                auto target = created;
+                target.kind = kind;
+                target.header.gravity = 2;
+                try
+                {
+                    sed::assets::applySedExtendedSections(target, sections);
+                }
+                catch ( const std::invalid_argument& )
+                {
+                    return target.retainedJklSourceText.empty() && target.importedGeoWorldVertices.empty()
+                        && target.header.gravity == 2 && target.kind == kind;
+                }
+                return false;
+            };
+            const std::vector<sed::assets::SedOptionalSection> one{ *it };
+            auto bad = one;
+            bad[0].payload.back() ^= std::byte{ 1 };
+            check(rejected(bad), "DroidWorks SED: reject changed source bytes");
+            bad[0].payload.pop_back();
+            check(rejected(bad), "DroidWorks SED: reject truncation");
+            bad = one;
+            bad[0].payload.front() = std::byte{ 2 };
+            check(rejected(bad), "DroidWorks SED: reject unsupported payload versions");
+            bad = one;
+            bad[0].payload.push_back(std::byte{});
+            check(rejected(bad), "DroidWorks SED: reject extra bytes");
+            bad = one;
+            bad.push_back(*it);
+            check(rejected(bad) && rejected(one, sed::ProjectType::IJIM),
+                "DroidWorks SED: reject duplicate sections and foreign projects before publishing");
+        }
+        auto mismatched = edit;
+        mismatched.retainedJklSourceText += "x";
+        bool invalidSource = false;
         try
         {
-            sed::assets::saveToJKL(loaded, importedOutput);
+            (void)extensions(mismatched);
         }
-        catch (const std::runtime_error& error)
+        catch ( const std::invalid_argument& )
         {
-            refusedImportedExport = std::string_view(error.what()).find(
-                "DroidWorks resource-table preservation") != std::string_view::npos;
+            invalidSource = true;
         }
-        check(refusedImportedExport && importedOutput.str().empty(),
-            "DroidWorks JKL: imported maps refuse lossy export until resource tables are preserved");
+        check(invalidSource, "DroidWorks SED: refuse to serialize an altered import baseline");
+
+        std::istringstream bankInput(
+            "SECTION: COPYRIGHT\n@@@..Lucas Learning Limited..@@@\n"
+            "SECTION: HEADER\nVERSION 1\nWORLD GRAVITY 4\nEND\n"
+            "SECTION: MATERIALS\nWORLD MATERIALS 1\n0: listed.mat 1 1\nEND\n"
+            "SECTION: TEMPLATES\nWORLD TEMPLATES 1\ncloud none type=cog material=external.mat\nEND\n");
+        auto bank = sed::assets::loadFromJKL(bankInput);
+        bank.header.gravity = 6;
+        const auto bankOutput = sed::assets::buildJklExport(bank);
+        check(bankOutput.materials == bank.materials && bankOutput.buffers.materials.total == 1
+                && bankOutput.text.find("GEORESOURCE") == std::string::npos
+                && bankOutput.text.find("SECTORS") == std::string::npos
+                && bankOutput.text.find("Section: Things") == std::string::npos,
+            "DroidWorks JKL: a static resource bank stays a bank, with unlisted template dependencies external");
+        std::istringstream bankBack(bankOutput.text);
+        const auto reopenedBank = sed::assets::loadFromJKL(bankBack);
+        check(reopenedBank.header.gravity == 6 && reopenedBank.templates.size() == 1
+                && reopenedBank.materials == bank.materials,
+            "DroidWorks JKL: bank edits persist without adding material slots");
     }
 
     {

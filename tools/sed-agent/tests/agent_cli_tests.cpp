@@ -974,6 +974,27 @@ int main(int argc, char** argv)
         writeFile(req, R"({"schemaVersion":1,"kind":"droidworks"})");
         check(runAgent({ "new", (root / "droidworks.sed").string(), req.string() }, "", out, root) == 0,
               "new via JSON request (droidworks) -> 0 native SED");
+
+        const auto testImport = root / "droid-import.jkl";
+        const auto project = root / "droid-project.sed";
+        const auto edited = root / "droid-edited.sed";
+        const auto exported = root / "droid-export.jkl";
+        std::string withPreloads = droidWorksText;
+        const std::string originalSounds = "WORLD SOUNDS 0";
+        withPreloads.replace(withPreloads.find(originalSounds), originalSounds.size(),
+            "WORLD SOUNDS 8\nalpha.wav\nbeta.wav\nalpha.wav");
+        writeFile(testImport, withPreloads);
+        writeFile(req, R"({"schemaVersion":1,"operations":[{"op":"setGravity","value":5.25}]})");
+        check(runAgent({ "convert", testImport.string(), project.string() }, "", out, root) == 0
+              && runAgent({ "plan", project.string(), req.string() }, "", out, root) == 0,
+              "DroidWorks SED: import preloaded source and plan a native edit");
+        const auto editedSha = extractSha(out, "outputSha256");
+        check(!editedSha.empty()
+              && runAgent({ "apply", project.string(), req.string(), edited.string(), editedSha }, "", out, root) == 0
+              && runAgent({ "convert", edited.string(), exported.string() }, "", out, root) == 0
+              && contains(readFile(exported), "WORLD SOUNDS 8\nalpha.wav\nbeta.wav\nalpha.wav\nEND")
+              && contains(readFile(exported), "WORLD GRAVITY 5.25") && readFile(testImport) == withPreloads,
+              "DroidWorks SED: keep ordered sound slots and edited gravity through native apply and re-export");
         check(runAgent({ "new", (root / "bad.txt").string() }, "", out, root) == 2,
               "new with bad extension -> 2 usage");
         check(runAgent({ "new", (root / "wrong.ndy").string(), "mots" }, "", out, root) == 5

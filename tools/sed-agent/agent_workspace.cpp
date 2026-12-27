@@ -440,15 +440,14 @@ std::string buildNativeOutput(const OpenedDocument& doc, const sed::Level& level
         else if ( std::any_of(doc.nativeSections.begin(), doc.nativeSections.end(),
             [](const sed::assets::SedOptionalSection& section)
             {
-                // These sections are rebuilt from the Level on every write, so a document that
-                // carries them stays editable: without the three extension types, the patch that
-                // first stored a spotlight, a selection set or a linked prefab was also the last
-                // patch the agent would accept for that project.
+                // These known sections are rebuilt from the current Level.
+                // Workspace and history still require GUI transactions.
                 return section.type != sed::assets::SedLightRgbSectionType
                     && section.type != sed::assets::SedArchAuthoringSectionType
                     && section.type != sed::assets::SedLogicalCogSectionType
                     && section.type != sed::assets::SedLightingMetaSectionType
-                    && section.type != sed::assets::SedWorkspaceMetaSectionType;
+                    && section.type != sed::assets::SedWorkspaceMetaSectionType
+                    && section.type != sed::assets::SedDroidWorksImportSectionType;
             }) )
         {
             failCoded(kExitRefusal, "nativeWorkspaceEditUnsupported",
