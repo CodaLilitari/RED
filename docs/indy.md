@@ -47,6 +47,48 @@ red-agent inspect edited.ndy
 The final inspection should show game kind `2` and gravity `5.25`. An agent can also edit
 the NDY directly with `plan` and `apply`. Keep the corresponding `.ndy` suffix on that output.
 
+## Audit placed scripts
+
+Check that `red-agent schema cog-links` lists NDY support. The following example uses PowerShell 7
+and an exported `mission.ndy`. Set the archive path to the GOB containing the mission's scripts.
+For a modified script, list its archive first. Keep the total within the 512 MiB capture limit.
+
+~~~powershell
+$level = (Resolve-Path -LiteralPath ./mission.ndy).Path
+$archive = (Resolve-Path -LiteralPath ./CD1.GOB).Path
+$request = @{
+    schemaVersion = 1
+    inputSha256 = (Get-FileHash -LiteralPath $level -Algorithm SHA256).Hash.ToLowerInvariant()
+    resourceArchives = @(@{
+        path = $archive
+        sha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    })
+} | ConvertTo-Json -Depth 5 -Compress
+$audit = $request | red-agent cog-links $level - | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$audit.ok) { throw $audit.error }
+$audit | Select-Object placedCogs, typedInstances, resolvedReferences, invalidReferences, candidateEventLinks
+$report = $request | red-agent validate $level - | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$report.ok) { throw $report.error }
+$report | Select-Object valid, cogReferenceStatus, cogCompileStatus, cogCompileSummary
+$report.issues | Where-Object { $_.code -in 'incompleteCogSchema', 'parameterCountMismatch', 'cogSchemaBudgetExceeded' }
+~~~
+
+The MCP equivalents are [`sed_cog_links`](agent_workflow.md#audit-all-placed-cog-links) and
+[`sed_diagnose`](headless_validation.md#placed-cog-scripts). Pass the level as `path` and the
+object above as `request`. Each graph page reports counts for the whole level. Use `nextOffset`
+for more rows. Compare `typedInstances` with `placedCogs` even when `invalidReferences` is zero.
+An incomplete instance's `schemaIssue` identifies the first declaration problem and its line,
+when known. Request `bindings` with the zero-based `cog` index and the same archive list for
+all the declaration issues. Check the [compiler listing](cog_compiler.md#indy-vectors-in-code)
+when a color or direction looks wrong.
+
+A candidate event link needs a resolved Thing, sector or surface, a nonnegative link ID and a nonzero
+mask. The shared `eventLinkSemantics` label describes RED's OpenJKDF2 rules. The Indy module
+[reads these modifiers](https://github.com/seelenkuchen/Jones3DEX/blob/989d5546cf05f5151c3e00855424035fc039ca18/Libs/sith/Cog/sithCogParse.c#L806-L843)
+and [links nonlocal parameters](https://github.com/seelenkuchen/Jones3DEX/blob/989d5546cf05f5151c3e00855424035fc039ca18/Libs/sith/Cog/sithCog.c#L179-L218)
+when opening a world. Additional object scripts can appear at runtime. Test actual messages, sender
+masks and cutscenes [in the game](#playtest-a-rebuilt-cnd).
+
 ## Retained data
 
 - Sound preloads, ordered resources, unused templates and spare capacity survive an unrelated
@@ -134,6 +176,81 @@ Omit `level_sha256` for stock. For the edit, include that digest and check
 Compare `world.surface` to the inspected slot and check the actual camera
 capture before drawing conclusions about a texture or a UV change.
 
+### Compare a trigger with the running game
+
+[OpenJedaii MCP 1.10](https://github.com/CodaLilitari/OpenJedaii/blob/main/docs/OPENJKDF2_MCP.md#compare-a-whole-level-with-red)
+can observe every mission COG at world open. In `indy_run`, request `cog_links: true` for the
+table and `cog_index` for an optional handler trace. Keep the private session's `cog-links.json`
+and `cogLinks.sha256`. For a native test, the Windows and Linux player script below produces
+the same format without an MCP server.
+
+Use the [audit request](#audit-placed-scripts) for the **exact NDY that was compiled**, and the
+`$player`, `$game` and `$edit` paths above. Set `$tools` to OpenJedaii's `tools/openjkdf2-mcp`
+directory. The example uses PowerShell 7, Python 3.11 or later, and a new working directory.
+Keep the pages together even when a page contains no bindings.
+
+~~~powershell
+$query = $request | ConvertFrom-Json -AsHashtable
+$query.limit = 256
+$query.offset = 0
+$pages = [System.Collections.Generic.List[object]]::new()
+do {
+    $json = $query | ConvertTo-Json -Depth 5 -Compress
+    $page = $json | red-agent cog-links $level - | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or !$page.ok) { throw $page.error }
+    $pages.Add($page)
+    $query.offset = $page.nextOffset
+} while ($null -ne $query.offset)
+ConvertTo-Json -InputObject $pages -Depth 14 -Compress |
+    Out-File -LiteralPath ./red-pages.json -NoClobber -Encoding utf8NoBOM
+$runner = Join-Path $tools 'tests/live_indy_player.py'
+$compare = Join-Path $tools 'compare_indy_links.py'
+$run = python -B $runner --player $player --data $game --gameplay --test-file $edit --cog-index 15 --cog-links ./game-links.json |
+    Out-String | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$run.ok) { throw $run.error }
+python -B $compare --game ./game-links.json --sha256 $run.cogLinks.sha256 --red ./red-pages.json
+~~~
+
+The comparison checks the game report digest, RED page order and revision, placed slots,
+script names and typed indexed parameters. Exit 0 means the fields matched, 1 reports
+differences, 2 rejects the input, and 3 means some instances could not be typed. Inspect
+`untyped` for the first declaration issue, its line when available and the game's observed
+reference count. Keep the source and export digests with the reports. The comparison cannot
+establish which NDY produced a CND or turn an ambiguous declaration into an editable one.
+
+To check **delivery**, compare `$run.edited.openingCog.messages` (idle) with
+`$run.forward.openingCog.messages` (Up). Confirm the sender, source, link ID and message.
+A truncated trace cannot prove that an event was absent. For the tested Canyonlands edit,
+`rebindCogReference` changed slot 15, `CYN_sparkles.cog`, parameter 1 (`trigger2`) from
+-1 to world surface 668. With this particular edit, add `--expect-entered 668` to the
+player test. The game must enter that handler once after moving and never at rest.
+
+### Reload a save after an edit
+
+Keep a copy of the CND with the save. For a new experiment, choose a separate
+writable `$profile` for each export. In the first run, let the opening finish
+and press F5. Close the player, set `$save` to the absolute path of that
+trusted save, then run the second command.
+
+~~~powershell
+& $player -indy --data $game --user-dir $profile --file $edit
+& $player -indy --data $game --user-dir $profile --file $edit --load $save
+~~~
+
+New OpenJedaii saves record whether the world came from the game archives
+or a particular CND. Changing a single texture can change the CND's SHA-256
+even when the mission, surface and slot still match. If the player refuses
+a pairing, use the original CND or start the new edit separately. Older saves
+can lack this check.
+
+With [OpenJedaii MCP 1.9](https://github.com/CodaLilitari/OpenJedaii/blob/main/docs/OPENJKDF2_MCP.md#continue-an-indy-run),
+keep the first session and the same `indy_test_level`, `level`, `level_sha256`
+and `step_ms`. Supply `quickSave.resume` as `resume` to a fresh `indy_run`.
+Check `loadedSave.readObserved` and `loadedSave.restored`. Compare the CND
+hash with `loadedSave.levelSource.sha256` and the save's hash with
+`loadedSave.sha256`. The [Prism comparison](https://github.com/CodaLilitari/Coda-Prism/blob/main/docs/runtime.md#matching-an-edited-save)
+shows how to repeat the camera movement after the load.
+
 ## Evidence and limits
 
 A local check used [Urgon 0.11.0](https://github.com/smlu/Urgon/releases/tag/v0.11.0) to
@@ -152,6 +269,31 @@ other added, translated and textured a box, with explicit PVS removal on the 16 
 one. Four needed the matching game archive to resolve COG argument types. With matching export
 settings, each direct edit and native round trip produced identical NDY bytes. The second test
 also compared 1,502,554 original data rows after normalization, excluding discarded visibility.
+
+For the script audit, each of the 17 NDYs used its own disc archive. The compiler checked 795
+distinct script names counted per map (727 different source digests), with 52 warnings and
+zero compiler errors. There were 1,710 placements. The link audit could type 1,645 of them.
+The first diagnostic for the other 65 was a duplicate declaration in 32 cases, an unknown
+modifier in 31 and an unsupported declaration in two. No script exceeded the inspection budget.
+Geometry findings remain independent of these results.
+
+We compared each typed reference against an instrumented Linux build of the
+[OpenJedaii module](https://github.com/CodaLilitari/OpenJedaii/blob/773fb601ba67501962e37e2d55e83ca5ed0ff946/docs/INDY.md#implementation-and-evidence).
+We matched the map, placement, script and parameter index at world opening. All 12,810
+reference types, values, link IDs and masks agreed, including 629 nulls. The game registered
+9,222 links on these placements. Of those, 9,221 had a nonzero mask, matching RED's candidates.
+One Thing had an explicit zero mask. It registered but could never pass the
+[mask test](https://github.com/seelenkuchen/Jones3DEX/blob/989d5546cf05f5151c3e00855424035fc039ca18/Libs/sith/Cog/sithCog.c#L1565).
+This comparison excludes the 65 untyped placements and additional scripts loaded by the game.
+It does not test event delivery or the original retail executable.
+
+The [opening link report](#compare-a-trigger-with-the-running-game) also captured the 65
+untyped placements. They supplied 1,095 indexed references and 889 registered links.
+The game added 547 further slots beyond the placements in the NDYs. In the Canyonlands
+test, switching `trigger2` to surface 668 changed just one of the 317 indexed references.
+Player thing 0 triggered `entered` at 30,907 game milliseconds on both walks. Leaving the
+parameter at -1 produced no link. Linking it to 626 registered the surface, but the same
+walk produced no entry there.
 
 For Canyonlands, Urgon rebuilt the material edit in strict mode. Reading the CND back gave the
 same visibility data. The headless [Jones3D EX build](https://github.com/seelenkuchen/Jones3DEX/commit/989d5546cf05f5151c3e00855424035fc039ca18)

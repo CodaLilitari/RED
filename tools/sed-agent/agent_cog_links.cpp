@@ -73,6 +73,14 @@ void addValues(Json& row, const sed::level::CogLinkInstance& instance)
     row.set("scriptSha256", instance.sha256 ? Json::makeString(*instance.sha256) : Json{});
     row.set("archiveIndex", instance.archiveIndex ? count(*instance.archiveIndex) : Json{});
     row.set("lookupEntry", instance.lookupEntry ? bytes(*instance.lookupEntry) : Json{});
+    if ( const auto& issue = instance.schemaIssue )
+    {
+        Json problem = Json::makeObject();
+        problem.set("code", Json::makeString(issue->code));
+        problem.set("line", issue->line ? Json::makeNumber(*issue->line) : Json{});
+        problem.set("total", count(issue->total));
+        row.set("schemaIssue", std::move(problem));
+    }
 }
 
 void addValues(Json& row, const sed::level::CogLinkMessage& message)

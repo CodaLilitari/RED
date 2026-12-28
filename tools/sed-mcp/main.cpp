@@ -2691,7 +2691,9 @@ Json toolCatalog()
     cogLinks.set("additionalProperties", Json::makeBool(false));
     cogLinks.object.at("properties").set("path", sed_agent::dependencyPathSchema());
     cogLinks.object.at("properties").set("request", sed_agent::cogLinksRequestSchema());
-    tools.array.push_back(tool("sed_cog_links", "Audit the initial references and message declarations of placed COGs across a saved JKL.", std::move(cogLinks)));
+    tools.array.push_back(tool("sed_cog_links",
+        "Audit the initial references and message declarations of placed COGs in a saved JKL or Indy NDY.",
+        std::move(cogLinks)));
     Json dependencies = schema({ "path", "request" }, { "path", "request" });
     dependencies.set("additionalProperties", Json::makeBool(false));
     dependencies.object.at("properties").set("request", sed_agent::dependencyRequestSchema());

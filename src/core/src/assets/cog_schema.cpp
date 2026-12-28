@@ -80,10 +80,14 @@ std::vector<std::string> splitOutsideQuotes(
     return result;
 }
 
-// Removes a trailing `#` or `//` comment outside quotes and returns it.
-std::string stripComment(const std::string_view line, std::optional<std::string>& comment)
+// Both inspection and parsing recognize the same markers. Only parsing
+// needs to retain the trailing comment as a possible description.
+std::string_view stripComment(const std::string_view line, std::optional<std::string>* comment = nullptr)
 {
-    comment = std::nullopt;
+    if ( comment )
+    {
+        comment->reset();
+    }
     std::size_t cut = line.size();
     char quote = '\0';
     for (std::size_t i = 0; i < line.size(); ++i)
@@ -108,7 +112,7 @@ std::string stripComment(const std::string_view line, std::optional<std::string>
         }
     }
 
-    if (cut < line.size())
+    if ( comment && cut < line.size() )
     {
         std::string_view text = line.substr(cut);
         while (!text.empty()
@@ -120,14 +124,14 @@ std::string stripComment(const std::string_view line, std::optional<std::string>
         const std::string_view trimmed = sed::text::trimView(text);
         if (!trimmed.empty())
         {
-            comment = std::string(trimmed);
+            *comment = std::string(trimmed);
         }
     }
 
-    return std::string(line.substr(0, cut));
+    return line.substr(0, cut);
 }
 
-std::string trimDeclarationLine(const std::string_view text)
+std::string_view trimDeclarationLine(const std::string_view text)
 {
     std::string_view trimmed = sed::text::trimView(text);
     // A leading byte-order mark does not change the declaration.
@@ -139,7 +143,7 @@ std::string trimDeclarationLine(const std::string_view text)
         trimmed.remove_prefix(3);
         trimmed = sed::text::trimLeft(trimmed);
     }
-    return std::string(trimmed);
+    return trimmed;
 }
 
 bool isValidSymbolName(const std::string_view name) noexcept
@@ -442,7 +446,7 @@ CogSchema parseCogSchema(const std::string_view name, const std::string_view tex
 
         const std::string raw(rawLine);
         std::optional<std::string> comment{};
-        const std::string line = trimDeclarationLine(stripComment(rawLine, comment));
+        const std::string line(trimDeclarationLine(stripComment(rawLine, &comment)));
 
         if (sed::text::iequalsAscii(line, "symbols"))
         {
@@ -607,6 +611,9 @@ std::optional<std::size_t> cogSchemaInspectionCost(std::string_view bytes)
     }
     std::size_t lines{};
     std::size_t evidenceBytes{};
+    std::size_t batchCost{};
+    bool sawSymbols = false;
+    bool pastSymbols = false;
     constexpr std::size_t kEvidenceLimit = 16u * 1024u * 1024u;
     for ( std::size_t start = 0; start < bytes.size(); )
     {
@@ -642,13 +649,30 @@ std::optional<std::size_t> cogSchemaInspectionCost(std::string_view bytes)
             return std::nullopt;
         }
         evidenceBytes += copies * copyCost;
+
+        // Keep the per-script limit above for the entire source. After the
+        // first symbols block, parseCogSchema retains the source but never
+        // parses another modifier. A later symbols marker still produces
+        // a diagnostic containing its complete line.
+        const auto token = trimDeclarationLine(stripComment(line));
+        const bool marker = sed::text::iequalsAscii(token, "symbols");
+        batchCost += pastSymbols && !marker ? copyCost : copies * copyCost;
+        if ( marker )
+        {
+            sawSymbols = true;
+        }
+        else if ( sawSymbols && sed::text::iequalsAscii(token, "end") )
+        {
+            pastSymbols = true;
+        }
+
         if ( newline == std::string_view::npos )
         {
             break;
         }
         start = newline + 1;
     }
-    return evidenceBytes;
+    return batchCost;
 }
 
 } // namespace sed::assets

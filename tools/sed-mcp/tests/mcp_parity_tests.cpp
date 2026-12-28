@@ -574,6 +574,31 @@ void cogLinkRoutes(const fs::path& outside)
     check(sed_agent::toJsonString(foreign).find("no level identity") != std::string::npos
         && sed_agent::readFileBytes(g_workspace / "renamed-model.jkl") == modelBytes,
         "MCP refuses an actual 3DO renamed to .jkl without changing its bytes");
+    const std::string ndy = "SECTION: HEADER\nVERSION 3\nEND\n" + level;
+    writeFile(g_workspace / "mission.ndy", ndy);
+    const auto digest = sed_agent::sha256Hex(ndy);
+    auto indyRequest = arguments.object.at("request");
+    indyRequest.set("inputSha256", Json::makeString(digest));
+    auto expected = receipt;
+    expected.set("inputSha256", Json::makeString(digest));
+    const auto indy = call("sed_cog_links", requestArgs("mission.ndy", indyRequest));
+    check(sed_agent::toJsonString(indy) == sed_agent::toJsonString(expected)
+        && sed_agent::readFileBytes(g_workspace / "mission.ndy") == ndy,
+        "MCP audits matching Indy placements and preserves the NDY");
+    writeFile(g_workspace / "missing-value.gob",
+        sed::assets::buildGobBytes({ { "cog/relay.cog", "symbols\ncog peer mask\nend\n" } }));
+    auto malformed = indyRequest;
+    malformed.object.at("resourceArchives").array.front() = bound("missing-value.gob");
+    const auto partial = call("sed_cog_links", requestArgs("mission.ndy", malformed));
+    const auto* records = partial.find("items");
+    const auto* issue = records && records->array.size() == 1 ? records->array[0].find("schemaIssue") : nullptr;
+    check(issue && stringField(*issue, "code") == "unknownModifier" && issue->find("line")
+        && issue->find("line")->number == 2 && issue->find("total") && issue->find("total")->number == 1,
+        "MCP explains an incomplete script without returning inferred references");
+    writeFile(g_workspace / "classic.ndy", level);
+    const auto wrong = call("sed_cog_links", requestArgs("classic.ndy", arguments.object.at("request")), true);
+    check(wrong.find("exitCode") && wrong.find("exitCode")->number == 3,
+        "MCP requires an Indy document for NDY link inspection");
     writeFile(outside / "audit.gob", archive);
     arguments.object.at("request").object.at("resourceArchives").array.front().set("path", Json::makeString((outside / "audit.gob").string()));
     check(stringField(call("sed_cog_links", arguments, true), "code") == "outsideWorkspace", "COG archive policy precedes capture");

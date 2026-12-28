@@ -476,6 +476,12 @@ LinkScript resolveLinkScript(std::string_view name, const std::vector<assets::Co
     script.instance.archiveIndex = match->archiveIndex;
     script.instance.lookupEntry = source.entryName;
     script.instance.status = script.schema->isComplete() ? "typed" : "incomplete";
+    if ( !script.schema->diagnostics.empty() )
+    {
+        const auto& first = script.schema->diagnostics.front();
+        script.instance.schemaIssue = CogLinkSchemaIssue{
+            first.code, first.lineNumber, script.schema->diagnostics.size() };
+    }
     if ( script.schema->isComplete() )
     {
         script.parameters = script.schema->levelValues();
@@ -894,7 +900,12 @@ std::vector<CogReferenceIssue> checkCogReferences(
                 issue.message = "COG script schema incomplete";
                 if ( !schema->diagnostics.empty() )
                 {
-                    issue.message += " (" + schema->diagnostics.front().code + ")";
+                    const auto& first = schema->diagnostics.front();
+                    issue.message += " (" + first.code + ")";
+                    if ( first.lineNumber )
+                    {
+                        issue.message += " at script line " + std::to_string(*first.lineNumber);
+                    }
                 }
                 break;
             case CogScriptStatus::complete:

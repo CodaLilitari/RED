@@ -1902,6 +1902,10 @@ The same Tools menu also provides **COG Preflight (selected COG)**, **COG Bindin
 **Engine Capture…**, and **Archive and Package Authoring…** after those four editor commands.
 **COG Preflight (selected COG)** starts with your project's game. JK and MotS have loader and signature checks.
 Infernal Machine and DroidWorks use their own measured verbs and message IDs with RED's shared grammar.
+For Indy, select **Show compiled code** to check a [quoted color or direction](cog_compiler.md#indy-vectors-in-code).
+A listing such as `pushvector 'red green blue'` keeps the three names visible. OpenJedaii evaluates them at runtime.
+Check the selected instance's arguments and any changes made by the script. A `vectorUnreadable` warning means
+RED could not read the whole expression.
 The dialog shows the preflight inventory, findings and an optional listing. To check all placed scripts from
 an exported project, run `red-agent validate` with the
 archives that supply them. Each compiler finding names the script and source line. Read `cogCompileStatus` for

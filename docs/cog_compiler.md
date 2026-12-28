@@ -59,6 +59,58 @@ the absent message and absent call in its JSON report. A spelling in another gam
 the model. Native loading, game-specific argument signatures, global symbol numbering and event delivery require
 separate evidence. RED suppresses JK/MotS signature checks and simulated execution for these profiles.
 
+### Indy vectors in code
+
+For `ijim`, a quoted vector can take three numbers, three names or a mix. Separate them with spaces, commas
+or both. Declared `int`, `flex` and `float` names are case insensitive. A level can supply different values
+to each instance, so check which instance you selected before changing a light's color.
+
+Save this example as `lamp.cog`.
+
+~~~text
+symbols
+message startup
+flex red=0.15
+int green local
+float blue
+vector tint local
+end
+code
+startup:
+  tint = 'red, green, blue';
+  return;
+end
+~~~
+
+Run `red-agent cog-compile lamp.cog ijim --listing --strict`. For `sed_cog_compile` use these arguments.
+
+~~~json
+{"path":"lamp.cog","game":"ijim","listing":true,"strict":true}
+~~~
+
+Look for `pushvector 'red green blue'`. The `indyVectorSyntax` note identifies named or comma-separated
+components. RED preserves the names even when the script declares a default such as `0.15`. The
+[OpenJedaii parser](https://github.com/CodaLilitari/OpenJedaii/blob/773fb601ba67501962e37e2d55e83ca5ed0ff946/tools/indy/ojIndyVector.h)
+reads the values when the instruction executes. Use the [game module](indy.md#playtest-a-rebuilt-cnd)
+to check a live instance. The original retail executable's behavior still needs comparison.
+
+If a component is missing, is not finite, or names an unknown symbol or a vector, look for
+`vectorUnreadable` on the source line. RED displays zeros for all three components. This is a warning,
+so a successful `--strict` result can still contain it. Keep placed values in `(x/y/z)` form. This rule
+applies only to quoted vectors in the Indy `code` section. JK, MotS and DroidWorks keep their existing
+whitespace and partial-read behavior.
+
+### Event masks
+
+Write `mask=0` to set an explicit zero. A bare `mask`, an empty value or a value without
+hex digits produces `maskUnreadable`. RED keeps the previous mask, initially
+`0x401`. Both [OpenJedaii](https://github.com/CodaLilitari/OpenJedaii/blob/773fb601ba67501962e37e2d55e83ca5ed0ff946/src/Cog/sithCogParse.c#L895-L925)
+and the [Indy module](https://github.com/seelenkuchen/Jones3DEX/blob/989d5546cf05f5151c3e00855424035fc039ca18/Libs/sith/Cog/sithCogParse.c#L806-L843)
+scan the number into an initialized field. In one Indy script with a bare `mask`, the module
+registered the Thing with mask `0x401`. The separate [placement check](indy.md#audit-placed-scripts)
+still flags the malformed declaration and leaves its references untyped. Check the target engine
+for actual delivery. The DroidWorks profile uses the shared compiler rule.
+
 ### Disc script checks
 
 The input unit is one case-insensitive archive path per game. Identical files at the same path on the two
@@ -75,6 +127,11 @@ Count `availabilityFindings`, `loads` and `errors` independently. The three scri
 DroidWorks set contain an extra closing brace, an unclosed block, and an incomplete function call respectively.
 None of the sixteen mission JKLs names any of those three scripts. The counts describe the files on these
 discs. They say nothing about which script a game loads at runtime.
+
+In the Indy set, 13 scripts contain 20 expressions that use the extended vector syntax. Nineteen have
+numeric components with commas. One uses three scalar names. All 20 listings preserve the components
+and report the `indyVectorSyntax` note. Handler IDs and addresses match the earlier listings. The 39
+`vectorUnreadable` warnings in the DroidWorks set remain separate evidence for that game.
 
 The largest observed Indy script uses 174 reference slots. RED allows 256 for this profile, 63 bytes before
 the terminator in a resource default, 32 handlers and 1,024 label slots. See OpenJones3D's

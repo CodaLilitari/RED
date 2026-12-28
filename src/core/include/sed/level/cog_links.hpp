@@ -7,6 +7,15 @@
 namespace sed::level
 {
 
+// Point to the first diagnostic in the captured script without copying
+// its declaration into every placement. The single-instance audit has all rows.
+struct CogLinkSchemaIssue
+{
+    std::string code;
+    std::optional<std::int32_t> line;
+    std::size_t total{};
+};
+
 // A snapshot of authored instances and their initial parameter values.
 struct CogLinkInstance
 {
@@ -19,6 +28,7 @@ struct CogLinkInstance
     std::size_t knownOutgoingCogReferences{};
     std::size_t actualParameters{};
     std::optional<std::size_t> expectedParameters;
+    std::optional<CogLinkSchemaIssue> schemaIssue;
 };
 
 struct CogLinkMessage

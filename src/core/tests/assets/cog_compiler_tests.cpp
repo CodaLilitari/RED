@@ -129,6 +129,32 @@ void testHeader()
         "cog compiler: a backslash continues a header line");
 }
 
+void testLinkMasks()
+{
+    const auto source = script(
+        "thing gate mask\n"
+        "surface tile mask=20 mask=wrong\n"
+        "sector room mask=\n"
+        "thing silent mask=0x0\n"
+        "thing alltypes mask=-1\n"
+        "thing door mask=bad0\n", "return;\n");
+    for ( const auto target : { CogPreflightTarget::ijim, CogPreflightTarget::jk,
+        CogPreflightTarget::mots, CogPreflightTarget::droidworks } )
+    {
+        const auto result = compileCog("links.cog", source, target);
+        const auto* warning = find(result, "maskUnreadable");
+        check(result.loads && warning && warning->line == 3 && warning->severity == CogDiagnosticSeverity::warning
+                && countOf(result, "maskUnreadable") == 3 && warning->message.find("previous mask") != std::string::npos,
+            "COG masks: missing or nonnumeric masks retain a warning without claiming a zero value");
+        check(result.symbols.size() == 6 && result.symbols[0].mask == 0x401u
+                && result.symbols[1].mask == 0x20u && result.symbols[2].mask == 0x401u,
+            "COG masks: a failed conversion preserves the default or a previous explicit mask");
+        check(result.symbols.size() == 6 && result.symbols[3].mask == 0 && result.symbols[4].mask == 0xffffffffu
+                && result.symbols[5].mask == 0xbad0u,
+            "COG masks: explicit zero, negative one and hexadecimal values still apply");
+    }
+}
+
 void testLexer()
 {
     const CogCompileResult r = jk(script("message startup\nint i local\nflex f local\nvector v local\n",
@@ -146,6 +172,68 @@ void testLexer()
     check(find(quote, "unterminatedQuote") != nullptr, "cog compiler: an unclosed string is reported");
     const CogCompileResult vec = jk(script("message startup\nvector v local\n", "startup:\n  v = '(1/2/3)';\n  return;\n"));
     check(find(vec, "vectorUnreadable") != nullptr, "cog compiler: a vector the engine can't read is reported");
+}
+
+void testIndyCodeVectors()
+{
+    const auto source = [](const std::string& components) {
+        return script("message startup\nmessage pulse\nflex red=0.15\nint green local\nfloat blue\nvector tint local\n",
+            "startup:\n  tint = '" + components + "';\n  return;\npulse:\n  return;\n");
+    };
+    const auto indy = [&](const std::string& components) {
+        return compileCog("lamp.cog", source(components), CogPreflightTarget::ijim);
+    };
+    const auto plain = indy("0.25 -2 3");
+    const auto mixed = indy(" +.25, -2 3e0 ");
+    check(plain.loads && mixed.loads && plain.code == mixed.code && !find(mixed, "vectorUnreadable")
+            && !find(plain, "indyVectorSyntax") && has(mixed, "indyVectorSyntax", CogDiagnosticSeverity::note),
+        "Indy vectors: commas and whitespace can separate three numeric operands");
+    const auto names = indy("RED, green, Blue");
+    const auto partial = indy("red -2, blue");
+    check(names.loads && !find(names, "vectorUnreadable") && has(names, "indyVectorSyntax", CogDiagnosticSeverity::note)
+            && names.disassembly.find("pushvector 'red green blue'") != std::string::npos
+            && partial.disassembly.find("pushvector 'red -2 blue'") != std::string::npos,
+        "Indy vectors: list declared scalar names and keep instance-dependent values symbolic");
+    check(names.code.size() == plain.code.size() && names.handlers.size() == 2 && plain.handlers.size() == 2
+            && names.handlers[1].address == plain.handlers[1].address && names.code != indy("0 0 0").code,
+        "Indy vectors: three operands keep the next message at the same instruction");
+    const std::vector<std::int32_t> expected{ 3, 5, 7, 0x7fc10002, 0x7fc10003, 0x7fc10004, 6, 29, 29, 29 };
+    check(names.code == expected && names.code == indy("red\tgreen blue").code
+            && names.code == indy("\tred , green , blue\t").code,
+        "Indy vectors: retain local scalar indices in all three operand words");
+    check(indy("0,0,0").code != indy("0,-0,0").code && indy(" .125,1e-1,3 ").code == indy("0.125 0.1 3").code,
+        "Indy vectors: preserve signed zero and read directly at float precision");
+    const auto placed =
+        sed::assets::compileCogForValidation("lamp.cog", source("red,green,blue"), CogPreflightTarget::ijim);
+    check(placed && placed->loads && placed->disassembly.empty() && placed->code == names.code
+            && !find(*placed, "vectorUnreadable"), "Indy vectors: bounded placed checks use the same parser");
+
+    for ( const char* malformed : { "1 2", "1 2 3 4", "2,,3", "1 2 3,", "2 4oops 1", "1+2 3", "1e999 0 1",
+             "", " , 1 2 3", "0 1 2junk", "red , , blue", "red blue-", "1 2 none3", "1 2 -nan", "1 2 +.e1",
+             "0.5 -inf 0", "1 2 unknown", "1 2 tint", "green startup red", "1 red Sleep", "1 -red 3", "(1/2/3)" } )
+    {
+        const auto bad = indy(malformed);
+        const auto* d = find(bad, "vectorUnreadable");
+        check(bad.loads && d && d->line == 12 && d->severity == CogDiagnosticSeverity::warning
+                && !find(bad, "indyVectorSyntax") && bad.code == indy("0 0 0").code,
+            "Indy vectors: flag the whole expression on its source line without keeping a partial value");
+    }
+    const auto namedScript = [](const std::string& name) {
+        const auto text = script("vector value local\nint " + name + " local\n", "value = '" + name + " 0 0';\n");
+        return compileCog("name.cog", text, CogPreflightTarget::ijim);
+    };
+    const auto longest = namedScript(std::string(63, 'w'));
+    check(longest.loads && !find(longest, "vectorUnreadable")
+            && find(namedScript(std::string(64, 'w')), "vectorUnreadable"),
+        "Indy vectors: component names fit the 64-byte buffer including the terminator");
+
+    for ( const auto target : { CogPreflightTarget::jk, CogPreflightTarget::mots, CogPreflightTarget::droidworks } )
+    {
+        const auto other = compileCog("lamp.cog", source("1, 2, 3"), target);
+        check(other.loads && find(other, "vectorUnreadable") && !find(other, "indyVectorSyntax")
+                && other.disassembly.find("pushvector '1 0 0'") != std::string::npos,
+            "Indy vectors: other games retain the existing whitespace model and warning");
+    }
 }
 
 void testVerbs()
@@ -305,7 +393,9 @@ void runCogCompilerTests()
     testCodeGeneration();
     testSyntax();
     testHeader();
+    testLinkMasks();
     testLexer();
+    testIndyCodeVectors();
     testVerbs();
     testLabelsAndMessages();
     testLimits();

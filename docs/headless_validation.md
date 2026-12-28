@@ -222,13 +222,18 @@ Compare returned and total counts to detect shortened detail. Use
 `cog-compile <file.cog> <jk|mots|ijim|droidworks>` for the individual source report.
 
 `cogReferenceStatus` describes the separate positional pass. Before parsing each distinct resolved name, this
-pass checks the source against limits of 256 KiB, 1024 physical lines and 16 MiB of estimated declaration and
-diagnostic data. Admitted estimates count toward a 32 MiB aggregate allowance. A skipped schema sets
+pass checks the whole source against limits of 256 KiB, 4096 physical lines and 16 MiB of estimated
+declaration and diagnostic data. A separate 32 MiB allowance covers the batch. Through the first
+`symbols` block, the estimate allows for a diagnostic that quotes the whole line for each modifier.
+After the closing `end`, ordinary code counts once per line. A second `symbols` marker still incurs
+the full charge because RED reports it. The same estimates apply to [COG links](agent_workflow.md#audit-all-placed-cog-links).
+
+A skipped schema sets
 `cogReferenceStatus` to `incomplete-schema-budget` and produces a `cogSchemaBudgetExceeded` warning for each
 affected placement. Later, smaller schemas can still fit. Compilation uses its own allowance and can still
 report a verdict for a script whose positional check was skipped.
 
-A `missingScript`, `incompleteCogSchema`,
+A `checked` reference pass can still find placements it cannot bind. A `missingScript`, `incompleteCogSchema`,
 `scriptNameMismatch` or `parameterCountMismatch` issue explains why an instance's raw positional values could
 not be checked. A count mismatch reports both counts. In particular, an omitted trailing value can use an engine
 default while still leaving RED's exact-count binding check unverified.

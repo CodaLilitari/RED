@@ -6674,13 +6674,14 @@ Json cmdCogLinks(const std::vector<std::string>& args)
 {
     if ( args.size() != 2 )
     {
-        fail(kExitUsage, "cog-links requires <level.jkl> <request.json|->");
+        fail(kExitUsage, "cog-links requires <level.jkl|level.ndy> <request.json|->");
     }
     validateDependencyPath(args[0]);
     const auto input = levelPath(args[0]);
-    if ( lower(pathToUtf8(input.extension())) != ".jkl" )
+    const auto extension = lower(pathToUtf8(input.extension()));
+    if ( extension != ".jkl" && extension != ".ndy" )
     {
-        fail(kExitUsage, "cog-links requires a .jkl source");
+        fail(kExitUsage, "cog-links requires a .jkl or .ndy source");
     }
     const auto request = readRequestFile(levelPath(args[1]));
     const auto query = parseCogLinksRequest(request);
@@ -6690,6 +6691,11 @@ Json cmdCogLinks(const std::vector<std::string>& args)
         fail(kExitConflict, "COG link level hash does not match the captured input");
     }
     const auto doc = openDocumentBytes(input, bytes, pathToUtf8, { .requireLevelIdentity = true });
+    if ( extension == ".ndy" && (doc.level.kind != sed::ProjectType::IJIM
+        || (doc.level.header.version != 2 && doc.level.header.version != 3)) )
+    {
+        fail(kExitInput, "COG links requires an Indy NDY with VERSION 2 or 3");
+    }
     const auto resources = loadCogArchives(request, true);
     try
     {
@@ -6790,6 +6796,7 @@ Json cmdBindings(const std::vector<std::string>& args)
     {
         Json row = Json::makeObject();
         row.set("code", Json::makeString(d.code));
+        row.set("line", d.lineNumber ? Json::makeNumber(*d.lineNumber) : Json{});
         row.set("message", Json::makeString(d.message));
         diags.array.push_back(std::move(row));
     }

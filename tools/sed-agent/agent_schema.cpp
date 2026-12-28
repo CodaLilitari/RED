@@ -1440,7 +1440,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "item-placement-check", "red-agent item-placement-check <level> <request.json|->",
           "Inspect exact static pickup model vertices against nearby horizontal sector floors without writing or checking gameplay." },
         { "snapshot", "red-agent snapshot <level> <snapshot.json|-> <new-output.png>", "Render world surfaces with software-v1; optional thingMode=static adds bounded LOD0/rest-pose models and classic cel0 sprites, not runtime lighting or animation." },
-        { "cog-links", "red-agent cog-links <level.jkl> <request.json|->", "Audit all placed COG instances and their authored bindings against ordered hash-bound archives." },
+        { "cog-links", "red-agent cog-links <level.jkl|level.ndy> <request.json|->", "Audit all placed COG instances and their authored bindings against ordered hash-bound archives." },
         { "bindings", "red-agent bindings <level> <bindings.json|->", "Inspect typed placed-COG references using captured script resources." },
         { "addCog", "red-agent addCog <level> <addCog.json|-> [new-output [expected-output-sha256]]", "Plan or apply one typed COG append under the normal preservation/publication boundary." },
         { "rebindCogReference", "red-agent rebindCogReference <level> <rebind.json|-> [new-output [expected-output-sha256]]", "Plan or apply one typed placed-COG reference change." },
@@ -2372,8 +2372,9 @@ Json cogLinksRequestSchema()
     properties.object.at("offset").set("default", Json::makeNumber(0));
     properties.object.at("limit").set("default", Json::makeNumber(128));
     result.set("x-runtimeConstraints", Json::makeString(
-        "All captures must match their SHA-256. The source is a saved JKL. Limits bound work over the complete "
-        "decoded placement list; offset and limit change detail only. Runtime message delivery remains unverified."));
+        "All captures must match their SHA-256. Supply a saved JKL or an Indy NDY (VERSION 2 or 3). "
+        "Limits apply to the complete decoded placement list. Offset and limit select detail only. "
+        "Runtime message delivery remains unverified."));
     return result;
 }
 

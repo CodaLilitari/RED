@@ -1440,6 +1440,9 @@ int main(int argc, char** argv)
         check(audit(base + ",\"offset\":19,\"limit\":1}") == 0 && contains(out, "\"cog\":4")
             && contains(out, "\"status\":\"missingOrAmbiguous\"") && contains(out, "\"scriptSha256\":null"),
             "an ambiguous higher archive does not use a lower indexed script");
+        check(audit(base + ",\"offset\":20,\"limit\":1}") == 0
+            && contains(out, "\"schemaIssue\":") && contains(out, "\"code\":\"missingSymbolsEnd\"")
+            && contains(out, "\"line\":null"), "incomplete schema has no invented line for a missing block end");
         check(audit(base + ",\"offset\":21,\"limit\":256}") == 0 && contains(out, "\"items\":[]")
             && contains(out, "\"nextOffset\":null"), "end page retains totals and has no successor");
         check(audit(base + ",\"extra\":0}") == 2 && audit(base + ",\"limit\":0}") == 2,
@@ -1513,6 +1516,52 @@ int main(int argc, char** argv)
                 && extractSha(out, "inputSha256") == sha256HexOf(headerOnly),
                 "a supported level VERSION identifies an empty audit without a COGS section");
         }
+
+        const auto ndy = root / "mission.NdY";
+        const std::string placements = "SECTION: COGS\nWORLD COGS 1\n0: relay.cog 0 -1 -1 -1 -1 -1\nEND\n";
+        const auto auditNdy = [&](const std::string& bytes)
+        {
+            writeFile(ndy, bytes);
+            auto request = base;
+            request.replace(request.find(sha256HexOf(text)), 64, sha256HexOf(bytes));
+            return runAgent({ "cog-links", ndy.string(), "-" }, request + ",\"limit\":1}", out, root);
+        };
+        for ( const char* version : { "2", "3" } )
+        {
+            const auto source = std::string("section: header\nversion ") + version + "\nend\n" + placements;
+            check(auditNdy(source) == 0 && extractSha(out, "inputSha256") == sha256HexOf(source)
+                && contains(out, "\"placedCogs\":1") && contains(out, "\"typedInstances\":1")
+                && contains(out, "\"nextOffset\":1") && contains(out, "\"resolvedReferences\":1")
+                && contains(out, "\"nullReferences\":5") && contains(out, "\"runtimeVerified\":false")
+                && contains(out, "\"scriptSha256\":\"" + sha256HexOf(script) + "\"") && readFile(ndy) == source,
+                "Indy NDY reports all bindings and the source hash on a one-record page");
+        }
+        check(runAgent({ "cog-links", ndy.string(), "-" }, base + "}", out, root) == 4,
+            "COG links rejects a stale NDY digest");
+        check(auditNdy("SECTION: HEADER\nVERSION 1\nEND\n" + placements) == 3
+            && auditNdy(placements) == 3, "a renamed classic level or fragment does not establish Indy identity");
+        const auto malformed = root / "declarations.gob";
+        const std::string declarations = "symbols\nthing entry\nthing ENTRY\nthing exit mask\nend\n";
+        check(writeGobV2(malformed, { { "cog/switch.cog", declarations } }), "declaration fixture written");
+        const std::string badLayout = "SECTION: HEADER\nVERSION 3\nEND\n"
+            "SECTION: COGS\nWORLD COGS 1\n0: switch.cog 0 1 2\nEND\n";
+        writeFile(ndy, badLayout);
+        const auto bound = "{\"schemaVersion\":1,\"inputSha256\":\"" + sha256HexOf(badLayout)
+            + "\",\"resourceArchives\":[" + mount(malformed) + "]";
+        check(runAgent({ "cog-links", ndy.string(), "-" }, bound + "}", out, root) == 0
+            && contains(out, "\"typedInstances\":0") && contains(out, "\"resolvedReferences\":0")
+            && contains(out, "\"schemaIssue\":{\"code\":\"duplicateSymbol\",\"line\":3,\"total\":2}")
+            && !contains(out, "thing ENTRY"), "COG links locates the first schema problem without guessing bindings");
+        check(runAgent({ "bindings", ndy.string(), "-" }, bound + ",\"cog\":0}", out, root) == 0
+            && contains(out, "\"schemaComplete\":false") && contains(out, "\"code\":\"duplicateSymbol\",\"line\":3")
+            && contains(out, "\"code\":\"unknownModifier\",\"line\":4"),
+            "single-COG binding diagnostics identify all affected script lines");
+        const auto cnd = root / "mission.cnd";
+        writeFile(cnd, text);
+        check(runAgent({ "cog-links", cnd.string(), "-" }, base + "}", out, root) == 2,
+            "COG links still requires text level input");
+        check(runAgent({ "schema", "cog-links" }, "", out, root) == 0 && contains(out, "NDY"),
+            "the COG audit schema advertises NDY");
     }
     else if (scenario == "cog-bindings")
     {

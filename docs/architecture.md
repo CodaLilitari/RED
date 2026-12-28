@@ -134,9 +134,9 @@ the 3DO version until a model-to-Level or rendering boundary performs an explici
 | DroidWorks classic VERSION-1 JKL | Texture pixels | Classic conversion plus retained scale pairs, world slots and original resource prefixes | [`jkl.cpp`](../src/core/src/assets/jkl.cpp) and the DroidWorks synthetic project tests |
 | IJIM NDY | Normalized | Normalized | [`jkl.cpp`](../src/core/src/assets/jkl.cpp) and [`jkl_save_tests.cpp`](../src/core/tests/assets/jkl_save_tests.cpp) |
 | Legacy JED, ASC, and LEV | Texture pixels | Normalized when resource-backed import resolves every referenced MAT dimension | [`jed.cpp`](../src/core/src/assets/jed.cpp), [`asc.cpp`](../src/core/src/assets/asc.cpp), [`lev.cpp`](../src/core/src/assets/lev.cpp), and their focused asset tests |
-| 3DO 2.1 | Texture pixels | Version-native model pixels; Sector import/export converts at the Level boundary | [`3do.cpp`](../src/core/src/assets/3do.cpp), [`model3do_tests.cpp`](../src/core/tests/assets/model3do_tests.cpp), and [`sector_import_utils.cpp`](../src/app/src/ui/sector/sector_import_utils.cpp) |
+| 3DO 2.1 | Texture pixels | Version-native model pixels; Sector import/export converts at the Level boundary | [`3do.cpp`](../src/core/src/assets/3do.cpp), [`model3do_tests.cpp`](../src/core/tests/assets/model3do_tests.cpp), and [`sector_import_export.cpp`](../src/core/src/level/sector_import_export.cpp) |
 | 3DO 2.3 | Normalized | Version-native model normalized values; Sector import/export remains normalized | The parser does no hidden scaling and model-version tests pin nontrivial signed/multi-tile values |
-| External OBJ | Normalized by default | Normalized | A legacy SED pixel-coordinate marker is admitted only through real per-face MAT dimensions; implementation and coverage are in [`sector_import_utils.cpp`](../src/app/src/ui/sector/sector_import_utils.cpp) and [`thing_utility_tests.cpp`](../src/app/tests/thing_utility_tests.cpp) |
+| External OBJ | Normalized by default | Normalized | A legacy SED pixel-coordinate marker is admitted only through real per-face MAT dimensions; implementation and coverage are in [`sector_import_export.cpp`](../src/core/src/level/sector_import_export.cpp) and [`thing_utility_tests.cpp`](../src/app/tests/thing_utility_tests.cpp) |
 
 Classic pixel-to-normalized admission is deliberately failure-atomic. The converter in
 [`uv.cpp`](../src/core/src/level/uv.cpp) stages every affected coordinate and `uScale`/`vScale`, resolves each
@@ -776,8 +776,10 @@ level assignments or resource roots; [material authoring](material_authoring.md)
 The portable [placed COG audit](../src/core/include/sed/level/cog_links.hpp) resolves each distinct
 script through the shared ordered archive selector and constructs the imported surface identity map
 once per level. Its paged value records keep positional references, possible incoming event links and
-message declarations distinct. The agent owns file/hash admission and receipt serialization. MCP
-applies the same read policy to the source and every archive before dispatch. See the
+message declarations distinct. The agent owns file/hash admission and receipt serialization. It
+loads the captured JKL or NDY through the shared text reader. NDY requires an Indy level with
+version 2 or 3. Both validation and link inspection use the same [schema cost](headless_validation.md#placed-cog-scripts).
+MCP applies the same read policy to the source and every archive before dispatch. See the
 [request and limits](agent_workflow.md#audit-all-placed-cog-links).
 
 The placed-COG map inspector consumes the typed rows from a single instance's binding description.
@@ -1864,6 +1866,12 @@ preflight, and placed scripts. The CLI and MCP take explicit game names for loos
 is independent of message ID. Each profile maps a handler by name before code generation. Only JK and MotS
 receive classic signatures and can enter the stand-in runtime. The other two profiles identify their shared
 grammar separately from registry evidence.
+
+For [quoted Indy vectors](cog_compiler.md#indy-vectors-in-code), the lexer, parse tree and listing keep
+three 32-bit operand words. Each holds a finite float's bits or `0x7fc10000` plus a script-local scalar
+index. Resolve the latter against RED's symbol table for display. This leaves message addresses stable
+and preserves instance arguments without evaluating them. Both individual and placed checks use this
+path. The tags stay in the analysis result and never enter a level file.
 
 Primary files:
 - `src/app/src/main_window/cog/editor.cpp`

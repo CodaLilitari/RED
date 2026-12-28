@@ -290,16 +290,20 @@ The command retains a read set for files captured through its bounded input path
 
 ## Audit all placed COG links
 
-Run `red-agent cog-links <level.jkl> <request.json|->` or call `sed_cog_links` with
+Run `red-agent cog-links <level.jkl|level.ndy> <request.json|->` or call `sed_cog_links` with
 `{path, request}`. Obtain the level digest from `inspect` and archive digests from `archive`.
-JKL section headers are case-insensitive. Bind the digest of the file exactly as saved, including
+For [Indy](indy.md#audit-placed-scripts), use a text NDY identified as Infernal Machine
+(`VERSION 2` or `3`) and the mission's own script archive. Convert a binary CND before inspection.
+[Compare with OpenJedaii](indy.md#compare-a-trigger-with-the-running-game) using `cog_links`
+for the game's opening table and `cog_index` for handler delivery on one instance.
+JKL and NDY section headers are case-insensitive. Bind the digest of the file exactly as saved, including
 header capitalization. Level, request and archive paths support UTF-8. This example uses
 placeholders for the 64-digit SHA-256 values.
 
-Admission requires a parsed level `VERSION` of 1, 2 or 3, or a level-specific `GEORESOURCE`,
+A JKL needs a parsed level `VERSION` of 1, 2 or 3, or a level-specific `GEORESOURCE`,
 `SECTORS`, `COGS`, `TEMPLATES` or `THINGS` section. A shared `HEADER` section or a section
-name inside a comment does not identify a level; renaming a 3DO model or KEY animation to
-`.jkl` is refused. This format check does not establish structural completeness or playability.
+name inside a comment cannot identify a level. RED rejects 3DO models and KEY animations renamed
+to `.jkl`. This format check does not establish structural completeness or playability.
 Version and page fields must be exact integers in the request's decimal representation.
 Integral spellings such as `1.0` and `10e-1` are accepted; fractions that round to binary integers
 are refused before MCP request staging.
@@ -337,6 +341,12 @@ the declared link ID and mask. A COG-to-COG parameter records a reference even i
 Each instance counts its known incoming and outgoing placed COG references across all pages, including
 repeated parameters. Zero counts leave runtime message reachability open.
 
+For an `incomplete` instance, `schemaIssue` gives the first diagnostic's `code`, its one-based
+`line` in the script (null for a file-wide finding) and `total` diagnostics for this script.
+Use `bindings` or `sed_bindings` with the same `inputSha256`, `resourceArchives`, the instance's
+zero-based `cog` index and its `scriptSha256` as `expectedScriptSha256` to see the full list.
+Each diagnostic has a `code`, `line` and `message`. Resolve the cause before editing by symbol.
+
 A null value (including a retained negative sentinel), an invalid index, an unverified static/unplaced
 COG and unknown surface identity have separate statuses. Invalid means the value fails the saved
 binding check. Its editing history is unknown. Non-ASCII bytes in record text use the reversible
@@ -354,8 +364,9 @@ A scan exceeding its work limits returns exit 5, `cogLinksLimit`. Bounds are 409
 archive rows summed across distinct case-insensitive script lookups. A source admits up to 256 KiB,
 4096 lines and the dependency inspector’s 16 MiB conservative schema-expansion charge; a script beyond
 those limits is reported with status `parserLimit` and left unchecked while the rest of the level is
-audited. Distinct lookups together admit 32 MiB of estimated schema expansion. Normal agent source and archive
-capture limits also apply. The command reads the supplied files without publishing an output.
+audited. Distinct lookups share the [32 MiB schema budget](headless_validation.md#placed-cog-scripts).
+After the first `symbols` block, the estimate charges ordinary code once per line. Normal agent source
+and archive capture limits also apply. The command reads the supplied files without publishing an output.
 
 ## MCP tools, paths and recovery
 
@@ -533,7 +544,7 @@ the [dependency inspection contract](dependency_inspection_design.md#completenes
 | `maxIssues` | Stored issue rows; observed issue counts continue after storage fills. |
 
 The first traversal admission failure stops scanning globally. Issue/detail limits can truncate output without
-stopping traversal; zero detail limits do not suppress traversal. Detail is a prefix in node, edge, issue order; omitted rows do not imply an empty graph. COG parsing additionally pre-admits at most 256 KiB and 1024
+stopping traversal; zero detail limits do not suppress traversal. Detail is a prefix in node, edge, issue order; omitted rows do not imply an empty graph. COG parsing additionally pre-admits at most 256 KiB and 4096
 lines, plus a 16 MiB conservative evidence-expansion estimate for declaration diagnostics. Raw capture/hashing and
 the fixed COG cap-admission pass are outside the shared-reader work counter; these limits do not bound total process
 memory or elapsed time. Identifier strings use the receipt's reversible `textEncoding: "ascii-byte-escape-v1"`, defined in the

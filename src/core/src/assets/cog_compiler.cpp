@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -357,6 +358,12 @@ enum class Tok
     Char,
 };
 
+// An Indy vector can refer to a placed COG argument. Keep the three words
+// opaque so a symbol tag never passes through floating-point arithmetic.
+// See OpenJedaii's ojIndyVector.h for the tag and docs/cog_compiler.md for scope.
+using VectorWords = std::array<std::int32_t, 3>;
+constexpr std::int32_t kIndyVectorLocal = 0x7fc10000;
+
 struct Token
 {
     Tok kind{ Tok::Eof };
@@ -364,7 +371,7 @@ struct Token
     std::string text{};
     std::int32_t yylval{};      // the semantic value the parser sees (symbol id, int, float bits)
     std::int32_t symbol{ -1 };  // the symbol id, -1 when the table was full (yylval is then stale)
-    std::array<float, 3> vector{};
+    VectorWords vector{};
     std::int32_t line{};        // line in the file
     std::int32_t engineLine{};  // line as the engine counts it within the code section
 };
@@ -522,7 +529,7 @@ struct Node
 {
     std::int32_t op{ kNop };
     std::int32_t value{};
-    std::array<float, 3> vector{};
+    VectorWords vector{};
     std::uint32_t depth{};
     Node* left{};
     Node* right{};
@@ -774,10 +781,18 @@ private:
                 else if (extra.key == "mask")
                 {
                     bool any = false;
-                    s.mask = hexLike(extra.value, &any);
-                    if (!extra.hasValue || !any)
+                    const auto mask = hexLike(extra.value, &any);
+                    // The loader scans into the current mask. A failed %x
+                    // conversion leaves that field unchanged.
+                    if ( extra.hasValue && any )
+                    {
+                        s.mask = mask;
+                    }
+                    else
+                    {
                         diag(CogDiagnosticSeverity::warning, "maskUnreadable", line.line,
-                            "'mask' needs a hexadecimal value; the engine reads this one as 0.");
+                            "'mask' needs a hexadecimal value. RED keeps the previous mask (default 0x401).");
+                    }
                 }
                 else if (extra.key.rfind("//", 0) == 0)
                     break;
@@ -977,6 +992,98 @@ private:
     static bool isLetter(const char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
     static bool isDigit(const char c) { return c >= '0' && c <= '9'; }
     static bool isHex(const char c) { return isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+
+    bool indyOperand(const std::string_view part, std::int32_t& word)
+    {
+        if ( part.empty() ) return false;
+        if ( isLetter(part.front()) )
+        {
+            const auto valid = [](const char c) { return isLetter(c) || isDigit(c); };
+            if ( part.size() > 63 || !std::all_of(part.begin(), part.end(), valid) )
+                return false;
+            const auto id = symbols_.find(lower(part));
+            const auto* symbol = symbols_.byId(id);
+            if ( !symbol || symbol->global || (symbol->kind != "int" && symbol->kind != "flex") ) return false;
+            word = kIndyVectorLocal + id;
+            return true;
+        }
+        // Give strtof one complete field, so the comma always separates components.
+        const std::string number(part);
+        char* end = nullptr;
+        const float value = std::strtof(number.c_str(), &end);
+        if ( end != number.c_str() + number.size() || !std::isfinite(value) ) return false;
+        word = std::bit_cast<std::int32_t>(value);
+        return true;
+    }
+
+    // Reject the whole vector if a component or separator is missing.
+    VectorWords readIndyVector(std::string_view text, const std::int32_t line)
+    {
+        constexpr std::string_view separators = ", \t\r\n\f\v";
+        const auto trim = [&]() {
+            const auto n = text.find_first_not_of(separators.substr(1));
+            text.remove_prefix(std::min(n, text.size()));
+        };
+        const auto unreadable = [&]() {
+            diag(CogDiagnosticSeverity::warning, "vectorUnreadable", line,
+                "Use three numbers or declared int, flex or float names separated by spaces or commas. "
+                "RED lists a zero vector for this expression.");
+            return VectorWords{};
+        };
+        VectorWords words{};
+        bool extended = false;
+        trim();
+        for ( std::size_t i = 0; i < words.size(); ++i )
+        {
+            const auto part = text.substr(0, text.find_first_of(separators));
+            if ( !indyOperand(part, words[i]) ) return unreadable();
+            extended = extended || isLetter(part.front());
+            text.remove_prefix(part.size());
+            trim();
+            if ( i + 1 < words.size() && text.starts_with(',') )
+            {
+                extended = true;
+                text.remove_prefix(1);
+                trim();
+            }
+        }
+        if ( !text.empty() ) return unreadable();
+        if ( extended )
+        {
+            diag(CogDiagnosticSeverity::note, "indyVectorSyntax", line,
+                "OpenJedaii accepts this Indy vector and reads named components from the script instance. "
+                "Check the expression in your target game.");
+        }
+        return words;
+    }
+
+    VectorWords readVector(const std::string_view lexeme, const std::int32_t fileLine)
+    {
+        if ( target_ == CogPreflightTarget::ijim )
+            return readIndyVector(lexeme.substr(1, lexeme.size() - 2), fileLine);
+
+        VectorWords words{};
+        // sscanf "'%f %f %f'": stops at the first value it can't read; the rest stay 0.
+        const std::string inner(lexeme.substr(1));
+        const char* s = inner.c_str();
+        int read = 0;
+        for ( int k = 0; k < 3; ++k )
+        {
+            char* end = nullptr;
+            const double v = std::strtod(s, &end);
+            if ( end == s ) break;
+            words[static_cast<std::size_t>(k)] = std::bit_cast<std::int32_t>(static_cast<float>(v));
+            s = end;
+            ++read;
+        }
+        if ( read < 3 )
+        {
+            diag(CogDiagnosticSeverity::warning, "vectorUnreadable", fileLine,
+                "The engine reads " + std::to_string(read) + " of 3 numbers from " + std::string(lexeme)
+                    + "; it wants three numbers separated by spaces, and the rest are 0.");
+        }
+        return words;
+    }
 
     void lexCode()
     {
@@ -1208,26 +1315,8 @@ private:
             else
             {
                 t.kind = Tok::Vector;
-                // sscanf "'%f %f %f'": stops at the first value it can't read; the rest stay 0.
-                const std::string inner(lexeme.substr(1));
-                const char* s = inner.c_str();
-                int read = 0;
-                for (int k = 0; k < 3; ++k)
-                {
-                    char* end = nullptr;
-                    const double v = std::strtod(s, &end);
-                    if (end == s) break;
-                    t.vector[static_cast<std::size_t>(k)] = static_cast<float>(v);
-                    s = end;
-                    ++read;
-                }
-                if (read < 3)
-                {
-                    diag(CogDiagnosticSeverity::warning, "vectorUnreadable", fileLine,
-                        "The engine reads " + std::to_string(read) + " of 3 numbers from " + std::string(lexeme)
-                            + "; it wants three numbers separated by spaces, and the rest are 0.");
-                }
-                std::memcpy(&yylval, &t.vector[0], sizeof yylval);
+                t.vector = readVector(lexeme, fileLine);
+                yylval = t.vector.front();
                 t.yylval = yylval;
             }
             tokens_.push_back(std::move(t));
@@ -1930,12 +2019,7 @@ private:
                 code.push_back(node->value);
                 break;
             case kPushVector:
-                for (const float f : node->vector)
-                {
-                    std::int32_t bits = 0;
-                    std::memcpy(&bits, &f, sizeof bits);
-                    code.push_back(bits);
-                }
+                code.insert(code.end(), node->vector.begin(), node->vector.end());
                 break;
             case kGoFalse:
             case kGoTrue:
@@ -2019,9 +2103,17 @@ private:
                     for (int k = 0; k < 3; ++k)
                     {
                         const std::int32_t bits = operand();
-                        float f = 0;
-                        std::memcpy(&f, &bits, sizeof f);
-                        out << (k ? " " : "") << f;
+                        if ( k ) out << " ";
+                        if ( target_ == CogPreflightTarget::ijim && bits >= kIndyVectorLocal
+                            && bits < kIndyVectorLocal + static_cast<std::int32_t>(kLocalSymbolLimit) )
+                        {
+                            const auto* symbol = symbols_.byId(bits - kIndyVectorLocal);
+                            out << (symbol ? symbol->name : "?");
+                        }
+                        else
+                        {
+                            out << std::bit_cast<float>(bits);
+                        }
                     }
                     out << "'";
                     break;

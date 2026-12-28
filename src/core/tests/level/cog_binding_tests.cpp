@@ -10,6 +10,7 @@
 
 #include <initializer_list>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -140,6 +141,34 @@ void runCogBindingTests()
             "COG link audit exceeds the placed-instance or page limit", "CogLinks.pageCannotBypassWorkBudget");
     }
 
+    // A temple-sized level with short declarations and long script bodies.
+    // The graph checks every placement even when the page requests one row.
+    {
+        sed::Level mission{};
+        mission.kind = sed::ProjectType::IJIM;
+        mission.newSector();
+        std::vector<assets::CogScriptArchive> archives(1);
+        std::string text = "symbols\nsector room\nint n local\nmessage startup\nend\ncode\nstartup:\n";
+        for ( int i = 0; i < 180; ++i ) text += "    n = n + 1;\n";
+        text += "    return;\nend\n";
+        for ( int i = 0; i < 68; ++i )
+        {
+            const auto name = "room" + std::to_string(i) + ".cog";
+            mission.cogs.push_back(makeCog(name, { "0" }));
+            archives[0].push_back({ "cog/" + name, text });
+        }
+        try
+        {
+            const auto result = level::inspectPlacedCogLinks(mission, archives, 0, 1);
+            check(result.items.size() == 1 && result.typedInstances == 68 && result.resolvedReferences == 68,
+                "CogLinks.templeSizedMissionChecksAllScriptArguments");
+        }
+        catch ( const std::length_error& )
+        {
+            check(false, "CogLinks.templeSizedMissionExceedsSchemaBudget");
+        }
+    }
+
     // A-07 (derived from Coda CogSchemaResolutionTests): archive precedence,
     // ambiguity refusal without fallthrough, cog/ preference, basename fallback.
     {
@@ -201,12 +230,17 @@ void runCogBindingTests()
     // A-08: incomplete schemas never supply typed parameters, even when the
     // permissive count happens to match.
     {
-        const std::vector<std::string> layouts{
-            "symbols\nfuturetype unseen\nsector target\nend\n",
-            "symbols\nsector target\n",
-            "symbols\nsector target\nsector TARGET\nend\n",
+        struct Layout
+        {
+            std::string source;
+            std::optional<int> firstLine;
         };
-        for (const std::string& source : layouts)
+        const Layout layouts[] = {
+            { "symbols\nfuturetype unseen\nsector target\nend\n", 2 },
+            { "symbols\nsector target\n", std::nullopt },
+            { "symbols\nsector target\nsector TARGET\nend\n", 3 },
+        };
+        for ( const auto& [source, firstLine] : layouts )
         {
             const sed::assets::CogSchema schema = sed::assets::parseCogSchema("original.cog", source);
             check(!schema.isComplete(), "CogBindings.A08.incomplete");
@@ -233,6 +267,10 @@ void runCogBindingTests()
                     && issues[0].code == "incompleteCogSchema"
                     && issues[0].message.find("schema incomplete") != std::string::npos,
                 "CogBindings.A08.singleWarning");
+            const auto where = issues.empty() ? std::string{} : issues[0].message;
+            check(firstLine ? where.find("script line " + std::to_string(*firstLine)) != std::string::npos
+                            : where.find("script line") == std::string::npos,
+                "CogBindings.A08.scriptLocationWhenAvailable");
         }
     }
 

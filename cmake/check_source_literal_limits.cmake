@@ -30,18 +30,19 @@ foreach(_sed_root IN LISTS _sed_literal_roots)
     message(FATAL_ERROR "Literal scan root is not a directory: ${_sed_root}")
   endif()
 
-  file(GLOB_RECURSE _sed_files LIST_DIRECTORIES false
-    "${_sed_root}/*.cpp"
-    "${_sed_root}/*.cc"
-    "${_sed_root}/*.cxx"
-    "${_sed_root}/*.hpp"
-    "${_sed_root}/*.h"
-    "${_sed_root}/*.hh"
-    "${_sed_root}/*.inl"
-    "${_sed_root}/*.ipp")
+  # A separate recursive glob per extension walks the tree eight times.
+  # Keep GLOB's case-insensitive extension match on Windows and macOS.
+  file(GLOB_RECURSE _sed_files LIST_DIRECTORIES false "${_sed_root}/*")
   list(SORT _sed_files)
 
   foreach(_sed_file IN LISTS _sed_files)
+    set(_sed_name "${_sed_file}")
+    if(CMAKE_HOST_WIN32 OR CMAKE_HOST_APPLE)
+      string(TOLOWER "${_sed_name}" _sed_name)
+    endif()
+    if(NOT _sed_name MATCHES [=[\.(cpp|cc|cxx|hpp|h|hh|inl|ipp)$]=])
+      continue()
+    endif()
     math(EXPR _sed_literal_file_count "${_sed_literal_file_count} + 1")
     file(READ "${_sed_file}" _sed_content)
     string(REPLACE "\r\n" "\n" _sed_content "${_sed_content}")

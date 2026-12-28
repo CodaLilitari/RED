@@ -108,6 +108,24 @@ endif()
 # Every root is scanned: a clean first root cannot hide a later violation.
 run_check(multiple_roots FALSE "${ROOT}/limit|${ROOT}/oversize")
 
+# Cover every supported suffix, trailing suffixes and platform case rules.
+file(MAKE_DIRECTORY "${ROOT}/types/a.cpp")
+foreach(_suffix IN ITEMS cpp cc cxx hpp h hh inl ipp)
+  write_raw_piece_file("${ROOT}/types/a.cpp/example.${_suffix}" "" 4 "\n")
+endforeach()
+write_raw_piece_file("${ROOT}/types/ignored.cpp.bak" "" 16381 "\n")
+write_raw_piece_file("${ROOT}/types/ignored.hx" "" 16381 "\n")
+write_raw_piece_file("${ROOT}/types/mixed.HpP" "" 4 "\n")
+run_check(extensions TRUE "${ROOT}/types")
+if(CMAKE_HOST_WIN32 OR CMAKE_HOST_APPLE)
+  set(_expected 9)
+else()
+  set(_expected 8)
+endif()
+if(NOT LAST_CHECK_OUTPUT MATCHES "${_expected} raw string pieces in ${_expected} files")
+  message(FATAL_ERROR "unexpected literal scan coverage:\n${LAST_CHECK_OUTPUT}")
+endif()
+
 run_check(missing_root FALSE "${ROOT}/does-not-exist")
 
 file(REMOVE_RECURSE "${SED_LITERAL_TEST_ROOT}")

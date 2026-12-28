@@ -252,6 +252,34 @@ void runCogSchemaTests()
         check(!schema.isComplete(), "CogSchema.A06.incomplete");
     }
 
+    // A code line contributes source bytes, but only a declaration can
+    // retain one whole diagnostic per modifier.
+    {
+        using sed::assets::cogSchemaInspectionCost;
+        const std::string header = "# lamp\n\xEF\xBB\xBF  SyMbOlS // inputs\r\nsector room\n";
+        const std::string end = "  EnD # arguments\r\n";
+        std::string wide = "int value";
+        for ( int i = 0; i < 1700; ++i ) wide += " q";
+        const auto declaration = cogSchemaInspectionCost(header + wide + "\n" + end);
+        const auto body = header + end + "code\n" + wide + "\nend\n";
+        const auto code = cogSchemaInspectionCost(body);
+        check(declaration && code && *code >= body.size() && *declaration > *code * 2,
+            "CogSchema.budget.chargeDeclarationExpansionOnlyInSymbols");
+        const auto quoted = cogSchemaInspectionCost(header + "int n desc=\"end # //\"\n" + wide + "\n" + end);
+        check(quoted && declaration && *quoted >= *declaration, "CogSchema.budget.noEarlyEndInQuotes");
+        const auto missingEnd = cogSchemaInspectionCost(header + "code\n" + wide + "\n");
+        check(missingEnd && declaration && *missingEnd > *declaration / 2, "CogSchema.budget.unterminatedSymbols");
+        const auto duplicate = sed::assets::parseCogSchema("fixture.cog", body + "SYMBOLS#second\n");
+        check(hasDiagnostic(duplicate, "multipleSymbolBlocks"), "CogSchema.budget.scanPastFirstEnd");
+        // The single-script admission limits still apply to the complete source.
+        wide.append(2000, 'x');
+        check(!cogSchemaInspectionCost(header + wide) && !cogSchemaInspectionCost(header + end + wide),
+            "CogSchema.budget.wideSourceLimit");
+        check(cogSchemaInspectionCost(std::string(4096, '\n')) && !cogSchemaInspectionCost(std::string(4097, '\n')),
+            "CogSchema.budget.physicalLineLimit");
+        check(!cogSchemaInspectionCost(std::string(256u * 1024u + 1, ' ')), "CogSchema.budget.sourceByteLimit");
+    }
+
     // Schema-inspection budget: oversized captured text is a diagnostic,
     // not an exception and never a complete schema.
     {

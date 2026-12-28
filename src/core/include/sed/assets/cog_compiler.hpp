@@ -104,7 +104,10 @@ struct CogCompileResult
      * The compiled code, as the engine lays it out, with a final return. A
      * global symbol (a verb, message or global variable) is encoded as
      * 0x100 plus its position in RED's registry, which is not necessarily
-     * the engine's own numbering.
+     * the engine's own numbering. For ijim, a pushvector operand can
+     * also hold 0x7fc10000 plus a script-local scalar's index in RED's
+     * table. The listing shows its name. Treat these operands as words
+     * until the component kind is known.
      */
     std::vector<std::int32_t> code{};
     /** A readable listing of `code`. */
