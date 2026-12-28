@@ -80,6 +80,10 @@ void addValues(Json& row, const sed::level::CogLinkInstance& instance)
         problem.set("line", issue->line ? Json::makeNumber(*issue->line) : Json{});
         problem.set("total", count(issue->total));
         row.set("schemaIssue", std::move(problem));
+        if ( instance.positionalOnly() )
+        {
+            row.set("positionalOnly", Json::makeBool(true));
+        }
     }
 }
 
@@ -152,6 +156,7 @@ Json cogLinksReceipt(const sed::level::PlacedCogLinks& report, const CogLinksQue
     result.set("inputSha256", Json::makeString(query.inputSha256));
     result.set("placedCogs", count(report.placedCogs));
     result.set("typedInstances", count(report.typedInstances));
+    result.set("positionalOnlyInstances", count(report.positionalOnlyInstances));
     result.set("resolvedReferences", count(report.resolvedReferences));
     result.set("invalidReferences", count(report.invalidReferences));
     result.set("uncheckedReferences", count(report.uncheckedReferences));

@@ -782,6 +782,14 @@ version 2 or 3. Both validation and link inspection use the same [schema cost](h
 MCP applies the same read policy to the source and every archive before dispatch. See the
 [request and limits](agent_workflow.md#audit-all-placed-cog-links).
 
+The [schema reader](../src/core/src/assets/cog_schema.cpp) preserves declaration order and every
+diagnostic. Only Indy can consume `indyPositionalOnly` layouts. These require a bounded, framed
+header, known declaration forms, matching script name and exact public argument count. Position
+includes non-reference values and skips local declarations and messages. Repeated names keep their
+own indices and link modifiers. `describeBindings`, validation and graph inspection agree on this
+read-only subset. `isComplete()` and `resolveCogParameters` remain strict. The simulator binds by
+name and omits these rows. See [the supported cases](indy.md#read-an-indy-placement-by-position).
+
 The placed-COG map inspector consumes the typed rows from a single instance's binding description.
 It uses the resolved sector/local surface addresses and keeps null slots visible by name. The viewport draws
 temporary outlines and labels separately from document selection. A selection or history change invalidates the snapshot.

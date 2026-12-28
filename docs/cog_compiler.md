@@ -107,9 +107,11 @@ hex digits produces `maskUnreadable`. RED keeps the previous mask, initially
 `0x401`. Both [OpenJedaii](https://github.com/CodaLilitari/OpenJedaii/blob/773fb601ba67501962e37e2d55e83ca5ed0ff946/src/Cog/sithCogParse.c#L895-L925)
 and the [Indy module](https://github.com/seelenkuchen/Jones3DEX/blob/989d5546cf05f5151c3e00855424035fc039ca18/Libs/sith/Cog/sithCogParse.c#L806-L843)
 scan the number into an initialized field. In one Indy script with a bare `mask`, the module
-registered the Thing with mask `0x401`. The separate [placement check](indy.md#audit-placed-scripts)
-still flags the malformed declaration and leaves its references untyped. Check the target engine
-for actual delivery. The DroidWorks profile uses the shared compiler rule.
+registered the Thing with mask `0x401`. The [placement check](indy.md#read-an-indy-placement-by-position)
+retains the declaration warning. With a verified Indy layout and an exact argument count it
+can inspect a bare `mask` by position. Empty or malformed `mask=` values still prevent this
+fallback. Check the target engine for actual delivery. The DroidWorks profile uses the shared
+compiler rule.
 
 ### Disc script checks
 

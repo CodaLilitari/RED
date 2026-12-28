@@ -595,6 +595,18 @@ void cogLinkRoutes(const fs::path& outside)
     check(issue && stringField(*issue, "code") == "unknownModifier" && issue->find("line")
         && issue->find("line")->number == 2 && issue->find("total") && issue->find("total")->number == 1,
         "MCP explains an incomplete script without returning inferred references");
+    const std::string positions =
+        "symbols\ncog peer\nint PEER local\nmessage startup\nend\ncode\nstartup: return;\nend\n";
+    writeFile(g_workspace / "positions.gob", sed::assets::buildGobBytes({ { "cog/relay.cog", positions } }));
+    auto positional = indyRequest;
+    positional.object.at("resourceArchives").array.front() = bound("positions.gob");
+    const auto ordered = call("sed_cog_links", requestArgs("mission.ndy", positional));
+    check(ordered.find("positionalOnlyInstances") && ordered.find("positionalOnlyInstances")->number == 1
+        && ordered.find("typedInstances") && ordered.find("typedInstances")->number == 1
+        && ordered.find("resolvedReferences") && ordered.find("resolvedReferences")->number == 1
+        && sed_agent::toJsonString(ordered).find("\"positionalOnly\":true") != std::string::npos
+        && sed_agent::readFileBytes(g_workspace / "mission.ndy") == ndy,
+        "MCP reports positional Indy bindings and preserves the NDY");
     writeFile(g_workspace / "classic.ndy", level);
     const auto wrong = call("sed_cog_links", requestArgs("classic.ndy", arguments.object.at("request")), true);
     check(wrong.find("exitCode") && wrong.find("exitCode")->number == 3,

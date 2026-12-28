@@ -6755,6 +6755,7 @@ Json cmdBindings(const std::vector<std::string>& args)
         else r.set("eventLinkCandidate", Json{});
         if (row.symbol)
         {
+            if (description.positionalOnly) r.set("line", Json::makeNumber(static_cast<double>(row.symbol->lineNumber)));
             Json mods = Json::makeObject();
             mods.set("noLink", Json::makeBool(row.symbol->noLink));
             if (row.symbol->explicitLinkId) mods.set("explicitLinkId", Json::makeNumber(static_cast<double>(*row.symbol->explicitLinkId)));
@@ -6778,6 +6779,7 @@ Json cmdBindings(const std::vector<std::string>& args)
     out.set("script", Json::makeString(description.scriptName));
     out.set("scriptStatus", Json::makeString(std::string(sed::level::cogScriptStatusName(description.scriptStatus))));
     out.set("schemaComplete", Json::makeBool(description.schemaComplete));
+    if (description.positionalOnly) out.set("positionalOnly", Json::makeBool(true));
     out.set("assetNotices", matAssetNotices(set));
     if (schema)
     {
@@ -15494,29 +15496,8 @@ Json cmdCogRun(const std::vector<std::string>& args)
                 || placed->number >= static_cast<double>(doc->level.cogs.size()))
                 fail(kExitInput, "cog-run placedCog is out of range for this level");
             const sed::assets::CogSchema schema = sed::assets::parseCogSchema(name, script.bytes);
-            const auto description = sed::level::describeBindings(doc->level, static_cast<std::int32_t>(placed->number), &schema);
-            std::vector<std::int32_t> surfaceBase(doc->level.sectors.size() + 1, 0);
-            for (std::size_t s = 0; s < doc->level.sectors.size(); ++s)
-                surfaceBase[s + 1] = surfaceBase[s] + static_cast<std::int32_t>(doc->level.sectors[s].surfaces.size());
-            for (const auto& row : description.rows)
-            {
-                if (!row.symbolName) continue;
-                sed::assets::CogRuntimeBinding b;
-                b.symbol = lower(*row.symbolName);
-                if (row.target.sectorIndex && row.target.surfaceIndex && *row.target.sectorIndex >= 0
-                    && static_cast<std::size_t>(*row.target.sectorIndex) < doc->level.sectors.size())
-                    b.value = sed::assets::CogRuntimeValue::ofInt(surfaceBase[static_cast<std::size_t>(*row.target.sectorIndex)] + *row.target.surfaceIndex);
-                else if (row.target.index)
-                    b.value = sed::assets::CogRuntimeValue::ofInt(*row.target.index);
-                else if (row.rawValue)
-                {
-                    b.value.type = sed::assets::CogRuntimeValue::Type::String;
-                    b.value.text = *row.rawValue;
-                }
-                else
-                    continue;
-                bindings.push_back(std::move(b));
-            }
+            bindings = sed::level::placedCogRuntimeBindings(
+                doc->level, static_cast<std::int32_t>(placed->number), schema);
         }
         if (const Json* explicitBindings = entry.find("bindings"))
         {

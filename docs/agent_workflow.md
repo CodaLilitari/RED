@@ -341,7 +341,7 @@ the declared link ID and mask. A COG-to-COG parameter records a reference even i
 Each instance counts its known incoming and outgoing placed COG references across all pages, including
 repeated parameters. Zero counts leave runtime message reachability open.
 
-For an `incomplete` instance, `schemaIssue` gives the first diagnostic's `code`, its one-based
+For an instance with diagnostics, `schemaIssue` gives the first diagnostic's `code`, its one-based
 `line` in the script (null for a file-wide finding) and `total` diagnostics for this script.
 Use `bindings` or `sed_bindings` with the same `inputSha256`, `resourceArchives`, the instance's
 zero-based `cog` index and its `scriptSha256` as `expectedScriptSha256` to see the full list.
@@ -352,8 +352,16 @@ COG and unknown surface identity have separate statuses. Invalid means the value
 binding check. Its editing history is unknown. Non-ASCII bytes in record text use the reversible
 `ascii-byte-escape-v1` convention. Raw parameter previews retain up to 128 bytes and flag truncation.
 
-`typedInstances` measures coverage of the placement schema. Missing/ambiguous or incomplete scripts
-and count mismatches contribute zero guessed binding edges. A complete script header can still
+`typedInstances` counts placements with a known layout and an exact argument count.
+`positionalOnlyInstances` counts the [read-only Indy subset](indy.md#read-an-indy-placement-by-position)
+on every page. These instances have `status: "typed"`, `positionalOnly: true` and a `schemaIssue`.
+Use the pair (`cog`, `parameter`) as the binding key. A name can repeat. In `bindings` the same
+slot has `parameterIndex` and a one-based `line`. The response keeps `scriptStatus: "incomplete"`,
+`schemaComplete: false` and `parameterCountMatches: true`. Require a complete schema and an exact
+count for named edits. The simulator omits bindings from these read-only layouts.
+
+Missing, ambiguous and unrecognized scripts and count mismatches contribute no binding edges.
+A complete script header can still
 declare messages for a mismatched placement. Message declarations do not establish a compiled handler
 or invocation. Timers, engine events, code-level sends, dynamic references, class/static COGs and
 multiplayer delivery remain unverified. Use `cog-compile` to examine code or `cog-run` for a specified

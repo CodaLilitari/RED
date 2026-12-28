@@ -85,6 +85,9 @@ struct CogSchema
     bool hasSymbolsBlock{ false };
     bool hasSymbolsEnd{ false };
     std::vector<CogSchemaDiagnostic> diagnostics{};
+    // Recognized noncanonical Indy header. Read-only consumers must also
+    // check the game, script identity and exact public argument count.
+    bool indyPositionalOnly{ false };
 
     bool isComplete() const noexcept
     {

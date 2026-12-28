@@ -233,6 +233,11 @@ A skipped schema sets
 affected placement. Later, smaller schemas can still fit. Compilation uses its own allowance and can still
 report a verdict for a script whose positional check was skipped.
 
+An `indyPositionalOnly` warning means the [Indy layout](indy.md#read-an-indy-placement-by-position)
+matched by position. RED checked the references, including their bounds. A separate index error still
+requires attention. Use the zero-based COG and parameter indices and the one-based script line to
+distinguish repeated names. Named rebinding requires a complete schema.
+
 A `checked` reference pass can still find placements it cannot bind. A `missingScript`, `incompleteCogSchema`,
 `scriptNameMismatch` or `parameterCountMismatch` issue explains why an instance's raw positional values could
 not be checked. A count mismatch reports both counts. In particular, an omitted trailing value can use an engine

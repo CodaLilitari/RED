@@ -438,6 +438,33 @@ bool eventLinkCandidate(const assets::CogSymbol& symbol, const CogBindingTarget&
         && symbol.effectiveLinkId >= 0 && symbol.effectiveMask != 0u;
 }
 
+// Used only for inspection. A write still needs resolveCogParameters and
+// a complete authoring schema, even if a positional audit succeeded.
+bool indyPositions(const Level& level, const assets::CogSchema* schema)
+{
+    return level.kind == ProjectType::IJIM && schema && schema->indyPositionalOnly
+        && !schema->diagnostics.empty();
+}
+
+std::optional<std::vector<CogParameterDefinition>> exactParameters(
+    const Cog& cog, const assets::CogSchema& schema)
+{
+    const std::vector<const assets::CogSymbol*> levelValues = schema.levelValues();
+    if ( levelValues.size() != cog.values.size() )
+    {
+        return std::nullopt;
+    }
+
+    std::vector<CogParameterDefinition> parameters{};
+    parameters.reserve(levelValues.size());
+    for ( const assets::CogSymbol* symbol : levelValues )
+    {
+        parameters.push_back(CogParameterDefinition{
+            symbol->name, cogReferenceKindForSymbol(symbol->kind) });
+    }
+    return parameters;
+}
+
 struct LinkScript
 {
     CogLinkInstance instance;
@@ -445,8 +472,8 @@ struct LinkScript
     std::vector<const assets::CogSymbol*> parameters;
 };
 
-LinkScript resolveLinkScript(std::string_view name, const std::vector<assets::CogScriptArchive>& archives,
-    std::size_t& schemaBudget)
+LinkScript resolveLinkScript(const Level& level, std::string_view name,
+    const std::vector<assets::CogScriptArchive>& archives, std::size_t& schemaBudget)
 {
     LinkScript script;
     const auto match = assets::findCogScript(name, archives);
@@ -475,14 +502,15 @@ LinkScript resolveLinkScript(std::string_view name, const std::vector<assets::Co
     script.instance.sha256 = cogSchemaSha256Hex(*script.schema);
     script.instance.archiveIndex = match->archiveIndex;
     script.instance.lookupEntry = source.entryName;
-    script.instance.status = script.schema->isComplete() ? "typed" : "incomplete";
+    const bool known = script.schema->isComplete() || indyPositions(level, &*script.schema);
+    script.instance.status = known ? "typed" : "incomplete";
     if ( !script.schema->diagnostics.empty() )
     {
         const auto& first = script.schema->diagnostics.front();
         script.instance.schemaIssue = CogLinkSchemaIssue{
             first.code, first.lineNumber, script.schema->diagnostics.size() };
     }
-    if ( script.schema->isComplete() )
+    if ( known )
     {
         script.parameters = script.schema->levelValues();
         script.instance.expectedParameters = script.parameters.size();
@@ -621,12 +649,14 @@ CogBindingDescription describeBindings(
     description.schemaComplete = description.scriptStatus == CogScriptStatus::complete;
 
     std::vector<const assets::CogSymbol*> levelValues{};
-    if (description.schemaComplete && schema != nullptr)
+    const bool inspectable = description.scriptStatus == CogScriptStatus::incomplete && indyPositions(level, schema);
+    if ( (description.schemaComplete || inspectable) && schema )
     {
         levelValues = schema->levelValues();
         description.expectedParameterCount = static_cast<std::int32_t>(levelValues.size());
         description.parameterCountMatches =
             description.expectedParameterCount == description.actualParameterCount;
+        description.positionalOnly = inspectable && *description.parameterCountMatches;
     }
 
     if (schema != nullptr)
@@ -652,18 +682,19 @@ CogBindingDescription describeBindings(
         description.diagnostics.push_back(assets::CogSchemaDiagnostic{
             "parameterCountMismatch", std::nullopt,
             "The COG has " + std::to_string(description.actualParameterCount)
-                + " values; its complete schema requires "
+                + " values; its parameter layout requires "
                 + std::to_string(*description.expectedParameterCount) + ".",
             std::nullopt });
     }
 
     const SurfaceMap surfaceMap = buildSurfaceMap(level);
     const std::int32_t expected = description.expectedParameterCount.value_or(0);
-    const std::int32_t rowCount = std::max(description.actualParameterCount, expected);
+    const std::int32_t rowCount = inspectable && !description.positionalOnly
+        ? description.actualParameterCount : std::max(description.actualParameterCount, expected);
     description.rows.reserve(static_cast<std::size_t>(rowCount));
     for (std::int32_t i = 0; i < rowCount; ++i)
     {
-        const assets::CogSymbol* symbol = description.schemaComplete
+        const assets::CogSymbol* symbol = (description.schemaComplete || description.positionalOnly)
                 && static_cast<std::size_t>(i) < levelValues.size()
             ? levelValues[static_cast<std::size_t>(i)]
             : nullptr;
@@ -735,7 +766,7 @@ PlacedCogLinks inspectPlacedCogLinks(const Level& level,
                 throw std::length_error("COG link audit exceeds the archive lookup limit");
             }
             lookupBudget -= archiveEntries;
-            script = resolveLinkScript(cog.name, archives, schemaBudget);
+            script = resolveLinkScript(level, cog.name, archives, schemaBudget);
         }
         const std::size_t symbols = script.schema ? script.schema->symbols.size() : 0;
         const auto work = std::max(symbols, cog.values.size());
@@ -760,7 +791,7 @@ PlacedCogLinks inspectPlacedCogLinks(const Level& level,
         {
             result.items.push_back({ i, std::move(instance) });
         }
-        if ( !script.schema || !script.schema->isComplete() )
+        if ( !script.schema || (!typed && !script.schema->isComplete()) )
         {
             continue;
         }
@@ -780,6 +811,10 @@ PlacedCogLinks inspectPlacedCogLinks(const Level& level,
             continue;
         }
         ++result.typedInstances;
+        if ( script.instance.positionalOnly() )
+        {
+            ++result.positionalOnlyInstances;
+        }
         for ( std::size_t p = 0; p < script.parameters.size(); ++p )
         {
             const auto* symbol = script.parameters[p];
@@ -832,21 +867,7 @@ std::optional<std::vector<CogParameterDefinition>> resolveCogParameters(
     {
         return std::nullopt;
     }
-
-    const std::vector<const assets::CogSymbol*> levelValues = schema->levelValues();
-    if (levelValues.size() != cog.values.size())
-    {
-        return std::nullopt;
-    }
-
-    std::vector<CogParameterDefinition> parameters{};
-    parameters.reserve(levelValues.size());
-    for (const assets::CogSymbol* symbol : levelValues)
-    {
-        parameters.push_back(CogParameterDefinition{
-            symbol->name, cogReferenceKindForSymbol(symbol->kind) });
-    }
-    return parameters;
+    return exactParameters(cog, *schema);
 }
 
 std::vector<CogReferenceIssue> checkCogReferences(
@@ -880,12 +901,14 @@ std::vector<CogReferenceIssue> checkCogReferences(
     {
         const Cog& cog = level.cogs[cogIndex];
         const auto* schema = schemaFor(cog);
-        const auto parameters = resolveCogParameters(cog, schema);
+        const auto schemaStatus = scriptStatus(cog, schema);
+        const bool positional = schemaStatus == CogScriptStatus::incomplete && indyPositions(level, schema);
+        const auto parameters = positional ? exactParameters(cog, *schema) : resolveCogParameters(cog, schema);
         if ( !parameters )
         {
             CogReferenceIssue issue;
             issue.cogIndex = static_cast<std::int32_t>(cogIndex);
-            switch ( scriptStatus(cog, schema) )
+            switch ( schemaStatus )
             {
             case CogScriptStatus::missing:
                 issue.code = "missingScript";
@@ -896,18 +919,22 @@ std::vector<CogReferenceIssue> checkCogReferences(
                 issue.message = "The resolved schema names a different COG script";
                 break;
             case CogScriptStatus::incomplete:
-                issue.code = "incompleteCogSchema";
-                issue.message = "COG script schema incomplete";
-                if ( !schema->diagnostics.empty() )
+                if ( !positional )
                 {
-                    const auto& first = schema->diagnostics.front();
-                    issue.message += " (" + first.code + ")";
-                    if ( first.lineNumber )
+                    issue.code = "incompleteCogSchema";
+                    issue.message = "COG script schema incomplete";
+                    if ( !schema->diagnostics.empty() )
                     {
-                        issue.message += " at script line " + std::to_string(*first.lineNumber);
+                        const auto& first = schema->diagnostics.front();
+                        issue.message += " (" + first.code + ")";
+                        if ( first.lineNumber )
+                        {
+                            issue.message += " at script line " + std::to_string(*first.lineNumber);
+                        }
                     }
+                    break;
                 }
-                break;
+                [[fallthrough]];
             case CogScriptStatus::complete:
                 issue.code = "parameterCountMismatch";
                 issue.message = "Placed COG has " + std::to_string(cog.values.size())
@@ -919,6 +946,16 @@ std::vector<CogReferenceIssue> checkCogReferences(
             continue;
         }
 
+        if ( positional )
+        {
+            const auto& issue = schema->diagnostics.front();
+            issues.push_back(CogReferenceIssue{ CogReferenceIssueSeverity::warning,
+                static_cast<std::int32_t>(cogIndex), -1,
+                "Checked Indy references by position only (" + issue.code
+                    + (issue.lineNumber ? " at script line " + std::to_string(*issue.lineNumber) : std::string{})
+                    + "). Resolve declaration problems before editing by name.",
+                "indyPositionalOnly" });
+        }
         for (std::size_t parameterIndex = 0; parameterIndex < parameters->size(); ++parameterIndex)
         {
             const CogParameterDefinition& parameter = (*parameters)[parameterIndex];
@@ -997,7 +1034,8 @@ std::vector<CogReferenceIssue> checkCogReferences(
                     severity,
                     static_cast<std::int32_t>(cogIndex),
                     static_cast<std::int32_t>(parameterIndex),
-                    "COG " + std::to_string(cogIndex) + " parameter " + parameter.name
+                    "COG " + std::to_string(cogIndex) + " parameter "
+                        + (positional ? "#" + std::to_string(parameterIndex) + " " : std::string{}) + parameter.name
                         + ": " + *problem });
             }
         }

@@ -113,6 +113,38 @@ int main(int argc, char** argv)
     if ( rebind->isEnabled() || writes != 0 ) return 6;
     tabs->setCurrentIndex(0);
     if ( !rebind->isEnabled() ) return 7;
+    {
+        auto indy = level;
+        indy.kind = ProjectType::IJIM;
+        const auto repeated = assets::parseCogSchema("door.cog",
+            "symbols\nsurface latch\nthing latch nolink\nint literal = 2\nthing absent\n"
+            "message startup\nend\ncode\nstartup: return;\nend\n");
+        const auto byPosition = level::describeBindings(indy, 0, &repeated);
+        const auto markers = ui::cog::placedCogMapSlots(byPosition);
+        const auto rows = ui::cog::buildPlacedCogRows(byPosition);
+        if ( markers.size() != 3 || rows.size() != 4 || rows[0].label != "#0 latch"
+            || markers[1].name != "#1 latch" || rows[1].typeName != "thing"
+            || ui::cog::placedCogFallbackNote(byPosition).find("Read-only") == std::string::npos )
+        {
+            std::cerr << "Indy positions must identify both occurrences for inspection\n";
+            return 15;
+        }
+        ui::cog::PlacedCogBindingsDialog inspect(byPosition, [&](int, int) {
+            ++writes;
+            return std::optional<level::CogMutationFailure>{};
+        });
+        auto* pages = inspect.findChild<QTabWidget*>();
+        auto* change = inspect.findChild<QPushButton*>("placedCogRebind");
+        auto* mapAction = inspect.findChild<QPushButton*>("placedCogShowMap");
+        auto* wiring = inspect.findChild<QTreeWidget*>("placedCogWiring");
+        if ( !pages || !change || !mapAction || !wiring || !pages->isTabEnabled(1) || !mapAction->isEnabled()
+            || wiring->topLevelItemCount() < 2 || wiring->topLevelItem(1)->childCount() != 2
+            || !wiring->topLevelItem(1)->child(1)->text(0).contains("#1 latch") || change->isEnabled() ) return 16;
+        pages->setCurrentIndex(1);
+        pages->setCurrentIndex(0);
+        change->click();
+        if ( change->isEnabled() || writes != 0 ) return 17;
+    }
     description.parameterCountMatches = false;
     ui::cog::PlacedCogBindingsDialog fallback(description, {});
     if ( !ui::cog::placedCogMapSlots(description).empty()

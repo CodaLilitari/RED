@@ -85,17 +85,35 @@ std::string joinLines(const std::vector<std::int32_t>& lines)
 PlacedCogRowMode placedCogRowMode(
     const level::CogBindingDescription& description) noexcept
 {
-    const bool typed = description.schemaComplete
-        && description.parameterCountMatches.has_value()
-        && *description.parameterCountMatches;
-    return typed ? PlacedCogRowMode::typed
-                 : PlacedCogRowMode::positionalFallback;
+    if ( !description.parameterCountMatches.value_or(false) )
+    {
+        return PlacedCogRowMode::positionalFallback;
+    }
+    if ( description.positionalOnly )
+    {
+        return PlacedCogRowMode::indyReadOnly;
+    }
+    return description.schemaComplete ? PlacedCogRowMode::typed : PlacedCogRowMode::positionalFallback;
+}
+
+std::string placedCogParameterLabel(const level::CogBindingRow& row, const PlacedCogRowMode mode)
+{
+    if ( !row.symbolName || mode == PlacedCogRowMode::positionalFallback )
+    {
+        return "value " + std::to_string(row.parameterIndex);
+    }
+    if ( mode == PlacedCogRowMode::indyReadOnly )
+    {
+        return "#" + std::to_string(row.parameterIndex) + " " + *row.symbolName;
+    }
+    return *row.symbolName;
 }
 
 std::vector<PlacedCogMapSlot> placedCogMapSlots(const level::CogBindingDescription& description)
 {
     std::vector<PlacedCogMapSlot> result;
-    if ( placedCogRowMode(description) == PlacedCogRowMode::typed )
+    const auto mode = placedCogRowMode(description);
+    if ( mode != PlacedCogRowMode::positionalFallback )
     {
         for ( const auto& row : description.rows )
         {
@@ -103,7 +121,7 @@ std::vector<PlacedCogMapSlot> placedCogMapSlots(const level::CogBindingDescripti
             if ( row.symbolName && (row.target.kind == Kind::thing || row.target.kind == Kind::sector
                 || row.target.kind == Kind::surface) )
             {
-                result.push_back({*row.symbolName, row.target});
+                result.push_back({placedCogParameterLabel(row, mode), row.target});
             }
         }
     }
@@ -113,22 +131,17 @@ std::vector<PlacedCogMapSlot> placedCogMapSlots(const level::CogBindingDescripti
 std::vector<PlacedCogRowView> buildPlacedCogRows(
     const level::CogBindingDescription& description)
 {
-    const bool typed =
-        placedCogRowMode(description) == PlacedCogRowMode::typed;
+    const auto mode = placedCogRowMode(description);
     std::vector<PlacedCogRowView> rows{};
     rows.reserve(description.rows.size());
     for (const level::CogBindingRow& row : description.rows)
     {
         PlacedCogRowView view{};
         view.parameterIndex = row.parameterIndex;
-        if (typed && row.symbolName.has_value())
+        view.label = placedCogParameterLabel(row, mode);
+        if ( mode != PlacedCogRowMode::positionalFallback && row.symbolName )
         {
-            view.label = *row.symbolName;
             view.typeName = std::string(symbolKindName(row.symbolKind));
-        }
-        else
-        {
-            view.label = "value " + std::to_string(row.parameterIndex);
         }
         view.rawValue = row.rawValue.value_or(std::string{});
         view.targetText = std::string(targetStatusName(row.target.status));
@@ -169,7 +182,22 @@ std::vector<PlacedCogRowView> buildPlacedCogRows(
 std::string placedCogFallbackNote(
     const level::CogBindingDescription& description)
 {
-    if (placedCogRowMode(description) == PlacedCogRowMode::typed)
+    const auto mode = placedCogRowMode(description);
+    if ( mode == PlacedCogRowMode::indyReadOnly )
+    {
+        std::string note = "Read-only Indy parameters in declaration order. Rebinding by name is disabled.";
+        if ( !description.diagnostics.empty() )
+        {
+            const auto& issue = description.diagnostics.front();
+            note += " " + issue.code;
+            if ( issue.lineNumber )
+            {
+                note += " at script line " + std::to_string(*issue.lineNumber);
+            }
+        }
+        return note;
+    }
+    if ( mode == PlacedCogRowMode::typed )
     {
         return {};
     }

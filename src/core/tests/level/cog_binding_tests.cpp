@@ -7,6 +7,7 @@
 #include "sed/assets/tpl.hpp"
 #include "sed/level/cog_bindings.hpp"
 #include "sed/level/cog_links.hpp"
+#include "sed/level/gameplay_assistants.hpp"
 
 #include <initializer_list>
 #include <optional>
@@ -139,6 +140,108 @@ void runCogBindingTests()
         level.cogs.resize(level::kMaxCogsForAppendClosure + 1);
         checkThrowsWithMessage([&] { (void)level::inspectPlacedCogLinks(level, archives, 99999, 1); },
             "COG link audit exceeds the placed-instance or page limit", "CogLinks.pageCannotBypassWorkBudget");
+    }
+
+    // Indy consumes parameters by declaration order even when names collide.
+    // A read-only audit must not grant the corresponding named write.
+    {
+        const std::string text =
+            "symbols\nmessage startup\nthing latch linkid=4\nTHING Latch mask nolink\n"
+            "int step = 2\nsound hint=\nfloat scratch =0 local\n"
+            "sector room desc=first room, last room\nsurface floor mask=800 mask\ncog buddy\n"
+            "end\ncode\nstartup: return;\nend\n";
+        const std::vector<assets::CogScriptArchive> archives{ { { "cog/fixture.cog", text } } };
+        const auto schema = assets::parseCogSchema("fixture.cog", text);
+        auto mission = makeBindingLevel(makeCog("fixture.cog", { "0", "1", "7", "-1", "0", "2", "1" }));
+        const auto original = rawTexts(mission.cogs[0]);
+        for ( const auto target : { ProjectType::JKDF2, ProjectType::MOTS, ProjectType::DroidWorks } )
+        {
+            mission.kind = target;
+            check(level::inspectPlacedCogLinks(mission, archives, 0, 32).typedInstances == 0
+                    && !level::describeBindings(mission, 0, &schema).rows[0].symbol,
+                "CogLinks.indyRulesStayInIndy");
+        }
+
+        mission.kind = ProjectType::IJIM;
+        const auto graph = level::inspectPlacedCogLinks(mission, archives, 0, 32);
+        const auto* first = std::get_if<level::CogLinkInstance>(&graph.items.front().value);
+        check(graph.typedInstances == 1 && graph.positionalOnlyInstances == 1
+                && graph.resolvedReferences == 5 && graph.candidateEventLinks == 3
+                && graph.total == 8 && first && first->positionalOnly() && first->status == "typed"
+                && first->schemaIssue
+                && first->schemaIssue->code == "unknownModifier" && first->schemaIssue->line == 4
+                && first->knownOutgoingCogReferences == 1 && first->expectedParameters == 7,
+            "CogLinks.indyPositionsIncludeBothDuplicatesAndKeepDiagnostics");
+        const auto page = level::inspectPlacedCogLinks(mission, archives, 3, 1);
+        const auto* latch = page.items.empty() ? nullptr : std::get_if<level::CogLinkParameter>(&page.items.front().value);
+        check(latch && latch->parameter == 1 && latch->line == 4 && latch->target.index == 1
+                && latch->linkId == -1 && latch->mask == 0x401 && !latch->eventCandidate,
+            "CogLinks.indySecondOccurrenceCanBeOnAnotherPage");
+        const auto desc = level::describeBindings(mission, 0, &schema);
+        check(!schema.isComplete() && !desc.schemaComplete && desc.positionalOnly
+                && desc.scriptStatus == level::CogScriptStatus::incomplete
+                && desc.parameterCountMatches.value_or(false) && desc.rows.size() == 7
+                && desc.rows[2].symbolKind == CogSchemaSymbolKind::int_ && desc.rows[2].rawValue == "7"
+                && desc.rows[3].symbolKind == CogSchemaSymbolKind::sound && desc.rows[4].symbolName == "room"
+                && desc.rows[5].symbol && desc.rows[5].symbol->effectiveMask == 0x800
+                && hasDiagnosticCode(desc, "duplicateSymbol") && hasDiagnosticCode(desc, "unsupportedDeclaration")
+                && hasDiagnosticCode(desc, "unknownModifier"),
+            "CogBindings.indyInspectsWithoutInventingDefaults");
+        const auto rebind = level::prepareRebindCogReference(mission, 0, 0, "latch", CogSchemaSymbolKind::thing, 1, &schema);
+        check(!level::resolveCogParameters(mission.cogs[0], &schema) && !rebind.ok()
+                && rebind.failure->code == "incompleteCogSchema" && rawTexts(mission.cogs[0]) == original,
+            "CogBindings.indyAmbiguousSymbolsStayReadOnly");
+        check(level::placedCogRuntimeBindings(mission, 0, schema).empty(),
+            "CogBindings.indyDoesNotCollapsePositionsIntoRuntimeNames");
+
+        mission.cogs.resize(1);
+        mission.cogs[0].values.front() = rawParam("99", 0);
+        const auto issues = level::checkCogReferences(mission, [&](std::string_view) { return schema; });
+        check(issues.size() == 3 && issues[0].code == "indyPositionalOnly"
+                && issues[0].severity == level::CogReferenceIssueSeverity::warning
+                && issues[1].severity == level::CogReferenceIssueSeverity::error && issues[1].parameterIndex == 0
+                && issues[1].message.find("parameter #0 latch") != std::string::npos
+                && issues[2].severity == level::CogReferenceIssueSeverity::warning && issues[2].parameterIndex == 6
+                && issues[2].message.find("unplaced/runtime COG") != std::string::npos,
+            "CogBindings.indyChecksBadIndexDespiteLayoutWarning");
+        mission.cogs[0].values.pop_back();
+        const auto shortRow = level::describeBindings(mission, 0, &schema);
+        const auto shortGraph = level::inspectPlacedCogLinks(mission, archives, 0, 32);
+        const auto mismatch = level::checkCogReferences(mission, [&](std::string_view) { return schema; });
+        check(mismatch.size() == 1 && mismatch[0].code == "parameterCountMismatch"
+                && !shortRow.rows[0].symbol && !shortRow.positionalOnly && shortGraph.typedInstances == 0
+                && shortGraph.positionalOnlyInstances == 0 && shortGraph.invalidReferences == 0,
+            "CogBindings.indyRejectsOmittedArguments");
+    }
+
+    {
+        auto mission = makeBindingLevel(makeCog("fixture.cog", { "0" }));
+        mission.kind = ProjectType::IJIM;
+        const std::string body = "\nend\ncode\nstartup: return;\nend\n";
+        for ( const auto& bad : { "thing item typo", "thing item linkid=2.5", "thing item mask=xyz",
+                 "thing item local=1", "thing item=", "thing item desc=foo linked=1", "thing item = 0",
+                 "thing item desc=foo bar // local", "thing item mask extra", "int key = xyz",
+                 "thing item mask\nthing hidden local//note", "thing item//note\nint flag = 2 local",
+                 "thing item mask\n\rint flag = 2 local",
+                 "int key = 3 extra", "thing item mask\nunknown bad", "thing item mask\nsymbols" } )
+        {
+            const auto schema = assets::parseCogSchema("fixture.cog", std::string("symbols\n") + bad + body);
+            const auto desc = level::describeBindings(mission, 0, &schema);
+            check(!schema.isComplete() && !desc.rows[0].symbol, "CogBindings.indyRejectsOtherSyntax");
+        }
+        std::string prefix = "flags=0x10\r\n# Header\r\nsymbols\r\nthing item mask // text";
+        const auto ordinary = assets::parseCogSchema("fixture.cog", prefix + "\r\nend\r\ncode\r\nend\r\n");
+        check(level::describeBindings(mission, 0, &ordinary).positionalOnly,
+            "CogBindings.indyAllowsCrLfAndInertNotes");
+        for ( int i = 0; i < 508; ++i ) prefix += " x";
+        const auto overflow = assets::parseCogSchema("fixture.cog", prefix + body);
+        check(!level::describeBindings(mission, 0, &overflow).positionalOnly,
+            "CogBindings.indyCountsAllNativeTokensIncludingNotes");
+        std::string declarations = "symbols\nthing item mask";
+        for ( int i = 0; i < 256; ++i ) declarations += "\nint unused local";
+        const auto excessive = assets::parseCogSchema("fixture.cog", declarations + body);
+        check(!level::describeBindings(mission, 0, &excessive).positionalOnly,
+            "CogBindings.indyEnforcesSymbolCapacity");
     }
 
     // A temple-sized level with short declarations and long script bodies.

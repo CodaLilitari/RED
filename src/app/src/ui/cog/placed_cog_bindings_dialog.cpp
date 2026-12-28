@@ -33,6 +33,7 @@ PlacedCogBindingsDialog::PlacedCogBindingsDialog(
 
     auto* root = new QVBoxLayout(this);
     noteLabel_ = new QLabel(this);
+    noteLabel_->setWordWrap(true);
     root->addWidget(noteLabel_);
 
     auto* semantics = new QLabel(
@@ -57,7 +58,9 @@ PlacedCogBindingsDialog::PlacedCogBindingsDialog(
     tree->setObjectName("placedCogWiring");
     tree->setHeaderLabel(tr("Selected COG %1: %2 (static wiring only)")
         .arg(description_.cogIndex).arg(QString::fromStdString(description_.scriptName)));
-    if ( placedCogRowMode(description_) == PlacedCogRowMode::typed )
+    const auto mode = placedCogRowMode(description_);
+    const bool inspectable = mode != PlacedCogRowMode::positionalFallback;
+    if ( inspectable )
     {
         auto* incoming = new QTreeWidgetItem(tree, {tr("Possible event senders to this COG")});
         auto* outgoing = new QTreeWidgetItem(tree, {tr("Thing and surface parameters bound by this COG")});
@@ -74,7 +77,7 @@ PlacedCogBindingsDialog::PlacedCogBindingsDialog(
                 continue;
             }
             const QString label = QStringLiteral("%1: %2 %3")
-                .arg(QString::fromStdString(*row.symbolName))
+                .arg(QString::fromStdString(placedCogParameterLabel(row, mode)))
                 .arg(QString::fromStdString(std::string(level::cogReferenceKindName(row.target.kind))))
                 .arg(*row.target.index);
             if ( row.eventLinkCandidate.value_or(false) )
@@ -95,7 +98,7 @@ PlacedCogBindingsDialog::PlacedCogBindingsDialog(
         tree->expandAll();
     }
     tabs->addTab(tree, tr("Wiring"));
-    tabs->setTabEnabled(1, placedCogRowMode(description_) == PlacedCogRowMode::typed);
+    tabs->setTabEnabled(1, inspectable);
     root->addWidget(tabs);
 
     auto* rebindRow = new QHBoxLayout();
@@ -124,7 +127,7 @@ PlacedCogBindingsDialog::PlacedCogBindingsDialog(
 
     connect(rebindButton_, &QPushButton::clicked, this, [this]()
         {
-            if (!rebindHandler_ || !table_)
+            if (!rebindHandler_ || !table_ || placedCogRowMode(description_) != PlacedCogRowMode::typed)
             {
                 return;
             }

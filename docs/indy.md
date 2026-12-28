@@ -66,21 +66,45 @@ $request = @{
 } | ConvertTo-Json -Depth 5 -Compress
 $audit = $request | red-agent cog-links $level - | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or !$audit.ok) { throw $audit.error }
-$audit | Select-Object placedCogs, typedInstances, resolvedReferences, invalidReferences, candidateEventLinks
+$audit | Select-Object placedCogs, typedInstances, positionalOnlyInstances, resolvedReferences, invalidReferences, candidateEventLinks
 $report = $request | red-agent validate $level - | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or !$report.ok) { throw $report.error }
 $report | Select-Object valid, cogReferenceStatus, cogCompileStatus, cogCompileSummary
-$report.issues | Where-Object { $_.code -in 'incompleteCogSchema', 'parameterCountMismatch', 'cogSchemaBudgetExceeded' }
+$report.issues | Where-Object { $_.code -in 'indyPositionalOnly', 'incompleteCogSchema', 'parameterCountMismatch', 'cogSchemaBudgetExceeded' }
 ~~~
 
 The MCP equivalents are [`sed_cog_links`](agent_workflow.md#audit-all-placed-cog-links) and
 [`sed_diagnose`](headless_validation.md#placed-cog-scripts). Pass the level as `path` and the
 object above as `request`. Each graph page reports counts for the whole level. Use `nextOffset`
 for more rows. Compare `typedInstances` with `placedCogs` even when `invalidReferences` is zero.
-An incomplete instance's `schemaIssue` identifies the first declaration problem and its line,
-when known. Request `bindings` with the zero-based `cog` index and the same archive list for
-all the declaration issues. Check the [compiler listing](cog_compiler.md#indy-vectors-in-code)
-when a color or direction looks wrong.
+An instance's `schemaIssue` identifies the first declaration problem and its line, when known.
+Use `bindings` with the zero-based `cog` index and the same archives for every diagnostic.
+Check the [compiler listing](cog_compiler.md#indy-vectors-in-code) when a color or direction
+looks wrong.
+
+### Read an Indy placement by position
+
+Some scripts declare the same name twice. The loader allocates a separate slot for each
+[reference declaration](https://github.com/seelenkuchen/Jones3DEX/blob/989d5546cf05f5151c3e00855424035fc039ca18/Libs/sith/Cog/sithCogParse.c#L781-L852).
+Skip locals and messages, then count all public parameters from zero, including sounds and
+numbers. A repeated name can identify two different targets. For example, a Thing index of
+`0` is a real target even if another parameter with the same name is `-1` (unbound).
+
+RED labels these slots by number in **Tools > COG Bindings (selected COG)**, **Wiring**
+and **Show bindings on map**. The inspector keeps rebinding disabled. In agent results,
+`positionalOnlyInstances` is a subset of `typedInstances`. A graph instance with
+`positionalOnly: true` has a checked layout and retains its `schemaIssue`. Use the
+`cog` and `parameter` indices to identify a binding across pages. The detailed `bindings`
+response keeps `schemaComplete: false`, lists each slot's `parameterIndex` and script
+`line`, and returns all diagnostics. Validation reports `indyPositionalOnly` and still
+checks bounds.
+
+The read-only path requires a matching script, a framed header (`symbols`, `end`, `code`)
+and the exact number of arguments. It recognizes duplicate declarations, a separate
+numeric initializer such as `int count = 1`, plain continuations of `desc=`, a bare
+`mask` on a map reference, and an empty sound initializer. The separated number supplies
+no default. Unsupported layouts and short calls stay untyped. Resolve the diagnostics
+before editing by name or passing bindings to a name-based simulation.
 
 A candidate event link needs a resolved Thing, sector or surface, a nonnegative link ID and a nonzero
 mask. The shared `eventLinkSemantics` label describes RED's OpenJKDF2 rules. The Indy module
@@ -214,9 +238,10 @@ python -B $compare --game ./game-links.json --sha256 $run.cogLinks.sha256 --red 
 The comparison checks the game report digest, RED page order and revision, placed slots,
 script names and typed indexed parameters. Exit 0 means the fields matched, 1 reports
 differences, 2 rejects the input, and 3 means some instances could not be typed. Inspect
-`untyped` for the first declaration issue, its line when available and the game's observed
-reference count. Keep the source and export digests with the reports. The comparison cannot
-establish which NDY produced a CND or turn an ambiguous declaration into an editable one.
+`positionalOnly` for compared read-only instances and `untyped` for skipped ones. Each list
+shows up to 32 placements, the reference count and the first declaration issue when available.
+Keep the source and export digests with the reports. A match leaves source provenance and
+permission to edit by name as separate checks.
 
 To check **delivery**, compare `$run.edited.openingCog.messages` (idle) with
 `$run.forward.openingCog.messages` (Up). Confirm the sender, source, link ID and message.
@@ -272,25 +297,38 @@ also compared 1,502,554 original data rows after normalization, excluding discar
 
 For the script audit, each of the 17 NDYs used its own disc archive. The compiler checked 795
 distinct script names counted per map (727 different source digests), with 52 warnings and
-zero compiler errors. There were 1,710 placements. The link audit could type 1,645 of them.
-The first diagnostic for the other 65 was a duplicate declaration in 32 cases, an unknown
-modifier in 31 and an unsupported declaration in two. No script exceeded the inspection budget.
-Geometry findings remain independent of these results.
+zero compiler errors. No script exceeded the inspection budget. All 1,710 placements were
+readable. Of these, 65 placements in 13 missions used read-only inspection across 45 scripts.
+Their first diagnostics were `duplicateSymbol` (32), `unknownModifier` (31) and
+`unsupportedDeclaration` (2). Ten placements repeated a public name. We kept each of the
+18 repeated pairs distinct. Every second occurrence resolved to index zero and registered.
+Geometry findings remain independent of the script audit.
 
-We compared each typed reference against an instrumented Linux build of the
-[OpenJedaii module](https://github.com/CodaLilitari/OpenJedaii/blob/773fb601ba67501962e37e2d55e83ca5ed0ff946/docs/INDY.md#implementation-and-evidence).
-We matched the map, placement, script and parameter index at world opening. All 12,810
-reference types, values, link IDs and masks agreed, including 629 nulls. The game registered
-9,222 links on these placements. Of those, 9,221 had a nonzero mask, matching RED's candidates.
-One Thing had an explicit zero mask. It registered but could never pass the
+We compared RED with the [OpenJedaii module](https://github.com/CodaLilitari/OpenJedaii/blob/6da2066221f956f471001adf36f4a80f51ae376f/docs/INDY.md#implementation-and-evidence)
+at world opening on Linux and Windows. Script names, public parameter counts and all
+13,905 indexed references agreed by mission, placement and parameter. The comparison checked
+target kind and index, link ID, mask, registration and event candidacy.
+
+| Placement layout | Placements | Indexed references | Nulls | Registered | Event candidates |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Complete schema | 1,645 | 12,810 | 629 | 9,222 | 9,221 |
+| Read-only by position | 65 | 1,095 | 8 | 889 | 889 |
+| Total | 1,710 | 13,905 | 637 | 10,111 | 10,110 |
+
+One Thing registered with an explicit zero mask. It could never pass the
 [mask test](https://github.com/seelenkuchen/Jones3DEX/blob/989d5546cf05f5151c3e00855424035fc039ca18/Libs/sith/Cog/sithCog.c#L1565).
-This comparison excludes the 65 untyped placements and additional scripts loaded by the game.
-It does not test event delivery or the original retail executable.
+The game added 547 slots beyond the placements in the NDYs. The table covers opening
+bindings only.
 
-The [opening link report](#compare-a-trigger-with-the-running-game) also captured the 65
-untyped placements. They supplied 1,095 indexed references and 889 registered links.
-The game added 547 further slots beyond the placements in the NDYs. In the Canyonlands
-test, switching `trigger2` to surface 668 changed just one of the 317 indexed references.
+In a separate [handler check](https://github.com/CodaLilitari/OpenJedaii/blob/cb070e8a4468e2e99948997edc850a8f6436862d/docs/INDY.md#placed-cogs-at-world-opening),
+56 of the 65 read-only placements ran a handler in the first three frames. In Solomon's
+Mines, slot 110 received two `boarded` messages. The sender indices matched parameters
+1 and 0, in that order. All nine quiet placements declare only `damaged` and `touched`.
+Testing those interactions requires gameplay beyond these starts. We used OpenJedaii
+for this check. Behavior in the original retail executable remains unverified.
+
+In the Canyonlands test, switching `trigger2` to surface 668 changed just one of the
+317 indexed references.
 Player thing 0 triggered `entered` at 30,907 game milliseconds on both walks. Leaving the
 parameter at -1 produced no link. Linking it to 626 registered the surface, but the same
 walk produced no entry there.

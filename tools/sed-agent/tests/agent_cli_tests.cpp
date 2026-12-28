@@ -1556,6 +1556,26 @@ int main(int argc, char** argv)
             && contains(out, "\"schemaComplete\":false") && contains(out, "\"code\":\"duplicateSymbol\",\"line\":3")
             && contains(out, "\"code\":\"unknownModifier\",\"line\":4"),
             "single-COG binding diagnostics identify all affected script lines");
+        const auto positional = root / "positions.gob";
+        const std::string scriptRows = "symbols\ncog peer\ncog PEER nolink\nint flag = 1 local\n"
+            "message startup\nend\ncode\nstartup: return;\nend\n";
+        check(writeGobV2(positional, { { "cog/mover.cog", scriptRows } }), "Indy ordered fixture written");
+        const std::string ordered = "SECTION: HEADER\nVERSION 3\nEND\n"
+            "SECTION: COGS\nWORLD COGS 1\n0: mover.cog 0 -1\nEND\n";
+        writeFile(ndy, ordered);
+        const auto orderedRequest = "{\"schemaVersion\":1,\"inputSha256\":\"" + sha256HexOf(ordered)
+            + "\",\"resourceArchives\":[" + mount(positional) + "]";
+        check(runAgent({ "cog-links", ndy.string(), "-" }, orderedRequest + "}", out, root) == 0
+            && contains(out, "\"typedInstances\":1") && contains(out, "\"positionalOnlyInstances\":1")
+            && contains(out, "\"positionalOnly\":true") && contains(out, "\"code\":\"duplicateSymbol\"")
+            && contains(out, "\"resolvedReferences\":1") && contains(out, "\"nullReferences\":1")
+            && contains(out, "\"knownIncomingCogReferences\":1") && contains(out, "\"parameter\":1"),
+            "Indy uses positions for duplicate declarations and includes the warning");
+        check(runAgent({ "bindings", ndy.string(), "-" }, orderedRequest + ",\"cog\":0}", out, root) == 0
+            && contains(out, "\"schemaComplete\":false") && contains(out, "\"positionalOnly\":true")
+            && contains(out, "\"parameterCountMatches\":true") && contains(out, "\"symbol\":\"PEER\"")
+            && contains(out, "\"code\":\"unknownModifier\"") && contains(out, "\"code\":\"duplicateSymbol\"")
+            && readFile(ndy) == ordered, "Indy binding detail keeps every diagnostic and the original NDY");
         const auto cnd = root / "mission.cnd";
         writeFile(cnd, text);
         check(runAgent({ "cog-links", cnd.string(), "-" }, base + "}", out, root) == 2,

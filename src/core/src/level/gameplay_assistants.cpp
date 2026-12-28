@@ -855,6 +855,8 @@ std::vector<assets::CogRuntimeBinding> placedCogRuntimeBindings(
     std::vector<assets::CogRuntimeBinding> bindings;
     if (cogIndex < 0 || static_cast<std::size_t>(cogIndex) >= level.cogs.size()) return bindings;
     const CogBindingDescription description = describeBindings(level, cogIndex, &schema);
+    // The simulator binds by name. Never merge distinct Indy slots.
+    if (description.positionalOnly) return bindings;
     std::vector<std::int32_t> surfaceBase(level.sectors.size() + 1, 0);
     for (std::size_t s = 0; s < level.sectors.size(); ++s)
         surfaceBase[s + 1] = surfaceBase[s] + static_cast<std::int32_t>(level.sectors[s].surfaces.size());

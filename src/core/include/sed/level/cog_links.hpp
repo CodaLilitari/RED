@@ -29,6 +29,11 @@ struct CogLinkInstance
     std::size_t actualParameters{};
     std::optional<std::size_t> expectedParameters;
     std::optional<CogLinkSchemaIssue> schemaIssue;
+
+    bool positionalOnly() const noexcept
+    {
+        return status == "typed" && schemaIssue.has_value();
+    }
 };
 
 struct CogLinkMessage
@@ -60,6 +65,8 @@ struct PlacedCogLinks
 {
     std::size_t placedCogs{};
     std::size_t typedInstances{};
+    // Subset inspected by ordinal with retained authoring diagnostics.
+    std::size_t positionalOnlyInstances{};
     std::size_t resolvedReferences{};
     std::size_t invalidReferences{};
     std::size_t uncheckedReferences{};

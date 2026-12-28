@@ -110,6 +110,8 @@ struct CogBindingDescription
     std::string scriptName{};
     CogScriptStatus scriptStatus{ CogScriptStatus::missing };
     bool schemaComplete{ false };
+    // Ordered inspection only. Never use these names for edits or simulation.
+    bool positionalOnly{ false };
     std::int32_t actualParameterCount{};
     std::optional<std::int32_t> expectedParameterCount{};
     std::optional<bool> parameterCountMatches{};
@@ -122,8 +124,11 @@ inline constexpr std::string_view kCogEventLinkSemantics =
     "OpenJKDF2 reference-symbol modifiers; static candidate only, not runtime or multiplayer proof";
 
 /**
- * Describes one placed COG against a captured schema (or none). Rows run
- * to max(actual, expected); missing schemas leave raw values untyped.
+ * Describes one placed COG against a captured schema (or none). Complete
+ * schemas show max(actual, expected) rows. Unresolved placements show
+ * only the raw supplied values.
+ * A recognized Indy layout can supply read-only rows at an exact count.
+ * Their schemaComplete stays false and diagnostics remain available.
  * Surface indices resolve through the retained imported surface map when
  * present, else through current serialized sector-major order. Throws
  * std::out_of_range when `cogIndex` is outside the placed COG list.
@@ -170,8 +175,9 @@ using CogSchemaResolver =
     std::function<std::optional<assets::CogSchema>(std::string_view cogName)>;
 
 /**
- * Read-only COG reference consistency pass. Without a resolvable complete
- * schema and exact count, each placed COG earns a warning naming the
+ * Read-only COG reference consistency pass. A count-exact recognized
+ * Indy layout earns a warning and receives the same index checks as a
+ * complete schema. Otherwise an untyped placement earns a warning naming the
  * unresolved script, incomplete layout, name or count mismatch. Its raw values
  * stay untyped. With a schema, non-decimal references and out-of-range
  * thing/sector/surface indices are errors, while static/unplaced COG references

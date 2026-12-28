@@ -1913,9 +1913,14 @@ coverage. See [the COG compiler](cog_compiler.md) and [placed COG validation](he
 In **COG Bindings (selected COG) > Wiring**, expand the possible event senders and the Thing/surface
 parameters bound by that one COG. A switch surface can appear in both lists. A door declared with
 `nolink` can be a bound target without being a sender. These are separate static relationships, not
-proof that activating the switch moves the door. The view inspects the first 64 parameters of a complete,
-count-matching schema; the Parameters tab retains the full list. It never follows another COG, executes
-code, or rewrites scripts. A successful rebind closes the snapshot; reopen it to inspect the new links.
+proof that activating the switch moves the door. Wiring shows up to 64 parameters when RED knows
+the layout and the argument count matches. The Parameters tab retains the full list. Wiring never
+follows another COG, executes code or rewrites scripts. Reopen the view after a successful rebind.
+
+For a [read-only Indy placement](indy.md#read-an-indy-placement-by-position), the banner identifies
+the declaration problem. Look for the zero-based slot number before the name in Parameters, Wiring
+and on the map. For example, `#0 latch` and `#1 latch` can point to different Things. You can inspect
+both targets. Rebinding stays disabled until the script has an unambiguous schema.
 The [Workbench guide](workbench.md) describes paged exact queries, explicit
 linear/grid/radial placement arrays, and batch UV projection controls.
 Choose **Tools > Model Studio…** to open a classic 3DO 2.1 file or project resource. Select its LOD and source mesh

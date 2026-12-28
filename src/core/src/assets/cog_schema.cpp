@@ -378,6 +378,195 @@ std::optional<CogSymbol> parseSymbol(
     return symbol;
 }
 
+// Jones3D uses a 4096-byte line buffer, at most 512 arguments (including
+// the type and name), and a 256-entry symbol table. Leave room for CR/LF
+// and the loader's terminating bytes.
+constexpr std::size_t kIndyDeclarationBytes = 4092;
+constexpr std::size_t kIndyArguments = 512;
+constexpr std::size_t kIndySymbols = 256;
+
+// A repeated name prevents an unambiguous named edit. At world open the
+// Indy loader still allocates successive declaration slots. Check only
+// spelling variants whose position, locality and link flags we can retain.
+bool indyInspectionDeclaration(const CogSymbol& symbol)
+{
+    using Kind = CogSchemaSymbolKind;
+    if ( !isValidSymbolName(symbol.name) || symbol.rawModifiers.size() > kIndyArguments - 2 )
+    {
+        return false;
+    }
+    if ( const auto& value = symbol.defaultText )
+    {
+        if ( (value->empty() && symbol.kind != Kind::sound) || value->size() >= 64
+            || value->find_first_of(",=") != std::string::npos || symbol.kind == Kind::message )
+        {
+            return false;
+        }
+    }
+
+    bool inDescription = false;
+    const auto& mods = symbol.rawModifiers;
+    for ( std::size_t i = 0; i < mods.size(); ++i )
+    {
+        const std::string_view token = mods[i];
+        if ( i == 0 && !symbol.defaultText && token.starts_with('=')
+            && (symbol.kind == Kind::int_ || symbol.kind == Kind::flex || symbol.kind == Kind::float_) )
+        {
+            // "name = 1" is not "name=1". The loader reads only the name
+            // token for defaults. Never synthesize a value from these words.
+            std::string_view number = token.substr(1);
+            if ( number.empty() && i + 1 < mods.size() )
+            {
+                number = mods[++i];
+            }
+            std::int32_t integer{};
+            if ( symbol.kind == Kind::int_ ? !tryParseIndex(number, integer) : !sed::text::parseDouble(number) )
+            {
+                return false;
+            }
+        }
+        else if ( sed::text::istartsWithAscii(token, "desc=") )
+        {
+            inDescription = token.size() > 5;
+        }
+        else if ( sed::text::iequalsAscii(token, "local") || sed::text::iequalsAscii(token, "nolink")
+            || sed::text::istartsWithAscii(token, "linkid=") || sed::text::istartsWithAscii(token, "mask=") )
+        {
+            // The strict parser already applied these in order. Invalid
+            // numbers rule out the entire inspection path below.
+            inDescription = false;
+        }
+        else if ( sed::text::iequalsAscii(token, "mask") )
+        {
+            // Failed %x conversion preserves the previous mask, initially 0x401.
+            if ( symbol.kind != Kind::thing && symbol.kind != Kind::surface && symbol.kind != Kind::sector )
+            {
+                return false;
+            }
+            inDescription = false;
+        }
+        else if ( !inDescription || token.find_first_not_of(
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") != std::string_view::npos )
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// RED strips // comments. Indy still counts these tokens and examines
+// them for modifiers. Only a separated, inert note can be ignored.
+bool indyNoteIsInert(std::string_view line, std::size_t arguments)
+{
+    const auto comment = line.find("//");
+    if ( comment == std::string_view::npos )
+    {
+        return true;
+    }
+    constexpr std::string_view separators = ", \t\r";
+    if ( comment == 0 || separators.find(line[comment - 1]) == std::string_view::npos )
+    {
+        return false;
+    }
+    auto tail = line.substr(comment);
+    while ( !tail.empty() )
+    {
+        const auto length = tail.find_first_of(separators);
+        const auto token = tail.substr(0, length);
+        const auto key = token.substr(0, token.find('='));
+        if ( ++arguments > kIndyArguments || sed::text::iequalsAscii(key, "local")
+            || sed::text::iequalsAscii(key, "mask") || sed::text::iequalsAscii(key, "linkid")
+            || sed::text::iequalsAscii(key, "nolink") )
+        {
+            return false;
+        }
+        const auto next = tail.find_first_not_of(separators, length);
+        if ( next == std::string_view::npos )
+        {
+            break;
+        }
+        tail.remove_prefix(next);
+    }
+    return true;
+}
+
+bool indyInspectionLayout(const CogSchema& schema)
+{
+    if ( !schema.hasSymbolsBlock || !schema.hasSymbolsEnd || schema.symbols.size() > kIndySymbols
+        || schema.symbols.size() != schema.rawSymbolDeclarations.size() )
+    {
+        return false;
+    }
+    for ( const auto& issue : schema.diagnostics )
+    {
+        if ( issue.code != "duplicateSymbol" && issue.code != "unknownModifier" && issue.code != "unsupportedDeclaration" )
+        {
+            return false;
+        }
+    }
+
+    // Require the module's header framing. A loose symbols fragment is
+    // insufficient. Reject line continuations, quotes and hidden modifiers
+    // that could change the game's token boundaries or public slot order.
+    enum class Part { start, flags, symbols, code };
+    Part part = Part::start;
+    std::size_t index = 0;
+    std::string_view rest = schema.sourceText;
+    while ( !rest.empty() )
+    {
+        const auto end = rest.find('\n');
+        const auto raw = rest.substr(0, end);
+        rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1);
+        if ( raw.size() > kIndyDeclarationBytes || raw.find('\0') != std::string_view::npos )
+        {
+            return false;
+        }
+        const std::string_view line = sed::text::trimView(raw.substr(0, raw.find('#')));
+        if ( raw.starts_with(';') || line.empty() )
+        {
+            continue;
+        }
+        if ( raw.starts_with('\r') || raw.find_first_of("\v\f") != std::string_view::npos )
+        {
+            return false;
+        }
+        if ( part == Part::start && sed::text::istartsWithAscii(line, "flags=")
+            && sed::text::parseHex(line.substr(6)) )
+        {
+            part = Part::flags;
+            continue;
+        }
+        if ( part == Part::start || part == Part::flags )
+        {
+            if ( !sed::text::iequalsAscii(line, "symbols") )
+            {
+                return false;
+            }
+            part = Part::symbols;
+        }
+        else if ( part == Part::code )
+        {
+            return sed::text::iequalsAscii(line, "code") && index == schema.symbols.size();
+        }
+        else if ( sed::text::iequalsAscii(line, "end") )
+        {
+            part = Part::code;
+        }
+        else
+        {
+            if ( index >= schema.symbols.size() || raw != schema.symbols[index].rawDeclaration
+                || line.find_first_of("\"'\\") != std::string_view::npos
+                || !indyInspectionDeclaration(schema.symbols[index])
+                || !indyNoteIsInert(line, schema.symbols[index].rawModifiers.size() + 2) )
+            {
+                return false;
+            }
+            ++index;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 CogType CogSymbol::cogType() const noexcept
@@ -523,6 +712,7 @@ CogSchema parseCogSchema(const std::string_view name, const std::string_view tex
             "missingSymbolsEnd", std::nullopt, "The symbols block has no terminating end.", std::nullopt });
     }
 
+    schema.indyPositionalOnly = !schema.isComplete() && indyInspectionLayout(schema);
     return schema;
 }
 

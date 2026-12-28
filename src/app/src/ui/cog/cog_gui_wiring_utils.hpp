@@ -15,24 +15,26 @@ namespace sed::ui::cog
 {
 
 /**
- * Exact wording shown whenever placed-COG values are edited without a
- * complete, count-exact schema (COG_SLICE_SPEC 3.9). Typed rows are only
- * ever produced from a complete schema; anything else stays positional
- * and is labelled with this text instead of guessed types.
+ * Wording for raw positional editing without a verified layout.
+ * Read-only Indy inspection has its own banner and no typed edits.
  */
 inline constexpr std::string_view kCogPositionalFallbackLabel =
     "editing values positionally without guessed types";
 
-/** Whether one placed COG may show typed rows or must stay positional. */
+/** Only typed mode permits named rebinding. */
 enum class PlacedCogRowMode
 {
     typed,
+    indyReadOnly,
     positionalFallback,
 };
 
 /** Typed rows require a complete schema with an exact parameter count. */
 PlacedCogRowMode placedCogRowMode(
     const level::CogBindingDescription& description) noexcept;
+
+/** Indy inspection names each slot by its zero-based ordinal as well as its symbol. */
+std::string placedCogParameterLabel(const level::CogBindingRow& row, PlacedCogRowMode mode);
 
 struct PlacedCogMapSlot
 {
@@ -47,9 +49,9 @@ std::vector<PlacedCogMapSlot> placedCogMapSlots(const level::CogBindingDescripti
 struct PlacedCogRowView
 {
     std::int32_t parameterIndex{};
-    /** Symbol name in typed mode; `value N` in positional mode. */
+    /** Symbol, ordinal and symbol, or raw value label according to display mode. */
     std::string label{};
-    /** Declared kind spelling in typed mode; empty when untyped. */
+    /** Declared kind spelling when available. */
     std::string typeName{};
     std::string rawValue{};
     /** Resolved target status plus detail; never a guessed reference. */
@@ -64,9 +66,8 @@ std::vector<PlacedCogRowView> buildPlacedCogRows(
     const level::CogBindingDescription& description);
 
 /**
- * Fallback banner for positional mode: the fallback label plus the reason
- * (missing, mismatched, incomplete, or count-mismatched schema). Empty in
- * typed mode.
+ * Read-only inspection notice or the reason for raw positional fallback.
+ * Empty for typed editing.
  */
 std::string placedCogFallbackNote(
     const level::CogBindingDescription& description);
