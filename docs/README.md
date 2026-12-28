@@ -353,7 +353,7 @@ staging, inspect the manifest, extract the package into a clean Windows director
   selection, portal and coverage certificates, residual model packing and target-precision limits.
 - [porting_guide.md](porting_guide.md) - original-editor parity checklist and modernization roadmap.
 - [porting.md](porting.md) - concise compatibility principles used when replacing legacy behavior.
-- [Infernal Machine levels](indy.md) covers normalized UVs, visibility, NDY export and a CND rebuild with Urgon.
+- [Infernal Machine levels](indy.md) covers normalized UVs, visibility, NDY export, CND rebuilding with Urgon and [playtesting in OpenJedaii](indy.md#playtest-a-rebuilt-cnd).
 - [DroidWorks missions](droidworks.md) covers JKL export, placing an existing player and checking a mission in OpenJedaii.
 - [Prism handoff](prism.md#for-agents) covers inspecting a mission material with its colormap before putting an edit into a level.
 - [sed_format.md](sed_format.md) - accessible overview of the native `.sed` format.

@@ -91,6 +91,49 @@ are safe before adding rooms. Set `resolveExportDependencies` to `false` when yo
 export to use the same document-only capacities as a conversion through a native project. This
 keeps the script check active. Review dependency changes independently before packaging.
 
+## Playtest a rebuilt CND
+
+After exporting the NDY, compile a **new** CND with Urgon. Keep the file
+outside the game installation. A texture-only edit can also come from a
+[Prism patch](prism.md#playtest-an-indy-material). Use your own licensed
+game data and a trusted edit.
+
+The [OpenJedaii desktop player](https://github.com/CodaLilitari/OpenJedaii/blob/main/docs/INDY.md)
+can inspect the file directly. To play it, install the optional Indy game module
+beside the player. This is an external test, separate from RED's JKL test action.
+
+For a Canyonlands example, set `$player` to the absolute path of the Windows
+`openjkdf2-64.exe` or Linux `openjkdf2` executable. Set `$game` to the folder
+with all three GOBs and `$edit` to the new CND. Use a clean working directory.
+
+~~~powershell
+$stock = & $player -indy --data $game --inspect --level 00_cyn.cnd --surface 626 --route 72 70 | Out-String | ConvertFrom-Json
+$trial = & $player -indy --data $game --inspect --file $edit --surface 626 --route 72 70 | Out-String | ConvertFrom-Json
+$stock, $trial | Format-Table level, source, sectors, surfaces
+$stock.material, $trial.material | Format-Table slot, name, format, width, height
+$trial.route.sectors -join ' -> '
+~~~
+
+The compiled world numbers surfaces globally. In the original Canyonlands,
+sector 72's local surface 1 is world surface 626. Its material slot is 58.
+The directed route from 72 to 70 passes through 71. A portal path alone
+cannot tell you whether a script or collision will allow movement. After
+topology edits, recheck indices before comparing the two worlds.
+
+To play the copy, run `& $player -indy --data $game --file $edit`. The
+mission comes from the CND header. The filename on disk can be different.
+The player reads the selected CND in place and uses a separate test profile.
+For a stock comparison, replace `--file $edit` with `--level 00_cyn.cnd`.
+Use a new writable `--user-dir` for each run when comparing startup behavior.
+
+For [agent tests](https://github.com/CodaLilitari/OpenJedaii/blob/main/docs/OPENJKDF2_MCP.md#test-a-rebuilt-canyonlands-level),
+set the operator's `indy_test_level` to the saved file and check the whole-file
+SHA-256 in `engine_doctor`. Use the same `level` in `indy_inspect` and `indy_run`.
+Omit `level_sha256` for stock. For the edit, include that digest and check
+`testLevel.readObserved` and `testLevel.gameRead` in the integrated run.
+Compare `world.surface` to the inspected slot and check the actual camera
+capture before drawing conclusions about a texture or a UV change.
+
 ## Evidence and limits
 
 A local check used [Urgon 0.11.0](https://github.com/smlu/Urgon/releases/tag/v0.11.0) to
@@ -113,7 +156,16 @@ also compared 1,502,554 original data rows after normalization, excluding discar
 For Canyonlands, Urgon rebuilt the material edit in strict mode. Reading the CND back gave the
 same visibility data. The headless [Jones3D EX build](https://github.com/seelenkuchen/Jones3DEX/commit/989d5546cf05f5151c3e00855424035fc039ca18)
 loaded the edited CND and ended a 935-frame input test in sector 70 with the same state hash
-as the original. The original and the edited level both logged opening script warnings.
+as the original. Both logged opening script warnings.
+
+With the [OpenJedaii game module](https://github.com/CodaLilitari/OpenJedaii/tree/e707f8d9bfac6299cd8147f930e89af0b7493c1b),
+the opening returned to the player camera without those script warnings.
+The resource probe confirmed the change from slot 58 to 111. A subsequent
+[Prism replacement](https://github.com/CodaLilitari/Coda-Prism/blob/main/docs/runtime.md#canyonlands-materials)
+changed the size of that material from 256 × 256 to 128 × 128. Matching camera
+frames showed the new texture on the walls. The engine still reported unknown
+hashes for the two CD archives.
+
 A separate rebuild with no PVS and a new room also loaded. Moving the player into a disconnected
 room left cutscene mode active when the stock opening tried to reach the player. For a movement
 check only, a private loose script kept the original parameter declarations and returned immediately
@@ -124,6 +176,6 @@ Review `missionPlacement` when a patch moves a Thing between sectors. A `mission
 warning means the exported layout has no structural path from the old sector to the new one.
 Check cutscenes, trigger positions and AI paths before moving a start.
 
-These checks cover file conversion and specific headless runs. Graphical play, completion and
-the original Windows executable remain unverified. No game assets or conversion programs are
+These checks cover file conversion, selected simulations and a matching camera view.
+Campaign completion and the original Windows executable remain unverified. No game assets or conversion programs are
 distributed here.

@@ -50,6 +50,20 @@ path in quotes on the command line. This private review copy has no effect on th
 filename rules for runtime packaging. Embedded CND material slots are available in Prism
 directly from a separate local copy of the CND.
 
+## Playtest an Indy material
+
+The review GOB holds a swatch. For a playable edit, choose the campaign CND
+in Prism and write a new standalone copy. Follow the
+[OpenJedaii playtest](indy.md#playtest-a-rebuilt-cnd) for the resulting file.
+Keep an original for comparison.
+
+On Prism's main branch, choose **Report → Copy Indy test arguments** after
+a verified write. For CLI or MCP, read `openjedaii.arguments` from the same
+[write result](https://github.com/CodaLilitari/Coda-Prism/blob/main/docs/patching.md#test-a-canyonlands-material-in-openjedaii).
+The JSON identifies the whole CND by SHA-256. Missions after Canyonlands
+include the internal level name. The operator selects the file separately.
+Prism 0.3.1 users can supply the digest and level name by hand.
+
 ## For agents
 
 We recommend [getting Coda Prism](https://github.com/CodaLilitari/Coda-Prism/releases/latest) alongside RED for
