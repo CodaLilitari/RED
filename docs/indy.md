@@ -113,6 +113,74 @@ and [links nonlocal parameters](https://github.com/seelenkuchen/Jones3DEX/blob/9
 when opening a world. Additional object scripts can appear at runtime. Test actual messages, sender
 masks and cutscenes [in the game](#playtest-a-rebuilt-cnd).
 
+### Read a sealed seam report
+
+Use the `$report` from [Audit placed scripts](#audit-placed-scripts). Check
+completion and keep the source hash with the face addresses. For example,
+to list the pairs with no suggested insertion, run this in PowerShell.
+
+```powershell
+if (!$report.ok -or $report.seamStatus -ne 'complete') { throw 'Incomplete seam inspection' }
+$seams = @($report.issues | Where-Object { $_.code -eq 'sealed-seam' })
+$seams | Where-Object { @($_.insertionCandidates).Count -eq 0 } |
+    Select-Object sector, surface, otherSector, otherSurface, edgeContacts
+```
+
+On the 17 tested missions RED found **453 surface pairs** with 634 edge
+contacts. Multiple faces can use the same edges. Grouping the two segments
+by their endpoint coordinates within each mission gives **237 distinct
+segment pairs**, ignoring direction and side order. Scanning the CND
+geometry in memory and the converted NDYs gave the same face and edge
+addresses and candidate classifications. All
+772,336 directed room edges had a reverse, and all 25,691 portal pairs had
+matching outlines. A report can therefore point to a T-junction between two
+closed rooms. It does not establish that the player can fall through a wall.
+
+| Observations on a pair | Pairs | First check |
+| --- | ---: | --- |
+| Exact only | 246 | Look for an existing corner partway along an axis-aligned edge. |
+| Approximate only | 165 | Check the distance between the proposed corner and the actual edge. |
+| Both kinds | 6 | Inspect each target edge separately. |
+| No insertion | 36 | Each short edge shared an endpoint and was shorter than 0.002 units. |
+
+For example, in `05_lag`, sector 12 face 2 edge 1 meets sector 16 face 4
+edge 2. The donor is about 0.000455 units off the latter edge. Reversing
+the sector list **in memory** across the set produced 462 pairs, with 380
+in common. All 246 exact-only pairs were present both ways. The
+[legacy test](headless_validation.md#bounded-sealed-seam-diagnostics)
+takes its plane and line from the first side, so renumbering rooms can
+change which near matches it reports.
+
+A narrow face can fit inside the 0.002-unit tolerance even when it turns
+a sharp corner. For example, in `02_riv`, sector 1027 face 9 and sector
+1029 face 5 meet at almost 90 degrees. Every point of the second face
+lies within 0.001312 units of the first plane. Reversing the test puts
+the farthest point about 0.726 units from the new reference plane.
+Of the stock reports, 26 pairs had an acute angle above 11 degrees
+between their polygon area vectors, ignoring winding. All 26 dropped
+out in reverse order.
+
+For the 73 stock-only pairs, reversing the test left seven without a
+usable reference plane. Another 22 failed the plane distance test, 30
+had no long enough reference edge among the contacts, and 14 failed
+the line distance test. Check both faces before acting on an approximate
+candidate. The validator does not apply a separate angle cutoff.
+
+On disposable copies the editor's core pass with **Exact Corners Only**
+made 101 insertions and left 207 pairs. **Include Approximate Corners**
+from the same originals made 206 insertions and left 46 pairs. It cleared
+410 original pairs and exposed three more. The 46 reports describe 51
+contacts on 25 distinct segment pairs. At these contacts, 144 of the 204
+endpoint projections landed on or beyond a segment end. Five more missed
+the line tolerance. The remaining 55 were within 0.002 units of an existing
+endpoint. Repeating the operation cannot add a corner in these cases.
+
+Neither trial broke a portal outline, moved an original
+vertex or changed existing UVs, light colors or placed COG arguments.
+These were in-memory checks. Keep the original and review visibility
+before [exporting a change](#visibility-and-layout). The agent's
+`conformSeams` patch is limited to JK and MotS.
+
 ## Retained data
 
 - Sound preloads, ordered resources, unused templates and spare capacity survive an unrelated
@@ -323,9 +391,12 @@ bindings only.
 In a separate [handler check](https://github.com/CodaLilitari/OpenJedaii/blob/cb070e8a4468e2e99948997edc850a8f6436862d/docs/INDY.md#placed-cogs-at-world-opening),
 56 of the 65 read-only placements ran a handler in the first three frames. In Solomon's
 Mines, slot 110 received two `boarded` messages. The sender indices matched parameters
-1 and 0, in that order. All nine quiet placements declare only `damaged` and `touched`.
-Testing those interactions requires gameplay beyond these starts. We used OpenJedaii
-for this check. Behavior in the original retail executable remains unverified.
+1 and 0, in that order. The other nine placements listen only for `touched` and
+`damaged`. In [gameplay tests](https://github.com/CodaLilitari/OpenJedaii/blob/bf05dde422f1158481ae2447a7ca9479b03ee749/docs/INDY.md#cut-the-nine-vine-and-web-barriers)
+on Windows and Linux, all nine barriers responded to contact, opened after a
+machete swing and stayed closed in matched runs without a swing. Both sides
+retained the expected material cel on reload. These tests used OpenJedaii.
+Behavior in the original retail executable remains unverified.
 
 In the Canyonlands test, switching `trigger2` to surface 668 changed just one of the
 317 indexed references.

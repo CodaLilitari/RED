@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -731,7 +732,7 @@ bool surfaceHasValidTextureTopology(const Sector& sector, const Surface& surface
         && surfaceHasValidVertexTopology(sector, surface);
 }
 
-bool surfaceContainsIndexedEdge(
+std::optional<std::size_t> indexedEdgeCorner(
     const Surface& surface,
     const std::int32_t edgeA,
     const std::int32_t edgeB) noexcept
@@ -742,10 +743,18 @@ bool surfaceContainsIndexedEdge(
         const std::int32_t b = surface.vertices[(corner + 1) % surface.vertices.size()];
         if ( (a == edgeA && b == edgeB) || (a == edgeB && b == edgeA) )
         {
-            return true;
+            return corner;
         }
     }
-    return false;
+    return std::nullopt;
+}
+
+bool surfaceContainsIndexedEdge(
+    const Surface& surface,
+    const std::int32_t edgeA,
+    const std::int32_t edgeB) noexcept
+{
+    return indexedEdgeCorner(surface, edgeA, edgeB).has_value();
 }
 
 struct CoordinateEdgeInterval
@@ -2723,15 +2732,132 @@ bool surfaceCanSplitOnPlane(
     return hasNegative && hasPositive;
 }
 
+using CleaveSurfaceValidationScope = std::map<std::int32_t, std::vector<bool>>;
+
+bool markSurfaceValidationScope(
+    const Level& level,
+    CleaveSurfaceValidationScope& scope,
+    const SurfaceRef ref)
+{
+    if ( !isValidSurfaceRef(level, ref) )
+    {
+        return false;
+    }
+    const auto& sector = level.sectors[static_cast<std::size_t>(ref.sector)];
+    auto& faces = scope[ref.sector];
+    if ( faces.empty() )
+    {
+        faces.resize(sector.surfaces.size(), false);
+    }
+    const auto surfaceIndex = static_cast<std::size_t>(ref.surface);
+    if ( surfaceIndex >= faces.size() || faces[surfaceIndex] )
+    {
+        return false;
+    }
+    faces[surfaceIndex] = true;
+    return true;
+}
+
+// One indexed edge may belong to two portals. An insertion on the mirror
+// therefore has to visit the next room as well. Plan all visits against
+// the unmodified boundaries so validation and rollback cover the same rooms.
+struct EdgePortal
+{
+    SurfaceRef from;
+    SurfaceRef to;
+    std::size_t corner;
+};
+
+struct EdgeCutPlan
+{
+    struct Visit
+    {
+        SurfaceRef entry;
+        std::int32_t start;
+        std::int32_t end;
+    };
+
+    CutPlaneDescriptor plane;
+    CleaveSurfaceValidationScope scope;
+    std::vector<EdgePortal> portals;
+    std::vector<Visit> pending;
+    std::set<std::array<std::int32_t, 3>> visited;
+
+    bool enqueue(const SurfaceRef entry, std::int32_t a, std::int32_t b)
+    {
+        if ( a > b )
+        {
+            std::swap(a, b);
+        }
+        if ( !visited.insert({entry.sector, a, b}).second )
+        {
+            return false;
+        }
+        pending.push_back({entry, a, b});
+        return true;
+    }
+
+    bool follow(const EdgePortal portal, const Sector& neighbor, const CoordinateEdgeChainCertificate& chain)
+    {
+        const auto side = [&](const std::int32_t id)
+        {
+            return classifyPlaneSide(neighbor.vertices[static_cast<std::size_t>(id)],
+                plane.normal, plane.anchor.x, plane.anchor.y, plane.anchor.z);
+        };
+        // The mirror can already contain subdivisions. Only an interior
+        // crossing creates a new corner on a native segment. An existing
+        // endpoint still goes through the normal insertion checks.
+        bool crossing = false;
+        bool seen = false;
+        for ( const auto& [a, b] : chain.edges )
+        {
+            const auto first = side(a);
+            const auto second = side(b);
+            if ( first == 2 || second == 2 || (first == 0 && second == 0) )
+            {
+                return false;
+            }
+            if ( first != -second )
+            {
+                continue;
+            }
+            if ( crossing )
+            {
+                return false;
+            }
+            crossing = true;
+            seen = !enqueue(portal.to, a, b);
+        }
+        if ( !seen )
+        {
+            portals.push_back(portal);
+        }
+        return true;
+    }
+};
+
+// In most cases the indexed edge, or its original rounded support,
+// identifies the target chain directly. Only a native-pair fallback
+// needs immutable profiles before the entire rollback scope is known.
+bool capturePortalPair(const Level& level, const SurfaceRef from, const SurfaceRef to,
+    CleaveProfileContext& context)
+{
+    CleaveSurfaceValidationScope scope;
+    return markSurfaceValidationScope(level, scope, from)
+        && markSurfaceValidationScope(level, scope, to)
+        && context.capture(level, {from.sector, to.sector}, false, false, &scope);
+}
+
 bool preflightRelatedEdgeSurfaces(
     const Level& level,
     const std::int32_t sectorIndex,
     const std::int32_t edgeA,
     const std::int32_t edgeB,
-    std::vector<std::int32_t>* const mirrorSectors,
+    EdgeCutPlan* const plan,
     const CleaveProfileContext* const context = nullptr,
-    const bool linkedTargetOnly = false)
+    const std::int32_t entryFace = -1)
 {
+    const bool linkedTargetOnly = plan != nullptr;
     if ( sectorIndex < 0 || static_cast<std::size_t>(sectorIndex) >= level.sectors.size() )
     {
         return false;
@@ -2751,7 +2877,8 @@ bool preflightRelatedEdgeSurfaces(
         sourceSurfaceIndex < sector.surfaces.size(); ++sourceSurfaceIndex )
     {
         const Surface& surface = sector.surfaces[sourceSurfaceIndex];
-        if ( !surfaceContainsIndexedEdge(surface, edgeA, edgeB) )
+        const auto corner = indexedEdgeCorner(surface, edgeA, edgeB);
+        if ( !corner )
         {
             continue;
         }
@@ -2759,8 +2886,8 @@ bool preflightRelatedEdgeSurfaces(
         {
             return false;
         }
-        if ( !surface.adjoin
-            || openingStandsAlone(level, SurfaceRef{sectorIndex, static_cast<std::int32_t>(sourceSurfaceIndex)}) )
+        const SurfaceRef from{sectorIndex, static_cast<std::int32_t>(sourceSurfaceIndex)};
+        if ( !surface.adjoin || from.surface == entryFace || openingStandsAlone(level, from) )
         {
             continue;
         }
@@ -2773,10 +2900,6 @@ bool preflightRelatedEdgeSurfaces(
         const Sector& mirrorSector = level.sectors[static_cast<std::size_t>(mirrorSectorIndex)];
         const auto sourceSupport = sourceRoundedEdgeSupport(
             sector, surface, edgeA, edgeB);
-        const CleaveFaceProfile* const sourceProfile = context
-            ? context->sourceFaceProfile(
-                SurfaceRef{sectorIndex, static_cast<std::int32_t>(sourceSurfaceIndex)})
-            : nullptr;
         bool foundMirrorEdge = false;
         for ( std::size_t mirrorSurfaceIndex = 0;
             mirrorSurfaceIndex < mirrorSector.surfaces.size(); ++mirrorSurfaceIndex )
@@ -2789,6 +2912,10 @@ bool preflightRelatedEdgeSurfaces(
                 continue;
             }
             const Surface& mirrorSurface = mirrorSector.surfaces[mirrorSurfaceIndex];
+            if ( linkedTargetOnly && (mirrorSectorIndex == sectorIndex || mirrorSurface.adjoin != from) )
+            {
+                return false;
+            }
             const double mirrorLimit = coordinateBoundaryDeviationLimit(
                 mirrorSector, mirrorSurface).value_or(0.0);
             // The mirror's own bounded feature allowance certifies its
@@ -2801,66 +2928,53 @@ bool preflightRelatedEdgeSurfaces(
             // Preserve the requested native subedge whenever the linked
             // mirror contains it. A full immutable removal run is only a
             // fallback for a target that has no direct certificate.
-            auto strictCertificate = coordinateEdgeChainCertificate(
-                mirrorSector, mirrorSurface,
-                sourceA, sourceB, deviationLimit);
-            if ( strictCertificate && linkedTargetOnly
-                && !coordinateEdgeChainHasExactEndpoints(
-                    mirrorSector, mirrorSurface, sourceA, sourceB) )
+            const auto certify = [&](const Vertex& start, const Vertex& end)
             {
-                strictCertificate.reset();
-            }
-            auto fullRunCertificate = !strictCertificate && sourceSupport
-                ? coordinateEdgeChainCertificate(
-                    mirrorSector, mirrorSurface,
-                    sourceSupport->first, sourceSupport->second, deviationLimit)
-                : std::optional<CoordinateEdgeChainCertificate>{};
-            if ( fullRunCertificate && linkedTargetOnly
-                && !coordinateEdgeChainHasExactEndpoints(
-                    mirrorSector, mirrorSurface,
-                    sourceSupport->first, sourceSupport->second) )
+                auto chain = coordinateEdgeChainCertificate(mirrorSector, mirrorSurface, start, end, deviationLimit);
+                if ( chain && linkedTargetOnly
+                    && !coordinateEdgeChainHasExactEndpoints(mirrorSector, mirrorSurface, start, end) )
+                {
+                    chain.reset();
+                }
+                return chain;
+            };
+            auto chain = certify(sourceA, sourceB);
+            if ( !chain && sourceSupport )
             {
-                fullRunCertificate.reset();
+                chain = certify(sourceSupport->first, sourceSupport->second);
             }
-            const CleaveFaceProfile* const mirrorProfile = context
-                ? context->sourceFaceProfile(
-                    SurfaceRef{mirrorSectorIndex,
-                        static_cast<std::int32_t>(mirrorSurfaceIndex)})
-                : nullptr;
-            // A source-pair certificate is meaningful only for the surface
-            // explicitly linked by the adjoin record.  Strict geometric
-            // matching remains available for every candidate surface; the
-            // rounded fallback must never select an unrelated same-shaped
-            // face in the mirror sector.
-            const Vertex& pairingSourceStart = sourceSupport
-                ? sourceSupport->first : sourceA;
-            const Vertex& pairingSourceEnd = sourceSupport
-                ? sourceSupport->second : sourceB;
-            const bool completeImmutableEdgeEvidence = !linkedTargetOnly
-                || coordinateEdgeChainHasExactEndpoints(
-                    mirrorSector, mirrorSurface,
-                    pairingSourceStart, pairingSourceEnd);
-            auto pairCertificate = !strictCertificate
-                && !fullRunCertificate
-                && isLinkedMirrorSurface
-                && completeImmutableEdgeEvidence
-                && sourceProfile != nullptr && mirrorProfile != nullptr
-                ? nativePairMappedTargetEdge(
-                    sourceA, sourceB,
-                    mirrorSector, mirrorSurface,
-                    *sourceProfile, *mirrorProfile)
-                : std::optional<CoordinateEdgeChainCertificate>{};
-            if ( !pairCertificate && !strictCertificate && !fullRunCertificate
-                && sourceSupport && isLinkedMirrorSurface
-                && (!linkedTargetOnly || completeImmutableEdgeEvidence)
-                && sourceProfile != nullptr && mirrorProfile != nullptr )
+
+            // A native-pair certificate belongs only to the linked mirror.
+            // An unrelated face of the same shape cannot spend its allowance.
+            if ( !chain && isLinkedMirrorSurface && (!linkedTargetOnly
+                    || coordinateEdgeChainHasExactEndpoints(mirrorSector, mirrorSurface,
+                        sourceSupport ? sourceSupport->first : sourceA,
+                        sourceSupport ? sourceSupport->second : sourceB)) )
             {
-                pairCertificate = nativePairMappedTargetEdge(
-                    sourceSupport->first, sourceSupport->second,
-                    mirrorSector, mirrorSurface,
-                    *sourceProfile, *mirrorProfile);
+                CleaveProfileContext pairProfiles;
+                const CleaveProfileContext* profiles = context;
+                if ( linkedTargetOnly && !profiles )
+                {
+                    if ( !capturePortalPair(level, from, *surface.adjoin, pairProfiles) )
+                    {
+                        return false;
+                    }
+                    profiles = &pairProfiles;
+                }
+                const auto* sourceProfile = profiles ? profiles->sourceFaceProfile(from) : nullptr;
+                const auto* mirrorProfile = profiles ? profiles->sourceFaceProfile(*surface.adjoin) : nullptr;
+                if ( sourceProfile && mirrorProfile )
+                {
+                    chain = nativePairMappedTargetEdge(sourceA, sourceB, mirrorSector, mirrorSurface,
+                        *sourceProfile, *mirrorProfile);
+                    if ( !chain && sourceSupport )
+                    {
+                        chain = nativePairMappedTargetEdge(sourceSupport->first, sourceSupport->second,
+                            mirrorSector, mirrorSurface, *sourceProfile, *mirrorProfile);
+                    }
+                }
             }
-            if ( !strictCertificate && !fullRunCertificate && !pairCertificate )
+            if ( !chain )
             {
                 continue;
             }
@@ -2869,16 +2983,20 @@ bool preflightRelatedEdgeSurfaces(
             {
                 return false;
             }
+            if ( plan )
+            {
+                // Closing a cycle still puts both faces in validation scope.
+                (void)markSurfaceValidationScope(level, plan->scope, from);
+                (void)markSurfaceValidationScope(level, plan->scope, *surface.adjoin);
+                if ( !plan->follow({from, *surface.adjoin, *corner}, mirrorSector, *chain) )
+                {
+                    return false;
+                }
+            }
         }
         if ( !foundMirrorEdge )
         {
             return false;
-        }
-
-        if ( mirrorSectors != nullptr
-            && std::find(mirrorSectors->begin(), mirrorSectors->end(), mirrorSectorIndex) == mirrorSectors->end() )
-        {
-            mirrorSectors->push_back(mirrorSectorIndex);
         }
     }
     return true;
@@ -6542,8 +6660,6 @@ std::vector<std::int32_t> collectCleaveAffectedSectors(
     return sectors;
 }
 
-using CleaveSurfaceValidationScope = std::map<std::int32_t, std::vector<bool>>;
-
 struct CleaveSurfaceEdgeWork
 {
     std::int32_t sector{};
@@ -6560,68 +6676,25 @@ struct CleaveSurfaceEdgeWork
     bool coordinate{};
 };
 
-bool markSurfaceValidationScope(
-    const Level& level,
-    CleaveSurfaceValidationScope& scope,
-    const SurfaceRef ref)
+bool planEdgeCut(const Level& level, const SurfaceRef source, const std::int32_t edge, EdgeCutPlan& plan)
 {
-    if ( !isValidSurfaceRef(level, ref) )
+    const auto& sector = level.sectors[static_cast<std::size_t>(source.sector)];
+    const auto& face = sector.surfaces[static_cast<std::size_t>(source.surface)];
+    if ( edge < 0 || static_cast<std::size_t>(edge) >= face.vertices.size() )
     {
         return false;
     }
-    const auto& sector = level.sectors[static_cast<std::size_t>(ref.sector)];
-    auto& faces = scope[ref.sector];
-    if ( faces.empty() )
+    const auto index = static_cast<std::size_t>(edge);
+    plan.enqueue({source.sector, -1}, face.vertices[index], face.vertices[(index + 1) % face.vertices.size()]);
+    for ( std::size_t i = 0; i < plan.pending.size(); ++i )
     {
-        faces.resize(sector.surfaces.size(), false);
+        const auto [entry, start, end] = plan.pending[i];
+        if ( !preflightRelatedEdgeSurfaces(level, entry.sector, start, end, &plan, nullptr, entry.surface) )
+        {
+            return false;
+        }
     }
-    const auto surfaceIndex = static_cast<std::size_t>(ref.surface);
-    if ( surfaceIndex >= faces.size() || faces[surfaceIndex] )
-    {
-        return false;
-    }
-    faces[surfaceIndex] = true;
     return true;
-}
-
-std::vector<std::pair<SurfaceRef, SurfaceRef>> collectLinkedEdgeSurfacePairs(
-    const Level& level,
-    const SurfaceRef source,
-    const std::int32_t edge)
-{
-    std::vector<std::pair<SurfaceRef, SurfaceRef>> result;
-    if ( !isValidSurfaceRef(level, source) )
-    {
-        return result;
-    }
-    const Sector& sector = level.sectors[static_cast<std::size_t>(source.sector)];
-    if ( edge < 0 || static_cast<std::size_t>(edge) >= sector.surfaces[
-            static_cast<std::size_t>(source.surface)].vertices.size() )
-    {
-        return result;
-    }
-    const Surface& selected = sector.surfaces[static_cast<std::size_t>(source.surface)];
-    const std::int32_t edgeA = selected.vertices[static_cast<std::size_t>(edge)];
-    const std::int32_t edgeB = selected.vertices[
-        static_cast<std::size_t>(nextIndex(edge, static_cast<std::int32_t>(selected.vertices.size())))];
-    for ( std::size_t surfaceIndex = 0; surfaceIndex < sector.surfaces.size(); ++surfaceIndex )
-    {
-        const Surface& surface = sector.surfaces[surfaceIndex];
-        if ( !surfaceContainsIndexedEdge(surface, edgeA, edgeB)
-            || !surface.adjoin || !isValidSurfaceRef(level, *surface.adjoin)
-            || openingStandsAlone(level, SurfaceRef{source.sector, static_cast<std::int32_t>(surfaceIndex)}) )
-        {
-            continue;
-        }
-        const std::pair<SurfaceRef, SurfaceRef> pair{
-            SurfaceRef{source.sector, static_cast<std::int32_t>(surfaceIndex)},
-            *surface.adjoin};
-        if ( std::find(result.begin(), result.end(), pair) == result.end() )
-        {
-            result.push_back(pair);
-        }
-    }
-    return result;
 }
 
 CleaveSurfaceValidationScope collectCleaveSurfaceValidationScope(
@@ -7002,7 +7075,8 @@ static bool levelCleaveEdgeImpl(
     const double px,
     const double py,
     const double pz,
-    CleaveProfileContext* const context)
+    const CleaveProfileContext& profiles,
+    const std::vector<EdgePortal>& linkedPairs)
 {
     // Step 1: validate the target surface and requested edge.
     if (!isValidUvCoordinateSpace(level.uvCoordinateSpace)
@@ -7038,21 +7112,6 @@ static bool levelCleaveEdgeImpl(
     const std::int32_t side1 = classifyPlaneSide(v1, planeNormal, px, py, pz);
     const std::int32_t side2 = classifyPlaneSide(v2, planeNormal, px, py, pz);
     if ( side1 == 0 || side2 == 0 || side1 == 2 || side2 == 2 || side1 != -side2 )
-    {
-        return false;
-    }
-
-    const std::vector<std::pair<SurfaceRef, SurfaceRef>> linkedPairs =
-        collectLinkedEdgeSurfacePairs(level, surfaceRef, edge);
-    std::vector<std::int32_t> mirrorSectors{};
-    if ( !preflightRelatedEdgeSurfaces(
-            level,
-            surfaceRef.sector,
-            v1Index,
-            v2Index,
-            &mirrorSectors,
-            context,
-            true) )
     {
         return false;
     }
@@ -7096,28 +7155,38 @@ static bool levelCleaveEdgeImpl(
             insertedVertex);
     }
 
-    // Step 5: propagate one shared split vertex into every mirrored Sector.
+    // Step 5: follow the preflighted links in order, once per indexed edge.
     // Each mirrored surface interpolates the corner in its own authored UV
     // and baked-light frame.
     const CutPlaneDescriptor cutPlane{planeNormal, {px, py, pz}};
     for ( const auto& linkedPair : linkedPairs )
     {
-        const CleaveFaceProfile* const sourceProfile = context
-            ? context->sourceFaceProfile(linkedPair.first) : nullptr;
-        const CleaveFaceProfile* const targetProfile = context
-            ? context->sourceFaceProfile(linkedPair.second) : nullptr;
+        const auto* sourceProfile = profiles.sourceFaceProfile(linkedPair.from);
+        const auto* targetProfile = profiles.sourceFaceProfile(linkedPair.to);
         if ( sourceProfile == nullptr || targetProfile == nullptr
             || sourceProfile->geometry.surfaces.empty()
             || targetProfile->geometry.surfaces.empty() )
         {
             return false;
         }
+        // Use the point actually inserted on this face. Its edge can
+        // be a shorter native segment than the one in the first room.
+        const auto& local = level.sectors[static_cast<std::size_t>(linkedPair.from.sector)];
+        const auto& ring = local.surfaces[static_cast<std::size_t>(linkedPair.from.surface)].vertices;
+        const std::size_t corner = linkedPair.corner;
+        if ( ring.size() != sourceProfile->originalCornerIds.size() + 1 || corner + 1 >= ring.size() )
+        {
+            return false;
+        }
+        const auto& begin = local.vertices[static_cast<std::size_t>(ring[corner])];
+        const auto& end = local.vertices[static_cast<std::size_t>(ring[(corner + 2) % ring.size()])];
+        const auto& point = local.vertices[static_cast<std::size_t>(ring[corner + 1])];
         if ( !insertVxtIntoSector(
                 level,
-                linkedPair.second,
-                v1,
-                v2,
-                insertedVertex,
+                linkedPair.to,
+                begin,
+                end,
+                point,
                 sourceAdmissibilityLimit,
                 &sourceProfile->geometry,
                 &sourceProfile->geometry.surfaces.front(),
@@ -7212,26 +7281,29 @@ bool levelCleaveEdge(Level& level, const SurfaceRef ref, const std::int32_t edge
     if ( !isValidSurfaceRef(level, ref) ) return false;
     try
     {
-        const auto affected = collectCleaveAffectedSectors(level, ref.sector);
-        const auto linkedPairs = collectLinkedEdgeSurfacePairs(level, ref, edge);
-        CleaveSurfaceValidationScope edgeScope;
-        if ( !markSurfaceValidationScope(level, edgeScope, ref) )
+        EdgeCutPlan plan;
+        plan.plane = {normal, {px, py, pz}};
+        if ( !markSurfaceValidationScope(level, plan.scope, ref) || !planEdgeCut(level, ref, edge, plan) )
         {
             return false;
         }
-        for ( const auto& linkedPair : linkedPairs )
+        std::vector<std::int32_t> affected;
+        affected.reserve(plan.scope.size());
+        for ( const auto& entry : plan.scope )
         {
-            (void)markSurfaceValidationScope(level, edgeScope, linkedPair.first);
-            (void)markSurfaceValidationScope(level, edgeScope, linkedPair.second);
+            affected.push_back(entry.first);
         }
         CleaveProfileContext profiles;
-        if ( !profiles.capture(level, affected, false, false, &edgeScope) )
+        if ( !profiles.capture(level, affected, false, false, &plan.scope) )
         {
             return false;
         }
         detail::GeometryCogReferences references(level);
         CleaveSectorRollback rollback(level, affected);
-        if ( !levelCleaveEdgeImpl(level, ref, edge, normal, px, py, pz, &profiles) ) return false;
+        if ( !levelCleaveEdgeImpl(level, ref, edge, normal, px, py, pz, profiles, plan.portals) )
+        {
+            return false;
+        }
         references.publish(level);
         rollback.commit();
         return true;

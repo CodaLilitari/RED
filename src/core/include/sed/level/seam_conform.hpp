@@ -89,19 +89,17 @@ struct SeamConformResult
  * Resolves sealed-seam T-junctions by giving each target edge the corner its
  * neighbour already has there.
  *
- * The pass repeats until an inspection is clean: inspect with
- * inspectSealedSeams, then insert each admitted candidate, in report order,
+ * Each pass calls inspectSealedSeams and inserts each admitted candidate, in report order,
  * whose target surface has not gained a corner since that inspection. The
  * insertion is levelCleaveEdge, which also gives the corner to the same-sector
- * faces that share the edge and to adjoined mirrors, interpolating texture
- * coordinates and baked light; junctions that exposes on other neighbours are
- * found by the next inspection. No surface is
- * split and no surface or sector is renumbered, so placed COG references keep
- * their targets. A corner the inspector certified as exactly on its edge takes
- * the donor's coordinates bit for bit; an approximate one (only with
- * `allowApproximate`) is the donor's foot on the edge, and takes the donor's
- * coordinates too when the two differ only by rounding. Candidates the
- * inspector calls ambiguous are never used.
+ * faces sharing the edge and to all connected mirrors. Each face interpolates
+ * its own texture coordinates and baked light. The next inspection accounts
+ * for newly exposed contacts. No surface is split or renumbered, so placed
+ * COGs keep their targets. An exact insertion takes the donor's coordinates
+ * bit for bit. An approximate one (only with `allowApproximate`) projects
+ * the donor onto the edge. Only newly created vertices can be rounded to
+ * the donor. The pass refuses to separate previously matching portal
+ * outlines and never uses ambiguous candidates.
  *
  * Failure-atomic: unless the result is Complete the Level is unchanged. A
  * Complete result leaves no sealed-seam issue, except with `allowRemaining`,

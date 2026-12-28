@@ -681,6 +681,18 @@ The same native-edge rule applies when a reciprocal portal represents one bounda
 the target face computes its own intersection and interpolates its own source edge tuple, while all authored positions
 and existing UV/RGBA tuples remain byte-for-byte unchanged.
 
+When Edge Cleave inserts a corner on a portal, another face in the far sector may use the same indexed edge and
+open into a third sector. Preflight follows those links before mutation. It uses the mirror's certified chain and
+cut plane to find the native segment that crosses the plane. An existing endpoint needs no further subdivision.
+A visit is keyed by the sector and the unordered pair of vertex indices, so a ring of rooms gets one insertion per
+indexed edge. Both faces of a closing link still enter validation. A standalone opening ends propagation. A broken
+return link on a participating portal refuses the edit.
+
+**Conform Sealed Seams** uses this same edge cut. When a computed intersection differs from its donor by rounding,
+only vertices appended by this insertion can take the donor's coordinates. Before publishing the candidate, RED
+checks that previously matching reciprocal outlines on changed faces still match in reverse cyclic order. If an
+existing vertex would leave the two sides different, the whole conform pass fails without moving that vertex.
+
 Surface and Edge Cleave retain rollback copies of all affected sectors, including mirrored portal neighbors. Sector
 Cleave stages a candidate Level. Allocation failures in preflight, interpolation, material copying and portal matching
 reach the public rejection boundary instead of terminating through an internal `noexcept`. Multi-cut prepares its full

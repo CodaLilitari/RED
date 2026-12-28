@@ -288,6 +288,15 @@ The preserved diagnostic thresholds are 0.002 world units for point, line and
 plane proximity, and 0.001 **dimensionless edge parameter** for overlap. These
 are diagnostic heuristics, not edit tolerances or grid spacing.
 
+The order of the two faces matters to this legacy test. The first face supplies
+the plane. The first edge must be at least 0.002 units long, both endpoints of
+the second must be within 0.002 of its line, and the overlap must exceed 0.001
+of the first edge's length. A tiny edge sharing one endpoint can therefore
+qualify as a contact while both its endpoints are too close to an existing
+corner for insertion. Compare reports in the same sector order and inspect
+`edgeContacts` separately from `insertionCandidates`. The
+[Indy example](indy.md#read-a-sealed-seam-report) gives measured counts.
+
 Always check `seamStatus`. `complete` means this scan finished. Other statuses
 include `budget-exceeded`, `invalid-geometry`, `arithmetic-unresolved` and
 `allocation-failure`; a defensive `not-implemented` status is also represented.
@@ -351,12 +360,12 @@ and `valid` after every run, including one with increased limits.
 
 ## Conforming sealed seams
 
-`conformSeams` is a patch operation (`plan`, `apply`, and `sed_plan` /
-`sed_apply` over MCP) that resolves the T-junctions the inspection reports. In
-the editor, **Map > Conform Sealed Seams** runs the same core pass as one
-undoable edit; see the [user guide](user_guide.md#-conform-sealed-seams). For
-each insertion candidate it admits, it gives the target edge the corner the
-neighbouring room already has there:
+For JK and MotS, `conformSeams` is available to `plan`, `apply`, and the MCP
+tools `sed_plan` and `sed_apply`. Other project types can use the read-only
+inspection. Sending this operation for an Indy NDY returns
+`basicOperationUnsupported`. In the editor, [**Map > Conform Sealed Seams**](user_guide.md#-conform-sealed-seams)
+runs the core pass as one undoable edit. Each admitted insertion gives an
+edge the corner its neighbour already has there.
 
 ```json
 {"schemaVersion":1,"operations":[{"op":"conformSeams"}]}
@@ -382,9 +391,10 @@ differs from repairing a seam with `cleaveSurface`:
   on a level with placed COGs, where the cleaves are refused.
 - **Corner attributes.** The new corner's texture coordinates and stored light
   are interpolated along the edge it lands on, in every face that receives it.
-- **Shared edges and portals.** The corner is also inserted into the faces of
-  the same sector that share the edge and into adjoined mirror faces, so a room
-  stays closed and both sides of a portal keep the same corners.
+- **Shared edges and portals.** RED follows an indexed edge through
+  reciprocal portal pairs. Where a mirror has several segments it follows
+  the one the cut crosses. It refuses to separate matching portal outlines
+  or move a stored vertex to force a match.
 - **Coordinates.** An `exact-on-edge` corner takes the donor's stored
   coordinates bit for bit. An `approximate-only` corner is the donor's nearest
   point on the edge, so the two can differ by up to the 0.002 contact distance;

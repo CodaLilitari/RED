@@ -105,7 +105,11 @@ enum class SurfaceCleaveResult
 SurfaceCleaveResult levelCleaveSurface(Level& level, SurfaceRef surface, const TVector& planeNormal,
     double px, double py, double pz, std::optional<std::size_t> maximumCorners) noexcept;
 
-/** Inserts a plane intersection vertex on one selected edge and propagates it to same-sector matching edges. */
+/**
+ * Inserts a plane intersection on one indexed edge. Propagates the cut
+ * through all faces sharing that edge and the connected portal mirrors.
+ * Each mirror uses its own segment. A failed cut leaves the level intact.
+ */
 bool levelCleaveEdge(Level& level, SurfaceRef surface, std::int32_t edge, const TVector& planeNormal, double px, double py, double pz) noexcept;
 
 /**

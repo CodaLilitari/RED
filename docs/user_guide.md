@@ -1292,22 +1292,24 @@ without a corner of its own there. Validation reports these partial edge contact
 sectors as sealed seams (T-junctions). **Map > Conform Sealed Seams** gives each such edge the corner its neighbour
 already has, as one undoable edit:
 
-- Nothing is split, added or renumbered, so placed COGs, Things and selections of sectors and faces keep their targets.
-  Vertex selections are cleared, because the corner numbering of the changed faces moves.
-- The new corner's texture coordinates and baked light are interpolated along its edge. Faces of the same sector that
-  share the edge, and both sides of a portal, receive it too.
-- Seams on axis-aligned edges are closed without a question. The result appears at the bottom of the viewport and in
-  the status bar.
-- On an angled edge a corner can only be placed at the nearest point of the edge, up to 0.002 units from its
-  neighbour. RED asks first: **Include Approximate Corners**, **Exact Corners Only**, or **Cancel**.
-- Where two neighbours end almost at the same point of one edge, inserting either corner would weld them, so RED never
-  does. Those seams are left for you, counted, and the first one is selected.
+- Sector and face counts and numbering stay the same. Placed COGs, Things and selections of sectors and faces keep
+  their targets. RED clears vertex selections because the corner numbering of the changed faces moves.
+- Each face interpolates its own texture coordinates and baked light. If several rooms meet along one edge, RED
+  follows the shared edge through connected doorways. A cut can reach a room beyond the first neighbour.
+- An exact pass adds corners on axis-aligned edges. If it resolves every reported contact, RED shows the result
+  at the bottom of the viewport and in the status bar.
+- For an approximate corner RED projects the point onto the edge, up to 0.002 units from its neighbour. Choose
+  **Include Approximate Corners**, **Exact Corners Only** or **Cancel**. If no approximate corner is available,
+  **Insert the Exact Corners** can leave other contacts for review.
+- A tiny edge may already end within 0.002 units of an existing corner. Other contacts have competing nearby donors.
+  RED leaves these for review. Adding a corner can expose another contact, so check the remaining count and the
+  selected pair. A broken return link or a cut that would separate matching portal outlines rejects the edit.
 - A level without sealed seams is left unchanged and reported as clean.
 
-The agent's `conformSeams` operation runs the same pass; see
-[conforming sealed seams](headless_validation.md#conforming-sealed-seams). The agent also refuses a result that stops
-being a closed convex room; the editor does not repeat that check, so run the Consistency Checker after inserting
-approximate corners.
+For JK and MotS, the agent's [`conformSeams` operation](headless_validation.md#conforming-sealed-seams) also checks
+that a closed convex room stays closed and convex. After an editor pass run the Consistency Checker, especially
+after approximate insertions. For Infernal Machine, [check the source geometry and visibility table](indy.md#read-a-sealed-seam-report)
+before exporting an edit.
 
 ### 🪜 Sector recipes
 

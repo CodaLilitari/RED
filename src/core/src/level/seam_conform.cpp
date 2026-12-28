@@ -1,6 +1,7 @@
 #include "sed/level/seam_conform.hpp"
 
 #include "sed/level/cleave.hpp"
+#include "sed/level/shared_openings.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -40,14 +41,17 @@ bool sameBits(const Vertex& vertex, const TVector& point) noexcept
 
 // The edge cleave computes the corner as a plane and line intersection, which
 // can round a unit in the last place away from the donor even on an
-// axis-aligned edge. Give every vertex with exactly those computed coordinates
-// (the target sector's and its adjoined mirrors') the donor's.
-void snapToDonor(Level& level, const TVector& computed, const TVector& donor) noexcept
+// axis-aligned edge. Only adjust vertices appended by this cut. A stored
+// coordinate elsewhere in the level can have the very same rounded bits.
+void snapToDonor(Level& level, const std::vector<std::size_t>& firstNew,
+    const TVector& computed, const TVector& donor) noexcept
 {
-    for ( Sector& sector : level.sectors )
+    for ( std::size_t s = 0; s < level.sectors.size(); ++s )
     {
-        for ( Vertex& vertex : sector.vertices )
+        auto& vertices = level.sectors[s].vertices;
+        for ( std::size_t i = firstNew[s]; i < vertices.size(); ++i )
         {
+            Vertex& vertex = vertices[i];
             if ( sameBits(vertex, computed) )
             {
                 vertex.x = donor.x;
@@ -56,6 +60,44 @@ void snapToDonor(Level& level, const TVector& computed, const TVector& donor) no
             }
         }
     }
+}
+
+// An edge cut can reuse an existing vertex. Rounding only a new copy
+// on the far side must never turn a matching portal into two outlines.
+// The completed inspections already checked every corner index.
+bool mirroredOutline(const Level& level, const SurfaceRef a, const SurfaceRef b)
+{
+    const auto& left = level.sectors[static_cast<std::size_t>(a.sector)];
+    const auto& right = level.sectors[static_cast<std::size_t>(b.sector)];
+    const auto& first = left.surfaces[static_cast<std::size_t>(a.surface)].vertices;
+    const auto& second = right.surfaces[static_cast<std::size_t>(b.surface)].vertices;
+    if ( first.empty() || first.size() != second.size() )
+    {
+        return false;
+    }
+    const auto matches = [&](const std::size_t i, const std::size_t j)
+    {
+        const auto& p = left.vertices[static_cast<std::size_t>(first[i])];
+        const auto& q = right.vertices[static_cast<std::size_t>(second[j])];
+        return p.x == q.x && p.y == q.y && p.z == q.z;
+    };
+    std::size_t start = 0;
+    while ( start < second.size() && !matches(0, start) )
+    {
+        ++start;
+    }
+    if ( start == second.size() )
+    {
+        return false;
+    }
+    for ( std::size_t i = 1; i < first.size(); ++i )
+    {
+        if ( !matches(i, (start + second.size() - i) % second.size()) )
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Corner counts of every surface at the start of one inspection, with the
@@ -126,6 +168,7 @@ SeamConformResult levelConformSealedSeams(Level& level, const SeamConformOptions
     {
         Level candidate = level;
         std::set<AppliedKey> applied;
+        std::vector<std::size_t> firstNew(level.sectors.size());
         bool firstInspection = true;
         // Every refusal discards the candidate, so its insertions are only
         // counted, never listed as made.
@@ -252,6 +295,10 @@ SeamConformResult levelConformSealedSeams(Level& level, const SeamConformOptions
                 // The plane through the donor across the edge: for an
                 // axis-aligned edge its normal is exactly a unit axis.
                 const TVector normal{ direction.x / length, direction.y / length, direction.z / length };
+                for ( std::size_t s = 0; s < candidate.sectors.size(); ++s )
+                {
+                    firstNew[s] = candidate.sectors[s].vertices.size();
+                }
                 if ( !levelCleaveEdge(candidate, target, static_cast<std::int32_t>(edge), normal,
                          donor.x, donor.y, donor.z) )
                 {
@@ -283,12 +330,14 @@ SeamConformResult levelConformSealedSeams(Level& level, const SeamConformOptions
                 // that was certified, and is refused rather than reported as
                 // exact.
                 const double scale = std::max({ 1.0, std::abs(donor.x), std::abs(donor.y), std::abs(donor.z) });
-                if ( deviation > 0.0 && deviation <= 1e-9 * scale )
+                const bool appended = static_cast<std::size_t>(insertedIndex)
+                    >= firstNew[static_cast<std::size_t>(target.sector)];
+                if ( appended && deviation > 0.0 && deviation <= 1e-9 * scale )
                 {
-                    snapToDonor(candidate, computed, donor);
+                    snapToDonor(candidate, firstNew, computed, donor);
                     deviation = 0.0;
                 }
-                else if ( chosen->kind == SealedSeamCandidateKind::ExactOnEdge && deviation != 0.0 )
+                if ( chosen->kind == SealedSeamCandidateKind::ExactOnEdge && deviation != 0.0 )
                 {
                     return refuseInsertion(*chosen, SeamConformStatus::InsertionFailed);
                 }
@@ -298,6 +347,29 @@ SeamConformResult levelConformSealedSeams(Level& level, const SeamConformOptions
         }
         if ( !result.insertions.empty() )
         {
+            // A linked face can already have extra subdivisions. Preserve
+            // exact agreement wherever the input had it, including cycles.
+            for ( std::size_t s = 0; s < level.sectors.size(); ++s )
+            {
+                const auto& faces = level.sectors[s].surfaces;
+                for ( std::size_t f = 0; f < faces.size(); ++f )
+                {
+                    const auto& face = faces[f];
+                    if ( !face.adjoin || face.vertices.size() == candidate.sectors[s].surfaces[f].vertices.size() )
+                    {
+                        continue;
+                    }
+                    const SurfaceRef ref{static_cast<std::int32_t>(s), static_cast<std::int32_t>(f)};
+                    if ( levelOpeningLink(level, ref) == OpeningLink::Paired && !openingStandsAlone(level, ref)
+                        && mirroredOutline(level, ref, *face.adjoin) && !mirroredOutline(candidate, ref, *face.adjoin) )
+                    {
+                        result.hasBlockingIssue = true;
+                        result.blockingFirst = ref;
+                        result.blockingSecond = *face.adjoin;
+                        return stop(SeamConformStatus::InsertionFailed);
+                    }
+                }
+            }
             level = std::move(candidate);
         }
         result.status = SeamConformStatus::Complete;
