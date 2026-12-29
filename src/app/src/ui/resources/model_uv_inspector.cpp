@@ -2,6 +2,7 @@
 
 #include "ui/components/preview_worker_pool.hpp"
 #include "ui/resources/prism_review.hpp"
+#include "ui/viewport/shown_mat_units.hpp"
 
 #include <QAbstractTableModel>
 #include <QComboBox>
@@ -69,7 +70,7 @@ struct CaptureResult
     QString error;
 };
 
-QString captureReadout(const ModelUvMaterialCapture& capture, bool looseMaterial, bool loosePalette)
+QString captureReadout(const ModelUvMaterialCapture& capture, QSize units, bool looseMaterial, bool loosePalette)
 {
     const QString materialType = looseMaterial ? QObject::tr("Loose MAT override") : QObject::tr("Project MAT");
     QStringList lines{QObject::tr("%1: %2\nSHA-256 %3").arg(materialType, capture.material.description, capture.material.sha256)};
@@ -86,6 +87,10 @@ QString captureReadout(const ModelUvMaterialCapture& capture, bool looseMaterial
     else
     {
         lines << QObject::tr("Unlit cel 0, mip 0 · %1 × %2 pixels").arg(capture.sourceSize.width()).arg(capture.sourceSize.height());
+        if ( units != capture.sourceSize )
+        {
+            lines << QObject::tr("Covers %1 × %2 units in OpenJKDF2, OpenJedaii and JKWeb.").arg(units.width()).arg(units.height());
+        }
     }
     if ( !capture.colorsUnavailable.isEmpty() ) lines << capture.colorsUnavailable;
     return lines.join(QLatin1Char('\n'));
@@ -215,6 +220,13 @@ struct ModelUvInspector::State
 
     int materialSlot() const { return slot->currentIndex() < 0 ? -1 : slot->currentData().toInt(); }
 
+    /** Texture units under a picture of this size, as the 3D views show it. */
+    QSize pictureUnits(QSize pixels) const
+    {
+        const auto rule = viewport::shownMatUnitRule(context.project.value_or(ProjectType::JKDF2));
+        return {assets::matUnits(pixels.width(), rule), assets::matUnits(pixels.height(), rule)};
+    }
+
     void updateButton()
     {
         load->setEnabled(document.has_value() && materialSlot() >= 0 && !active);
@@ -227,7 +239,7 @@ struct ModelUvInspector::State
         captured.reset();
         solidChip->hide();
         if ( !keepMaterialExtent ) materialExtent = {};
-        canvas->setMaterial({}, materialExtent);
+        canvas->setMaterial({}, pictureUnits(materialExtent));
         status->setText(materialExtent.isEmpty() ? tr("Material dimensions and colors unavailable.")
             : tr("%1 × %2 pixels · colors unavailable.").arg(materialExtent.width()).arg(materialExtent.height()));
         updateButton();
@@ -309,8 +321,9 @@ struct ModelUvInspector::State
                 solidChip->show();
             }
             materialExtent = captured->sourceSize;
-            canvas->setMaterial(captured->image, materialExtent);
-            status->setText(captureReadout(*captured, !mat->text().isEmpty(), !cmp->text().isEmpty()));
+            canvas->setMaterial(captured->image, pictureUnits(materialExtent));
+            status->setText(captureReadout(*captured, pictureUnits(materialExtent),
+                !mat->text().isEmpty(), !cmp->text().isEmpty()));
         });
         active->setFuture(detail::runPreviewWorkerTask([request = std::move(request), before = hooks.beforeCapture]
         {

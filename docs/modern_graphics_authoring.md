@@ -117,7 +117,8 @@ red-agent jkgm-pbr audit-req.json
 - **`std3D_GetValidDimension` 1-mip & 256-unit UV domain rule**: In OpenJKDF2 (`std3D.c`), world UVs normalize against
   a `256`-unit ceiling (`std3D_GetValidDimension`). When `max(width, height) > 256`, RED defaults oversized MATs to
   **1 stored mipmap** and reports `oversizedDimension: true`, `uvDomain: [256, 256]`, and an explicit
-  `uvDomainAdvisory` so authors scale UVs against the 256-unit domain rather than raw pixel width. Set
+  `uvDomainAdvisory` so authors scale UVs against the 256-unit domain rather than raw pixel width. RED's views show
+  the MAT [at that size](user_guide.md#textures-over-256-pixels). Set
   `"allowOversizedMipChain": true` to opt into keeping multi-mip chains on oversized MATs while preserving the advisory.
 
 ## Evidence Scope

@@ -2622,6 +2622,8 @@ private:
     void scheduleEditorViewRefitAfterLayout();
     bool editorViewRefitViewportReady() const noexcept;
     void loadViewportPreferences();
+    /** Shows MATs over 256 pixels at the original game's size, or at OpenJKDF2's, in every open view. */
+    void showLargeTextures(bool asInOriginalGame);
     void applyArchThingGizmoPreferences();
     void connectViewportSignals();
     bool reloadViewportResourceArchives();
@@ -3748,6 +3750,7 @@ private:
     QAction* uvCopyFromReferenceAction_{};
     QAction* recalcLightingAction_{};
     QAction* autoRecalculateLightingAction_{};
+    QAction* largeTexturesOriginalAction_{};
     QAction* thingLightRenderingAction_{};
     QAction* sectorPointLightRenderingAction_{};
 

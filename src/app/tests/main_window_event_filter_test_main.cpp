@@ -84,6 +84,7 @@ void runResourceNativeGroupIconTests();
 void runResourceAuthoringSpriteGeometryTests();
 void runResourceAuthoringHistoryTests();
 void runRuntimeLightingSwitchTests();
+void runLargeTextureViewTests();
 void runCogInteractionRegressionTests();
 void runCogShortcutContextTests();
 void runCogOverwriteLifetimeTests();
@@ -1255,6 +1256,14 @@ int main(int argc, char** argv)
         QCoreApplication::processEvents(QEventLoop::AllEvents);
         return sed::app_tests::failures == 0 ? 0 : 1;
     }
+    if (app.arguments().contains(QStringLiteral("--large-texture-views")))
+    {
+        sed::app_tests::runLargeTextureViewTests();
+        sed::ui::detail::previewWorkerPool().waitForDone();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::processEvents(QEventLoop::AllEvents);
+        return sed::app_tests::failures == 0 ? 0 : 1;
+    }
     if (app.arguments().contains(QStringLiteral("--loose-document-watcher")))
     {
         sed::app_tests::runLooseDocumentWatcherTests();
@@ -1352,6 +1361,7 @@ int main(int argc, char** argv)
     TRACE_AGGREGATE(sed::app_tests::runResourceAuthoringSpriteGeometryTests());
     TRACE_AGGREGATE(sed::app_tests::runResourceAuthoringHistoryTests());
     TRACE_AGGREGATE(sed::app_tests::runRuntimeLightingSwitchTests());
+    TRACE_AGGREGATE(sed::app_tests::runLargeTextureViewTests());
     TRACE_AGGREGATE(sed::app_tests::runNativeSaveEditValidationTests());
     TRACE_AGGREGATE(sed::app_tests::runTemplateArchiveRefreshTests());
     TRACE_AGGREGATE(sed::app_tests::runTemplateCollisionBoundsPreviewTests());

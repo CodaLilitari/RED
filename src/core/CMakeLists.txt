@@ -970,6 +970,11 @@ target_link_libraries(sed_mat_argb1555_hires_tests PRIVATE sed_core)
 add_test(NAME sed_mat_argb1555_hires COMMAND sed_mat_argb1555_hires_tests)
 set_tests_properties(sed_mat_argb1555_hires PROPERTIES LABELS "unit;assets" TIMEOUT 60)
 
+add_executable(sed_mat_unit_rule_tests tests/render/mat_unit_rule_tests.cpp)
+target_link_libraries(sed_mat_unit_rule_tests PRIVATE sed_core)
+add_test(NAME sed_mat_unit_rule COMMAND sed_mat_unit_rule_tests)
+set_tests_properties(sed_mat_unit_rule PROPERTIES LABELS "unit;assets;render" TIMEOUT 60)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
   set_source_files_properties(
     src/assets/model_articulation_tools.cpp
@@ -1011,7 +1016,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
       sed_lightmap_mat_bake_tests
       sed_level_fog_scaffold_tests
       sed_jkgm_pbr_tests
-      sed_mat_argb1555_hires_tests)
+      sed_mat_argb1555_hires_tests
+      sed_mat_unit_rule_tests)
     target_compile_options(${ai_pack_test_target} PRIVATE -Wall -Wextra -Werror)
   endforeach()
 endif()

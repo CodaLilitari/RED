@@ -14,7 +14,8 @@ MCP `sed_mat_create` route. Indexed output remains the default.
 3. Optionally resize every cel to a common width and height, each a power of two from 8 through 2048. Without resize,
    sources must already have compatible MAT dimensions. Oversized dimensions (`> 256` px) default to 1 stored mip so
    OpenJKDF2 `std3D_GetValidDimension` preserves the 256-unit UV domain (see
-   [Modern Graphics authoring](modern_graphics_authoring.md)).
+   [Modern Graphics authoring](modern_graphics_authoring.md)). A side over 256 pixels has more detail, and the game
+   shows it [at the size of a 256-pixel side](user_guide.md#textures-over-256-pixels).
 4. Select 1–4 mipmaps. Indexed output additionally offers dithering, the inclusive allowed palette-index range
    and whether to reserve index zero. For foliage, grilles or other cutouts, select **Use source alpha for cutout**.
    Enable **Left**, **Right**, **Top** or **Bottom** only where a repeating texture edge needs a transparent seam.

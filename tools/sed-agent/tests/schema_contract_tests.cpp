@@ -1500,6 +1500,16 @@ void snapshotContracts()
     agrees(R"({"width":64,"height":64,"renderProfile":"future-version"})", false, "unknown profile");
     agrees(R"({"width":64,"height":64,"renderProfile":"indexed8bit","thingMode":"static"})", false, "indexed world-only");
     agrees(R"({"width":64,"height":64,"renderProfile":"indexed8bit","lighting":"ambient"})", false, "indexed scalar light");
+    agrees(R"({"width":64,"height":64,"renderProfile":"indexed8bit","engineProfile":"openjedaii"})", false,
+        "the 8-bit renderer is the original game's");
+    for ( const char* profile : { "retail", "retail-jk", "retail-mots", "openjedaii", "openjkdf2",
+              "openjkdf2-mots-fixes", "mots-fixes", "jkweb" } )
+    {
+        agrees(std::string(R"({"width":64,"height":64,"engineProfile":")") + profile + "\"}", true,
+            std::string("snapshot for ") + profile);
+    }
+    agrees(R"({"width":64,"height":64,"engineProfile":"voodoo"})", false, "unknown engine profile");
+    agrees(R"({"width":64,"height":64,"engineProfile":256})", false, "an engine profile is a name");
     agrees(R"({"width":64,"height":64,"lighting":"baked"})", true, "baked lighting");
     agrees(R"({"width":64,"height":64,"lighting":"ambient","fullbright":true})", true,
         "fullbright with the ambient model");
@@ -1607,6 +1617,10 @@ void overviewContracts()
         false, "indexed overview refuses explicit ambient and fullbright");
     agrees(R"({"view":"overhead","width":1440,"height":1440,"renderProfile":"indexed8bit"})", true,
         "indexed overview admits a nonrectangular-budget boundary case");
+    agrees(R"({"view":"overhead","width":64,"height":64,"renderProfile":"indexed8bit","engineProfile":"jkweb"})", false,
+        "an indexed overview refuses an engine that has no such renderer");
+    agrees(R"({"view":"overhead","width":64,"height":64,"engineProfile":"jkweb"})", true, "overview for JKWeb");
+    agrees(R"({"view":"overhead","width":64,"height":64,"engineProfile":""})", false, "empty engine profile");
     check(sed_agent::toJsonString(schema).find("\"x-maxPixels\":2097152") != std::string::npos,
         "indexed overview discovery exposes the exact runtime pixel product cap");
     check(levelCommandExit("overview", R"({"view":"overhead","width":2048,"height":2048,"renderProfile":"indexed8bit"})", false)

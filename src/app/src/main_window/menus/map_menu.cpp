@@ -47,6 +47,7 @@
 #include "sed/render/floorplan_export.hpp"
 #include "ui/assistants/cog_trace_review.hpp"
 #include "ui/audio/app_sound_player.hpp"
+#include "ui/viewport/shown_mat_units.hpp"
 
 #include <QApplication>
 #include <QFileDialog>
@@ -1985,7 +1986,9 @@ void MainWindow::setupMapMenu(QMenu *mapMenu, QMenu *editMenu) {
     const QString outPath = QFileDialog::getSaveFileName(this, QStringLiteral("Export Binary glTF 2.0 (.glb)"), {},
         QStringLiteral("glTF Binary (*.glb);;All Files (*)"));
     if ( outPath.isEmpty() ) return;
-    const auto glb = assets::exportLevelSceneToGlb(document_.level(), &templates_, &resources_, {});
+    assets::GlbLevelExportOptions options{};
+    options.matUnitRule = ui::viewport::shownMatUnitRule();
+    const auto glb = assets::exportLevelSceneToGlb(document_.level(), &templates_, &resources_, options);
     if ( !glb )
     {
       QMessageBox::warning(this, QStringLiteral("Export Level GLB"), QString::fromStdString(glb.error()));

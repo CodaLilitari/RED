@@ -13,6 +13,8 @@ model. The dialog uses the same portable importer as the agent's `model-import` 
 3. Enter each MAT's width and height in texels, or enter/select a **MAT file**. A selected MAT supplies its first
    cel's dimensions and takes precedence over the width/height cells. A color MAT has no texture dimensions;
    give explicit dimensions instead. The report identifies every captured MAT file and its SHA-256.
+   OpenJKDF2, OpenJedaii and JKWeb cover a side over 256 pixels with 256 texture units. For those engines leave the
+   MAT file empty and enter `256` for that side, or the skin [repeats](user_guide.md#textures-over-256-pixels).
 4. Set placement, normal handling and mesh splitting, then select **Prepare**.
 5. Review the read-only report. It identifies source and output hashes, effective material dimensions, bounds,
    mesh parts, normal splits, unused mappings and ignored source constructs. Preparation writes no output file.

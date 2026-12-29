@@ -249,6 +249,7 @@ SkyPreviewRenderResult renderSkyPreviewImage(
     const bool monoCornerLight =
         (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks);
     const bool baked = !options.fullbright && options.lighting == render::SnapshotLighting::baked;
+    const assets::MatUnitRule matUnitRule = matUnitRuleFor(level.kind, options.matUnitRule);
 
     for (const Sector& sector : level.sectors)
     {
@@ -422,8 +423,12 @@ SkyPreviewRenderResult renderSkyPreviewImage(
                 ++result.skySurfacesProjected;
             }
 
-            const double texW = (mat && !mat->image.empty()) ? static_cast<double>(mat->image.width) : 256.0;
-            const double texH = (mat && !mat->image.empty()) ? static_cast<double>(mat->image.height) : 256.0;
+            const bool pictured = mat && !mat->image.empty();
+            // Units that one copy covers, and the pixels behind each unit.
+            const double texW = pictured ? assets::matUnits(mat->image.width, matUnitRule) : 256.0;
+            const double texH = pictured ? assets::matUnits(mat->image.height, matUnitRule) : 256.0;
+            const double pixelsPerUnitU = pictured ? assets::matPixelsPerUnit(mat->image.width, matUnitRule) : 1.0;
+            const double pixelsPerUnitV = pictured ? assets::matPixelsPerUnit(mat->image.height, matUnitRule) : 1.0;
 
             for (std::size_t tIdx = 1; tIdx + 1 < screen.size(); ++tIdx)
             {
@@ -500,9 +505,9 @@ SkyPreviewRenderResult renderSkyPreviewImage(
                             if (skyUv.has_value() && mat && !mat->image.empty())
                             {
                                 const int tx = std::clamp(
-                                    static_cast<int>(std::floor(skyUv->x)), 0, mat->image.width - 1);
+                                    static_cast<int>(std::floor(skyUv->x * pixelsPerUnitU)), 0, mat->image.width - 1);
                                 const int ty = std::clamp(
-                                    static_cast<int>(std::floor(skyUv->y)), 0, mat->image.height - 1);
+                                    static_cast<int>(std::floor(skyUv->y * pixelsPerUnitV)), 0, mat->image.height - 1);
                                 const std::size_t tOff =
                                     (static_cast<std::size_t>(ty) * static_cast<std::size_t>(mat->image.width)
                                      + static_cast<std::size_t>(tx))
@@ -526,17 +531,17 @@ SkyPreviewRenderResult renderSkyPreviewImage(
                             if (mat && !mat->image.empty())
                             {
                                 const double uPix = (level.uvCoordinateSpace == UvCoordinateSpace::Normalized)
-                                    ? (u * texW)
+                                    ? (u * mat->image.width)
                                     : u;
                                 const double vPix = (level.uvCoordinateSpace == UvCoordinateSpace::Normalized)
-                                    ? (v * texH)
+                                    ? (v * mat->image.height)
                                     : v;
                                 const int tx = std::clamp(
-                                    static_cast<int>(std::floor(wrapPositiveMod(uPix, texW))),
+                                    static_cast<int>(std::floor(wrapPositiveMod(uPix, texW) * pixelsPerUnitU)),
                                     0,
                                     mat->image.width - 1);
                                 const int ty = std::clamp(
-                                    static_cast<int>(std::floor(wrapPositiveMod(vPix, texH))),
+                                    static_cast<int>(std::floor(wrapPositiveMod(vPix, texH) * pixelsPerUnitV)),
                                     0,
                                     mat->image.height - 1);
                                 const std::size_t tOff =
@@ -693,15 +698,18 @@ std::vector<SkyValidationIssue> levelValidateSkyConfiguration(
                                     .material = surf.material,
                                 });
                             }
-                            else if (level.header.horizonSky.pixelsPerRev > 0.0
-                                     && std::abs(static_cast<double>(cel.width) - level.header.horizonSky.pixelsPerRev)
-                                         > 1e-3)
+                            else if ( const std::int32_t turn = assets::matUnits(cel.width, profile.matUnitRule);
+                                level.header.horizonSky.pixelsPerRev > 0.0
+                                && std::abs(static_cast<double>(turn) - level.header.horizonSky.pixelsPerRev) > 1e-3 )
                             {
                                 issues.push_back(SkyValidationIssue{
                                     .severity = SkyIssueSeverity::Warning,
                                     .code = "horizon_sky_pixels_per_rev_mismatch",
                                     .message = "Horizon sky MAT '" + surf.material + "' width ("
-                                        + std::to_string(cel.width) + ") differs from horizonPixelsPerRev ("
+                                        + std::to_string(cel.width)
+                                        + (turn == cel.width ? std::string()
+                                            : " pixels, " + std::to_string(turn) + " units in " + std::string(profile.name))
+                                        + ") differs from horizonPixelsPerRev ("
                                         + std::to_string(level.header.horizonSky.pixelsPerRev) + ").",
                                     .surface = ref,
                                     .material = surf.material,

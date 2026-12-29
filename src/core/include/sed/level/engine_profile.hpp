@@ -6,6 +6,7 @@
 #include <span>
 #include <string_view>
 
+#include "sed/assets/mat_units.hpp"
 #include "sed/level.hpp"
 
 namespace sed::level
@@ -109,7 +110,20 @@ struct EngineProfileSpec
     bool hasWasmRamAndP2pCaps{ false };
     bool expands16BitMatToRgba8OnUpload{ false };
     bool supportsOversized1MipMats{ false };
+
+    /** Size at which the engine draws a MAT over 256 pixels. */
+    assets::MatUnitRule matUnitRule{ assets::MatUnitRule::perPixel };
 };
+
+/**
+ * Size of MATs over 256 pixels in a level of `project`. JK, MotS and DroidWorks levels follow the engine's
+ * `rule`. IJIM stores whole pictures, so its MAT sizes never reach the coordinates.
+ */
+[[nodiscard]] constexpr assets::MatUnitRule matUnitRuleFor(
+    const ProjectType project, const assets::MatUnitRule rule) noexcept
+{
+    return project == ProjectType::IJIM ? assets::MatUnitRule::perPixel : rule;
+}
 
 /** Returns the canonical kebab-case name of `id`. */
 [[nodiscard]] std::string_view engineProfileName(EngineProfileId id) noexcept;

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **See large textures at the size the game shows.** OpenJKDF2, OpenJedaii and JKWeb repeat a MAT after 256 texture
+  units, so a 512 × 512 MAT is half as wide and tall there as in the original game. The viewport, Game Preview, UV
+  editor, model pictures and Model Studio now show that size. For a level made for the original game, enable **View >
+  Render Mode > Large Textures as in the Original Game**. UVs and exported levels do not change; the `.glb` scene
+  export looks like the view.
+  [Large textures](docs/user_guide.md#textures-over-256-pixels)
+- **Take snapshots at an engine's size.** `snapshot`, `overview` and `export-level-glb` accept `engineProfile`, such as
+  `openjedaii`. Snapshot and overview receipts list the MATs over 256 pixels. Requests without it keep their results.
+  The sky check accepts `256` **Pixels/Rev** for a wider horizon in OpenJedaii and JKWeb.
+
 - **Edit missions through the CLI and MCP.** Start a [DroidWorks](docs/droidworks.md) or
   [Infernal Machine](docs/indy.md) room, add or join rooms, fit textures, edit vertex light
   and reposition existing Things. RED preserves imported world indices when appending rooms

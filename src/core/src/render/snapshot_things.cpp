@@ -433,7 +433,8 @@ SnapshotThingScene prepareSnapshotThings(const Level& level, const SnapshotCamer
                     continue;
                 }
                 SnapshotGeometry geometry;
-                geometry.uvCoordinateSpace = std::abs(model.version - 2.3) <= 1e-6
+                geometry.wholePicture = std::abs(model.version - 2.3) <= 1e-6;
+                geometry.uvCoordinateSpace = geometry.wholePicture
                                                  ? UvCoordinateSpace::Normalized
                                                  : UvCoordinateSpace::TexturePixels;
                 geometry.sector.ambient = ambient(level, thing);
@@ -530,6 +531,7 @@ SnapshotThingScene prepareSnapshotThings(const Level& level, const SnapshotCamer
                 charge(corners, 4, limits.maxCorners);
                 SnapshotGeometry geometry;
                 geometry.doubleSided = true;
+                geometry.wholePicture = true;
                 geometry.sector.ambient = ambient(level, thing);
                 for ( const auto& p : {center - r - u, center + r - u, center + r + u, center - r + u} )
                 {

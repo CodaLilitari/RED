@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sed/assets/cmp.hpp"
+#include "sed/assets/mat_units.hpp"
 #include "sed/assets/png.hpp"
 
 #include <array>
@@ -14,7 +15,6 @@ namespace sed::assets
 {
 
 inline constexpr std::int32_t kMaxMatDimension = 2048;
-inline constexpr std::int32_t kStd3DValidDimensionClamp = 256;
 
 struct MatGuardEdges
 {

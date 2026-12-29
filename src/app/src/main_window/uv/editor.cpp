@@ -12,6 +12,7 @@
 #include "ui/uv/uv_surface_geometry_utils.hpp"
 #include "ui/uv/uv_connection_utils.hpp"
 #include "ui/shortcuts/shortcut_context_utils.hpp"
+#include "ui/viewport/shown_mat_units.hpp"
 #include "ui/viewport/thing_placement_panel_resize_utils.hpp"
 #include "ui/viewport/viewport_zoom_utils.hpp"
 #include "render/viewport_color_theme.hpp"
@@ -1987,9 +1988,10 @@ public:
         return islands_;
     }
 
-    void setPreviewTexture(QImage texture)
+    void setPreviewTexture(QImage texture, const ProjectType project)
     {
         previewTexture_ = std::move(texture);
+        previewProject_ = project;
         update();
     }
 
@@ -4579,60 +4581,70 @@ private:
             origin.x(), origin.y());
     }
 
-    QPolygonF textureTilePolygon(const int tx, const int ty) const
+    /** UV extent of one copy of the picture, at the size the 3D views show. */
+    QSizeF pictureTile() const
     {
-        QPolygonF polygon{};
-        polygon << screenFromUv(QPointF(tx, ty))
-                << screenFromUv(QPointF(tx + 1, ty))
-                << screenFromUv(QPointF(tx + 1, ty + 1))
-                << screenFromUv(QPointF(tx, ty + 1));
-        return polygon;
+        const assets::MatUnitRule rule = ui::viewport::shownMatUnitRule(previewProject_);
+        return {
+            1.0 / assets::matPixelsPerUnit(previewTexture_.width(), rule),
+            1.0 / assets::matPixelsPerUnit(previewTexture_.height(), rule),
+        };
     }
 
     void drawTextureTiles(QPainter& p)
     {
         const QRectF uvBounds = visibleUvBounds();
-        const int startX = static_cast<int>(std::floor(uvBounds.left())) - 1;
-        const int endX = static_cast<int>(std::ceil(uvBounds.right())) + 1;
-        const int startY = static_cast<int>(std::floor(uvBounds.top())) - 1;
-        const int endY = static_cast<int>(std::ceil(uvBounds.bottom())) + 1;
+        const QSizeF tile = pictureTile();
+        // One repeating fill. Zoomed out, a large picture can have hundreds of
+        // thousands of copies in view, too many to draw one by one.
+        QBrush picture(previewTexture_);
+        picture.setTransform(QTransform::fromScale(
+            tile.width() / previewTexture_.width(),
+            tile.height() / previewTexture_.height()));
 
         p.save();
         p.setOpacity(0.9);
         p.setTransform(uvToScreenTransform());
-        for (int tx = startX; tx <= endX; ++tx)
-        {
-            for (int ty = startY; ty <= endY; ++ty)
-            {
-                p.drawImage(QRectF(tx, ty, 1.0, 1.0), previewTexture_);
-            }
-        }
+        p.fillRect(uvBounds, picture);
         if (repeatTileGridEnabled_)
         {
             p.resetTransform();
             p.setOpacity(1.0);
-            p.setPen(QPen(QColor(255, 255, 255, 34), 1.0));
-            for (int tx = startX; tx <= endX; ++tx)
+            p.setPen(QPen(QColor(255, 255, 255, 64), 1.0));
+            // A face can sit at coordinates so large that adding one tile no
+            // longer moves them. Count the borders instead of comparing.
+            const auto drawBorders = [](const qreal low, const qreal high, const qreal step, const auto& drawAt)
             {
-                for (int ty = startY; ty <= endY; ++ty)
+                const qreal first = std::floor(low / step) * step;
+                const int count = static_cast<int>(std::min(std::ceil((high - low) / step), 8192.0)) + 1;
+                for (int index = 0; index <= count; ++index)
                 {
-                    p.drawPolygon(textureTilePolygon(tx, ty));
+                    drawAt(first + (index * step));
                 }
-            }
+            };
+            drawBorders(uvBounds.left(), uvBounds.right(), tile.width(), [&](const qreal u)
+                {
+                    p.drawLine(screenFromUv(QPointF(u, uvBounds.top())), screenFromUv(QPointF(u, uvBounds.bottom())));
+                });
+            drawBorders(uvBounds.top(), uvBounds.bottom(), tile.height(), [&](const qreal v)
+                {
+                    p.drawLine(screenFromUv(QPointF(uvBounds.left(), v)), screenFromUv(QPointF(uvBounds.right(), v)));
+                });
         }
         p.restore();
     }
 
     void drawSingleTextureTile(QPainter& p)
     {
+        const QRectF tile(QPointF(), pictureTile());
         p.save();
         p.setOpacity(0.9);
         p.setTransform(uvToScreenTransform());
-        p.drawImage(QRectF(0.0, 0.0, 1.0, 1.0), previewTexture_);
+        p.drawImage(tile, previewTexture_);
         p.resetTransform();
         p.setOpacity(1.0);
         p.setPen(QPen(QColor(255, 255, 255, 34), 1.0));
-        p.drawPolygon(textureTilePolygon(0, 0));
+        p.drawPolygon(uvToScreenTransform().map(QPolygonF(tile)));
         p.restore();
     }
 
@@ -5163,6 +5175,7 @@ private:
     std::vector<std::vector<bool>> vertexSelected_{};
     std::vector<std::vector<bool>> edgeSelected_{};
     QImage previewTexture_{};
+    ProjectType previewProject_{ProjectType::JKDF2};
     qreal zoom_{48.0};
     qreal zoomMaximum_{kUvEditorZoomMaximumDefault};
     QPointF pan_{320.0, 240.0};
@@ -6096,7 +6109,7 @@ public:
                 }
             });
 
-        setEditorState({}, {}, true);
+        setEditorState({}, {}, ProjectType::JKDF2, true);
         setHorizontalDock(true);
     }
 
@@ -6144,6 +6157,7 @@ public:
     void setEditorState(
         std::vector<UvIslandState> islands,
         QImage previewTexture,
+        const ProjectType project,
         const bool fitView,
         const std::optional<SurfaceRef>& activeSurfaceRef = std::nullopt,
         const bool preserveDisplayState = true)
@@ -6293,7 +6307,7 @@ public:
         }
 
         previewTextureSize_ = previewTexture.size();
-        canvas_->setPreviewTexture(std::move(previewTexture));
+        canvas_->setPreviewTexture(std::move(previewTexture), project);
         canvas_->setIslands(std::move(islands), fitView);
         canvas_->setActiveIslandRef(activeSurfaceRef);
 
@@ -6322,7 +6336,7 @@ public:
             canvas_->cancelModalTransform();
         }
         canvas_->setIslands({}, false);
-        canvas_->setPreviewTexture({});
+        canvas_->setPreviewTexture({}, ProjectType::JKDF2);
         previewTextureSize_ = {};
         emptyLabel_->setText(message);
         emptyLabel_->setVisible(true);
@@ -6397,7 +6411,7 @@ public:
         if (canvas_)
         {
             canvas_->resetRecoveryWorkspaceState();
-            canvas_->setPreviewTexture({});
+            canvas_->setPreviewTexture({}, ProjectType::JKDF2);
         }
         previewTextureSize_ = {};
         if (emptyLabel_)
@@ -9335,6 +9349,7 @@ void MainWindow::syncUvEditorPanel()
         panel->setEditorState(
             state->islands,
             state->previewTexture,
+            document_.level().kind,
             fitView,
             activeSurfaceRef,
             true);

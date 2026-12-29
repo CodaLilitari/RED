@@ -24,9 +24,10 @@ bounded first implementation; the level UV diagnostic ruler remains an independe
 - Select a material slot used by the selected source mesh. Display both slot ordinal and authored name. A row
   can be used by several materials with different dimensions; report the selected material's corners and the
   total uses separately. Never merge UV rows merely because their coordinates or geometric positions match.
-- U increases right and V increases down, in native texture pixels. Show explicit axes. Show the origin material
-  tile once, with its real aspect ratio; coordinates outside it remain unwrapped. This is an unlit cel-zero,
-  mip-zero material swatch, not an engine image or a light-table simulation.
+- U increases right and V increases down, in native texture units. Show explicit axes. Show the origin material
+  tile once, over the units that the 3D views give a MAT of its size; coordinates outside it remain unwrapped. Name the
+  units in the capture readout when they differ from the pixels. This is an unlit cel-zero, mip-zero material swatch,
+  not an engine image or a light-table simulation.
 - Draw face UV outlines for the chosen material and highlight exactly the corners referencing the selected row.
   Give each highlighted corner its source face and corner ordinals in an inspectable readout. A coincident seam
   using another UV row stays unselected. An unused selected UV row remains inspectable as an isolated point.

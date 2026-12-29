@@ -1,6 +1,7 @@
 #include "main_window/common.hpp"
 #include "ui/shortcuts/key_sequence_display.hpp"
 #include "render/mesh/render_lighting_utils.hpp"
+#include "ui/viewport/shown_mat_units.hpp"
 
 namespace sed
 {
@@ -464,6 +465,24 @@ void MainWindow::setupViewMenu(QMenu* viewMenu)
     connect(uvDiagnostic, &QAction::toggled, this, [this](const bool enabled)
         {
             glView_->setUvDiagnosticEnabled(enabled);
+        });
+    largeTexturesOriginalAction_ = renderModesMenu->addAction(tr("Large Textures as in the Original Game"));
+    largeTexturesOriginalAction_->setCheckable(true);
+    largeTexturesOriginalAction_->setChecked(
+        ui::viewport::shownMatUnitRule() == assets::MatUnitRule::perPixel);
+    describeAction(largeTexturesOriginalAction_, "viewport.render.large_textures_original",
+        "Show MATs over 256 pixels at the original game's size, one texture unit per pixel. "
+        "Off shows the size in OpenJKDF2, OpenJedaii and JKWeb, where a side covers at most 256 units.");
+    connect(largeTexturesOriginalAction_, &QAction::toggled, this, [this](const bool original)
+        {
+            QSettings settings = settingsStore();
+            settings.setValue("viewport/large_textures_original", original);
+            showLargeTextures(original);
+        });
+    connect(renderModesMenu, &QMenu::aboutToShow, this, [this]()
+        {
+            // IJIM stores whole pictures, whatever their size.
+            largeTexturesOriginalAction_->setEnabled(document_.level().kind != ProjectType::IJIM);
         });
     auto* cogLinkedOverlay = renderModesMenu->addAction(tr("Show All COG-Linked Geometry"));
     cogLinkedOverlay->setCheckable(true);

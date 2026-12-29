@@ -84,6 +84,7 @@ constexpr std::array<EngineProfileSpec, 4> kProfiles = { {
         .hasWasmRamAndP2pCaps = false,
         .expands16BitMatToRgba8OnUpload = false,
         .supportsOversized1MipMats = false,
+        .matUnitRule = assets::MatUnitRule::perPixel,
     },
     // RetailMots: LucasArts Mysteries of the Sith (JKM.EXE 1.0)
     EngineProfileSpec{
@@ -156,6 +157,7 @@ constexpr std::array<EngineProfileSpec, 4> kProfiles = { {
         .hasWasmRamAndP2pCaps = false,
         .expands16BitMatToRgba8OnUpload = false,
         .supportsOversized1MipMats = false,
+        .matUnitRule = assets::MatUnitRule::perPixel,
     },
     // OpenJkdf2MotsFixes: Desktop OpenJedaii (QOL + Modern Graphics Phases 1-3 + Fog + Co-op)
     EngineProfileSpec{
@@ -228,6 +230,7 @@ constexpr std::array<EngineProfileSpec, 4> kProfiles = { {
         .hasWasmRamAndP2pCaps = false,
         .expands16BitMatToRgba8OnUpload = false,
         .supportsOversized1MipMats = true,
+        .matUnitRule = assets::MatUnitRule::atMost256,
     },
     // JkWeb: Browser WebAssembly / WebGL2 OpenJKDF2 (web-mp)
     EngineProfileSpec{
@@ -300,6 +303,7 @@ constexpr std::array<EngineProfileSpec, 4> kProfiles = { {
         .hasWasmRamAndP2pCaps = true,
         .expands16BitMatToRgba8OnUpload = true,
         .supportsOversized1MipMats = true,
+        .matUnitRule = assets::MatUnitRule::atMost256,
     },
 } };
 

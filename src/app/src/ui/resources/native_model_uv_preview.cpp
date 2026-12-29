@@ -145,7 +145,7 @@ void NativeModelUvPreview::setModel(assets::NativeModelDocument document, editor
     if ( targetChanged )
     {
         image_ = {};
-        sourceSize_ = {};
+        units_ = {};
     }
     corners_.clear();
     totalUses_ = 0;
@@ -198,10 +198,10 @@ void NativeModelUvPreview::setModel(assets::NativeModelDocument document, editor
     else update();
 }
 
-void NativeModelUvPreview::setMaterial(QImage image, QSize sourceSize)
+void NativeModelUvPreview::setMaterial(QImage image, QSize units)
 {
-    const bool dimensionsChanged = sourceSize_ != sourceSize;
-    sourceSize_ = sourceSize;
+    const bool dimensionsChanged = units_ != units;
+    units_ = units;
     image_ = std::move(image);
     if ( dimensionsChanged ) reframe();
     else update();
@@ -214,7 +214,7 @@ void NativeModelUvPreview::clear()
     marker_.reset();
     overlayBounds_.reset();
     image_ = {};
-    sourceSize_ = {};
+    units_ = {};
     frame_ = {};
     available_ = false;
     error_.clear();
@@ -225,10 +225,10 @@ void NativeModelUvPreview::clear()
 void NativeModelUvPreview::reframe()
 {
     auto bounds = overlayBounds_;
-    if ( !sourceSize_.isEmpty() )
+    if ( !units_.isEmpty() )
     {
         include(bounds, {});
-        include(bounds, {static_cast<double>(sourceSize_.width()), static_cast<double>(sourceSize_.height())});
+        include(bounds, {static_cast<double>(units_.width()), static_cast<double>(units_.height())});
     }
     frame_ = bounds.value_or(QRectF{});
     update();
@@ -259,7 +259,7 @@ void NativeModelUvPreview::paintEvent(QPaintEvent*)
     if ( !target ) return;
     painter.setPen(palette().text().color());
     painter.drawText(QRectF(12, 0, width() - 24, 24), Qt::AlignLeft | Qt::AlignVCenter,
-        tr("U →     V ↓    (texture pixels)"));
+        tr("U →     V ↓    (texture units)"));
     const auto plot = plotRect();
     const double scale = plotScale();
     if ( scale <= 0 ) return;
@@ -268,9 +268,9 @@ void NativeModelUvPreview::paintEvent(QPaintEvent*)
     const auto uvFor = [&](QPointF point) { return frame_.center() + (point - plot.center()) / scale; };
     const QRectF visible(uvFor(plot.topLeft()), uvFor(plot.bottomRight()));
     painter.setClipRect(plot);
-    if ( !sourceSize_.isEmpty() )
+    if ( !units_.isEmpty() )
     {
-        const QRectF tile(0, 0, sourceSize_.width(), sourceSize_.height());
+        const QRectF tile(0, 0, units_.width(), units_.height());
         const auto portion = tile.intersected(visible);
         if ( !portion.isEmpty() )
         {

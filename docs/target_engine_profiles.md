@@ -25,6 +25,7 @@ include `retail`, `jk`, `jkdf2` and `mots`.
 | Per-world resource IDs | 2,048 | 2,048 | **32,767** | **32,767** |
 | COG symbols / links | 512 / 512 | 1,024 / 512 | **2,048 / 2,048** | **2,048 / 2,048** |
 | Camera ZFar | 64.0 | 64.0 | **128.0** | **128.0** |
+| Texture units per side of a MAT over 256 px | one per pixel (software renderer) | one per pixel (software renderer) | **at most 256** | **at most 256** |
 | Active playing sounds | 32 | 32 | **256** | **256** (WebAudio; no music) |
 | JKDF2 4-channel RGB + `ARCHLIGHTING` | No | MotS native | **Yes** | **Yes** |
 | `misc/fog.json` Level Fog & `jkgm/` PBR | No | No | **Yes** | **No** |
@@ -32,7 +33,10 @@ include `retail`, `jk`, `jkdf2` and `mots`.
 | WASM RAM / P2P / IndexedDB caps | No | No | No | **Yes** (1 GiB map/mod, 2 GiB IDB, 50k files) |
 
 Retail defaults remain unchanged whenever `engineProfile` is omitted across `craft-audit`, `audit-runtime-headroom`,
-`package-plan` / `package-apply`, `sky-panorama-op`, `query renderBudget`, and **Tools > Archive and Package Authoring**.
+`package-plan` / `package-apply`, `sky-panorama-op`, `query renderBudget`, `snapshot`, `overview`, `export-level-glb`,
+and **Tools > Archive and Package Authoring**. In `snapshot`, `overview` and `export-level-glb` the profile only sets
+the size of MATs over 256 pixels. DroidWorks levels accept it there as well, because OpenJedaii draws them with the
+same sizes.
 
 ## Engine Budget Profiler & 2D Heatmap (`engine-budget-audit` / `sed_engine_budget_audit`)
 

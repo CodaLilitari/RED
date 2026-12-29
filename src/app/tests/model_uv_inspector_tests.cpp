@@ -1,4 +1,6 @@
+#include "sed/assets/mat_write.hpp"
 #include "ui/resources/model_uv_inspector.hpp"
+#include "ui/viewport/shown_mat_units.hpp"
 
 #include <QApplication>
 #include <QComboBox>
@@ -177,6 +179,32 @@ void checkPanel()
     expect(mat->text().isEmpty() && palette->text().isEmpty(), "new source clears both loose overrides");
     expect(!wrongThread && session.revision() == revision && !session.canUndo() && session.committed().source() == source.toStdString(),
         "inspection preserves model state; context checks stay on GUI thread");
+
+    // The picture lies under the UVs at the size that the 3D views show.
+    using sed::assets::MatUnitRule;
+    const auto largePath = dir.filePath("large.mat");
+    const sed::assets::RgbaImage large{512, 256, std::vector<std::uint8_t>(512u * 256u * 4u, 200u)};
+    save(largePath, QByteArray::fromStdString(sed::assets::buildRgb565Mat({large}).bytes));
+    const auto pictureUnder = [&](MatUnitRule rule, std::optional<sed::ProjectType> project)
+    {
+        sed::ui::viewport::setShownMatUnitRule(rule);
+        auto projectContext = context;
+        projectContext.project = project;
+        ModelUvInspector view(projectContext);
+        view.setModel(doc, {0, 0, 1}, 1);
+        child<QLineEdit>(view, "uvMaterialPath")->setText(largePath);
+        child<QPushButton>(view, "uvLoadMaterial")->click();
+        waitFor([&] { return !view.busy(); });
+        expect(view.capture() && view.capture()->sourceSize == QSize(512, 256), "capture keeps the picture's pixels");
+        const auto text = child<QLabel>(view, "uvCaptureStatus")->text();
+        expect(text.contains("512 × 256 pixels"), "status names the picture's pixels");
+        return std::pair(view.canvas()->frameBounds().size().toSize(), text.contains("256 × 256 units"));
+    };
+    expect(pictureUnder(MatUnitRule::atMost256, sed::ProjectType::JKDF2) == std::pair(QSize(256, 256), true),
+        "a 512 side covers 256 units, and the status says so");
+    expect(pictureUnder(MatUnitRule::perPixel, sed::ProjectType::JKDF2) == std::pair(QSize(512, 256), false),
+        "a 512 side covers 512 units at the original game's size");
+    sed::ui::viewport::setShownMatUnitRule(MatUnitRule::atMost256);
 
     auto disposable = std::make_unique<ModelUvInspector>(context);
     disposable->setModel(doc, {0, 0, 1}, 1);

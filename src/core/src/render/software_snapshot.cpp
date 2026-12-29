@@ -1,4 +1,5 @@
 #include "sed/render/software_snapshot.hpp"
+#include "sed/level/engine_profile.hpp"
 #include "sed/text.hpp"
 
 #include <algorithm>
@@ -294,6 +295,10 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
         {
             throw std::invalid_argument("uvDiagnostic is not an indexed8bit render");
         }
+        if ( options.matUnitRule != assets::MatUnitRule::perPixel )
+        {
+            throw std::invalid_argument("indexed8bit counts every pixel, as the original 8-bit renderer does");
+        }
         if (level.kind != ProjectType::JKDF2 || !things.empty())
             throw std::invalid_argument("indexed8bit requires JKDF2 world surfaces");
         if (options.lighting != SnapshotLighting::baked && !options.fullbright)
@@ -341,6 +346,7 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
     const bool monoCornerLight =
         (level.kind == ProjectType::JKDF2 && !level.extendedRgbLightingForJk)
         || level.kind == ProjectType::DroidWorks;
+    const assets::MatUnitRule matUnitRule = sed::level::matUnitRuleFor(level.kind, options.matUnitRule);
     // Translucent world faces (face flag 0x2) are drawn after everything
     // opaque, farthest first, blended over what lies behind them at the
     // engine's fixed translucency: the face contributes 90/255 and the
@@ -368,7 +374,7 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
     // `only` set: the blended pass, drawing that one deferred surface.
     const auto drawSector = [&](const Sector& sector, const UvCoordinateSpace uvSpace,
                                 const bool thing, const bool doubleSided,
-                                const Surface* only = nullptr)
+                                const Surface* only = nullptr, const bool wholePicture = false)
     {
         const bool blend = only != nullptr;
         const bool baked = !thing && !options.fullbright && options.lighting == SnapshotLighting::baked;
@@ -483,6 +489,20 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
                     *options.levelFog, surface.material, (surface.surfaceFlags & (SF_SkyHorizon | SF_SkyCeiling)) != 0)
                 : sed::level::LevelFogSurface::Normal;
             if (material || indexed) ++result.materialsUsed; else ++result.materialsMissing;
+
+            // Stored coordinates that one copy of the picture covers. A normalized unit is the full side,
+            // so it holds more than one copy where the engine covers the side with fewer units.
+            double unitsPerCopyU = 1.0;
+            double unitsPerCopyV = 1.0;
+            if ( material && !material->image.empty() && !wholePicture )
+            {
+                const Rgba8Image& img = material->image;
+                const bool pixelSpace = uvSpace == UvCoordinateSpace::TexturePixels;
+                unitsPerCopyU = pixelSpace ? assets::matUnits(img.width, matUnitRule)
+                                           : 1.0 / assets::matPixelsPerUnit(img.width, matUnitRule);
+                unitsPerCopyV = pixelSpace ? assets::matUnits(img.height, matUnitRule)
+                                           : 1.0 / assets::matPixelsPerUnit(img.height, matUnitRule);
+            }
 
             std::vector<ViewVertex> poly{};
             poly.reserve(surface.vertices.size());
@@ -710,11 +730,8 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
                         if (material && !material->image.empty())
                         {
                             const Rgba8Image& img = material->image;
-                            if (uvSpace == UvCoordinateSpace::TexturePixels)
-                            {
-                                u /= img.width;
-                                v /= img.height;
-                            }
+                            u /= unitsPerCopyU;
+                            v /= unitsPerCopyV;
                             const double uu = u - std::floor(u);
                             const double vv = v - std::floor(v);
                             const int tx = std::min(img.width - 1, static_cast<int>(uu * img.width));
@@ -792,7 +809,8 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
     }
     for ( const SnapshotGeometry& geometry : things )
     {
-        drawSector(geometry.sector, geometry.uvCoordinateSpace, true, geometry.doubleSided);
+        drawSector(geometry.sector, geometry.uvCoordinateSpace, true, geometry.doubleSided, nullptr,
+            geometry.wholePicture);
     }
     std::stable_sort(translucentSurfaces.begin(), translucentSurfaces.end(),
         [](const DeferredSurface& a, const DeferredSurface& b) { return a.depth > b.depth; });
