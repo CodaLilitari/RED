@@ -22,7 +22,8 @@ public:
     explicit NativeModelUvPreview(QWidget* parent = nullptr);
     void setModel(assets::NativeModelDocument document, editor::NativeModelSelection selection,
                   int materialSlot, bool fit = false);
-    void setMaterial(QImage image, QSize sourceSize);
+    /** `units` is the UV extent that one copy of the picture covers. */
+    void setMaterial(QImage image, QSize units);
     void clear();
     void reframe();
     const std::vector<CornerAddress>& selectedCorners() const noexcept { return corners_; }
@@ -43,7 +44,7 @@ private:
     editor::NativeModelSelection selection_;
     int slot_{-1};
     QImage image_;
-    QSize sourceSize_;
+    QSize units_;
     std::optional<QPointF> marker_;
     std::optional<QRectF> overlayBounds_;
     std::vector<CornerAddress> corners_;

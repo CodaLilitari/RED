@@ -14,6 +14,7 @@
 #include "ui/components/preview_thumbnail_list.hpp"
 #include "ui/components/bounded_two_queue_cache.hpp"
 #include "ui/components/thing_preview_render_utils.hpp"
+#include "ui/viewport/shown_mat_units.hpp"
 #include "render/texture/texture_alpha_utils.hpp"
 
 #include <algorithm>
@@ -1129,23 +1130,24 @@ inline PreviewMaterialTransparency modelPreviewTransparencyMode(
 inline bool modelPreviewUvsAreNormalized(const assets::Model3do& model) noexcept
 {
     // The 2.3 format is IJIM's normalized-UV variant. Classic JK/MotS 3DOs
-    // store texture coordinates in pixels and the GL renderer divides them by
-    // the decoded MAT dimensions before sampling.
+    // store texture units and the GL renderer divides them by the units that
+    // the decoded MAT covers before sampling.
     return std::abs(model.version - 2.3) <= 1.0e-6;
 }
 
 inline QPointF normalizedModelPreviewUv(
     const assets::Model3doTexVertex& uv,
     const QImage& texture,
-    const bool alreadyNormalized) noexcept
+    const bool alreadyNormalized,
+    const assets::MatUnitRule matUnitRule) noexcept
 {
     if (alreadyNormalized || texture.width() <= 0 || texture.height() <= 0)
     {
         return QPointF(uv.u, uv.v);
     }
     return QPointF(
-        static_cast<qreal>(uv.u) / static_cast<qreal>(texture.width()),
-        static_cast<qreal>(uv.v) / static_cast<qreal>(texture.height()));
+        static_cast<qreal>(uv.u) / static_cast<qreal>(assets::matUnits(texture.width(), matUnitRule)),
+        static_cast<qreal>(uv.v) / static_cast<qreal>(assets::matUnits(texture.height(), matUnitRule)));
 }
 
 template <typename EmitTriangle>
@@ -1984,6 +1986,8 @@ inline QImage makeTemplateModelPreviewImage(
 
     const QVector3D lightDir = QVector3D(0.72f, -0.42f, 0.56f).normalized();
     const bool normalizedUvs = modelPreviewUvsAreNormalized(model);
+    const assets::MatUnitRule matUnitRule = viewport::shownMatUnitRule(
+        resources && resources->droidWorksLayout() ? ProjectType::DroidWorks : ProjectType::JKDF2);
 
     auto emitMeshFaces = [&](const assets::Model3doMesh& mesh)
     {
@@ -2058,7 +2062,7 @@ inline QImage makeTemplateModelPreviewImage(
 
                     const assets::Model3doTexVertex& tv = mesh.texVertices[static_cast<std::size_t>(uvIndex)];
                     faceUvs.push_back(normalizedModelPreviewUv(
-                        tv, materialSource->image, normalizedUvs));
+                        tv, materialSource->image, normalizedUvs, matUnitRule));
                 }
             }
 

@@ -5577,7 +5577,55 @@ struct SnapshotRenderOutcome
     // Baked lighting only: one row per non-master colormap slot.
     Json colormapTints{};
     Json indexedResources{};
+    // Loaded MATs over 256 pixels, in view or not. Their size depends on the engine.
+    Json largeMaterials{ Json::makeArray() };
 };
+
+// The engine whose picture sizes an image or scene shows. Omitted, the original game's are kept.
+std::optional<sed::level::EngineProfileId> pictureEngineProfile(const Json& request, const sed::Level& level,
+    const bool indexed, const std::string& command)
+{
+    const Json* value = request.find("engineProfile");
+    if ( !value )
+    {
+        return std::nullopt;
+    }
+    if ( level.kind == sed::ProjectType::IJIM )
+    {
+        fail(kExitUsage, command + " 'engineProfile' names JK and MotS engines; this is an Infernal Machine level");
+    }
+    const auto profile = parseEngineProfileField(*value, level.kind, command.c_str());
+    if ( indexed && sed::level::engineProfileSpec(profile).matUnitRule != sed::assets::MatUnitRule::perPixel )
+    {
+        fail(kExitUsage, "indexed8bit draws the original 8-bit renderer; choose a retail engineProfile or omit it");
+    }
+    return profile;
+}
+
+sed::assets::MatUnitRule pictureMatUnitRule(const std::optional<sed::level::EngineProfileId> profile)
+{
+    return profile ? sed::level::engineProfileSpec(*profile).matUnitRule : sed::assets::MatUnitRule::perPixel;
+}
+
+void reportSnapshotEngine(Json& out, const SnapshotRenderOutcome& render,
+    const std::optional<sed::level::EngineProfileId> profile)
+{
+    if ( profile )
+    {
+        out.set("engineProfile", Json::makeString(std::string(sed::level::engineProfileName(*profile))));
+    }
+    if ( render.largeMaterials.array.empty() )
+    {
+        return;
+    }
+    out.set("largeMaterials", render.largeMaterials);
+    if ( !profile )
+    {
+        out.set("largeMaterialsNote", Json::makeString("MATs over 256 pixels are drawn at the original game's size, one "
+            "texture unit per pixel. OpenJKDF2, OpenJedaii and JKWeb cover a side with at most 256 units and then "
+            "repeat the picture. Set engineProfile to the engine the level is made for."));
+    }
+}
 
 void reportIndexedSnapshot(Json& out, const SnapshotRenderOutcome& render, const bool fullbright)
 {
@@ -5692,7 +5740,8 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
                                         const sed::render::UvDiagnosticMode uvDiagnosticMode = sed::render::UvDiagnosticMode::none,
                                         const std::optional<sed::level::LevelFogEntry>& levelFog = std::nullopt,
                                         const std::int32_t levelFogSector = -1,
-                                        const bool levelFogUnderwater = false)
+                                        const bool levelFogUnderwater = false,
+                                        const sed::assets::MatUnitRule matUnitRule = sed::assets::MatUnitRule::perPixel)
 {
     if (indexed)
     {
@@ -5822,6 +5871,7 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
     options.levelFog = levelFog;
     options.levelFogSector = levelFogSector;
     options.levelFogUnderwater = levelFogUnderwater;
+    options.matUnitRule = matUnitRule;
     SnapshotRenderOutcome outcome{};
     if ( lighting == sed::render::SnapshotLighting::baked )
     {
@@ -5898,6 +5948,26 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
         options.maxRasterSamples = 256000000;
     }
     outcome.result = sed::render::renderSoftwareSnapshot(doc.level, resolver, options, things.geometry);
+    if ( sed::level::matUnitsDependOnEngine(doc.level.kind) )
+    {
+        for ( const auto& [name, material] : cache )
+        {
+            const auto& picture = material.image;
+            if ( std::max(picture.width, picture.height) <= sed::assets::kStd3DValidDimensionClamp )
+            {
+                continue;
+            }
+            Json row = Json::makeObject();
+            row.set("material", Json::makeString(name));
+            row.set("width", Json::makeNumber(picture.width));
+            row.set("height", Json::makeNumber(picture.height));
+            Json units = Json::makeArray();
+            units.array = { Json::makeNumber(sed::assets::matUnits(picture.width, matUnitRule)),
+                Json::makeNumber(sed::assets::matUnits(picture.height, matUnitRule)) };
+            row.set("units", std::move(units));
+            outcome.largeMaterials.array.push_back(std::move(row));
+        }
+    }
     if ( staticThings )
     {
         Json report = Json::makeObject();
@@ -6357,6 +6427,7 @@ Json cmdSnapshot(const std::vector<std::string>& args)
     // only; the outcome reports the scope). A PNG is written only
     // when rasterization actually happened.
     const auto doc = openDocument(args[0]);
+    const auto engineProfile = pictureEngineProfile(request, doc.level, indexed, "snapshot");
     CogArchiveSet set;
     if (request.find("resourceArchives")) set = loadCogArchives(request);
     if (!width || !height) fail(kExitUsage, "snapshot requires integer 'width' and 'height'");
@@ -6433,7 +6504,8 @@ Json cmdSnapshot(const std::vector<std::string>& args)
     {
         rendered = renderSnapshotPng(doc, set, camera, static_cast<int>(width),
                                      static_cast<int>(height), fullbright, cullBackFaces, staticThings, lighting,
-                                     drawPlayerStarts, indexed, uvDiagMode, levelFog, fogSector, fogUnderwater);
+                                     drawPlayerStarts, indexed, uvDiagMode, levelFog, fogSector, fogUnderwater,
+                                     pictureMatUnitRule(engineProfile));
     }
     catch (const std::invalid_argument& e) { fail(kExitUsage, std::string("snapshot: ") + e.what()); }
     catch (const std::runtime_error& e) { fail(kExitInput, std::string("snapshot: ") + e.what()); }
@@ -6464,6 +6536,7 @@ Json cmdSnapshot(const std::vector<std::string>& args)
     out.set("renderer", Json::makeString(staticThings ? "software-v1-static-things" : "software-v1"));
     out.set("renderScope", Json::makeString(staticThings ? "world-surfaces-and-static-things" : "world-surfaces"));
     if (indexed) reportIndexedSnapshot(out, rendered, fullbright);
+    reportSnapshotEngine(out, rendered, engineProfile);
     if ( staticThings ) out.set("thingPreview", std::move(rendered.thingPreview));
     out.set("fullbright", Json::makeBool(fullbright));
     out.set("cullBackFaces", Json::makeBool(cullBackFaces));
@@ -6494,6 +6567,7 @@ Json cmdOverview(const std::vector<std::string>& args)
     checkSchemaVersion(request);
     const bool staticThings = snapshotStaticThings(request);
     const bool indexed = snapshotIndexedProfile(request, staticThings);
+    const auto engineProfile = pictureEngineProfile(request, doc.level, indexed, "overview");
     if (indexed && doc.level.kind != sed::ProjectType::JKDF2)
         fail(kExitInput, "indexed8bit requires a JKDF2 level");
     const bool drawPlayerStarts = snapshotDrawPlayerStarts(request, staticThings);
@@ -6600,9 +6674,11 @@ Json cmdOverview(const std::vector<std::string>& args)
     if ( request.find("renderProfile") ) snapshotRequest.set("renderProfile", *request.find("renderProfile"));
     if ( request.find("thingMode") ) snapshotRequest.set("thingMode", *request.find("thingMode"));
     if ( request.find("playerStarts") ) snapshotRequest.set("playerStarts", *request.find("playerStarts"));
+    if ( engineProfile ) snapshotRequest.set("engineProfile",
+        Json::makeString(std::string(sed::level::engineProfileName(*engineProfile))));
     // Baked lighting reads colormap tints from the archives, so the replay
-    // needs them as static Things do.
-    if ( (staticThings || baked || indexed || cutHeight) && request.find("resourceArchives") )
+    // needs them as static Things do. An engine profile concerns their MATs.
+    if ( (staticThings || baked || indexed || cutHeight || engineProfile) && request.find("resourceArchives") )
         snapshotRequest.set("resourceArchives", *request.find("resourceArchives"));
 
     Json out = Json::makeObject();
@@ -6647,7 +6723,8 @@ Json cmdOverview(const std::vector<std::string>& args)
         {
             const SnapshotRenderOutcome rendered = renderSnapshotPng(
                 doc, set, snapCam, static_cast<int>(width), static_cast<int>(height),
-                fullbright, cullBackFaces, staticThings, lighting, drawPlayerStarts, indexed);
+                fullbright, cullBackFaces, staticThings, lighting, drawPlayerStarts, indexed,
+                sed::render::UvDiagnosticMode::none, std::nullopt, -1, false, pictureMatUnitRule(engineProfile));
             const std::string pngBytes(
                 reinterpret_cast<const char*>(rendered.result.png.data()),
                 rendered.result.png.size());
@@ -6661,6 +6738,7 @@ Json cmdOverview(const std::vector<std::string>& args)
             out.set("renderScope", Json::makeString(staticThings ? "world-surfaces-and-static-things" : "world-surfaces"));
             if ( staticThings ) out.set("thingPreview", rendered.thingPreview);
             if (indexed) reportIndexedSnapshot(out, rendered, fullbright);
+            reportSnapshotEngine(out, rendered, engineProfile);
             if ( baked && !indexed ) out.set("colormapTints", rendered.colormapTints);
         }
         catch (const std::invalid_argument& e) { fail(kExitUsage, std::string("overview: ") + e.what()); }
@@ -13161,6 +13239,8 @@ Json cmdExportLevelGlb(const std::vector<std::string>& args)
     if ( request.find("cameraViewportHeight") ) opts.cameraViewportHeight = int32Field(request, "cameraViewportHeight", 0);
 
     const auto doc = openDocument(inputPath);
+    const auto engineProfile = pictureEngineProfile(request, doc.level, false, "export-level-glb");
+    opts.matUnitRule = pictureMatUnitRule(engineProfile);
     const bool hasTpls = request.find("templateSource") != nullptr;
     sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
     bool hasLocator = false;
@@ -13177,6 +13257,10 @@ Json cmdExportLevelGlb(const std::vector<std::string>& args)
     Json out = Json::makeObject();
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("export-level-glb"));
+    if ( engineProfile )
+    {
+        out.set("engineProfile", Json::makeString(std::string(sed::level::engineProfileName(*engineProfile))));
+    }
     out.set("inputSha256", Json::makeString(doc.inputSha256));
     out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
     out.set("outputBytes", Json::makeNumber(static_cast<double>(glb->size())));
@@ -13859,9 +13943,15 @@ Json cmdMatCreate(const std::vector<std::string>& args)
         out.set("paletteSha256", Json::makeString(paletteFile->sha256));
     }
     out.set("sources", std::move(sources));
-    out.set("note", Json::makeString("Texture density is the level's choice: at JK's usual 320 texels per JKU a "
-        + std::to_string(built.report.width) + "-pixel-wide texture covers "
-        + std::to_string(built.report.width / 320.0).substr(0, 5) + " JKU."));
+    const auto coveredJku = [](const std::int32_t units) { return std::to_string(units / 320.0).substr(0, 5) + " JKU"; };
+    std::string note = "Texture density is the level's choice: at JK's usual 320 texels per JKU a "
+        + std::to_string(built.report.width) + "-pixel-wide texture covers " + coveredJku(built.report.width);
+    if ( built.report.uvDomainWidth != built.report.width )
+    {
+        note += " in the original game and " + coveredJku(built.report.uvDomainWidth)
+            + " in OpenJKDF2, OpenJedaii and JKWeb, which cover a side with at most 256 units";
+    }
+    out.set("note", Json::makeString(note + "."));
     return out;
 }
 

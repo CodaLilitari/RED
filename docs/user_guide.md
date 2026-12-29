@@ -127,6 +127,27 @@ For repeatable comparisons, add `"uvDiagnostic": true` (or `"uvDiagnostic": "asy
 resource archives. The software renderer preserves its own visibility, cutout and translucency rules; this is not a
 pixel match to OpenGL or the game.
 
+<a id="textures-over-256-pixels"></a>
+
+### Show large textures at the size of your target engine
+
+Engines disagree about a MAT with a side over 256 pixels. OpenJKDF2, OpenJedaii and JKWeb cover the side with at most
+256 texture units and then repeat the picture. The original game's software renderer counts one unit per pixel. A
+wall that shows a 512 × 512 MAT once in the original game shows it twice each way in OpenJedaii.
+
+RED's views use the OpenJKDF2 size: the Editor viewport, Game Preview, the UV editor, the small model pictures and
+Model Studio's UV panel. For a level made for the original game, enable **View > Render Mode > Large Textures as in
+the Original Game**. RED remembers the choice. MATs up to 256 pixels and sprites look the same either way. So do
+Infernal Machine projects, which store whole pictures, and DroidWorks projects.
+
+OpenJedaii's software renderer also counts one unit per pixel. It always draws DroidWorks that way and is an option for
+the other games. If your JK or MotS level is made for that renderer, choose the original size too.
+
+The choice never changes the level. UVs, Save and the exported JKL stay the same, and there is no undo step. The glTF
+scene export (`.glb`) follows it, so the scene looks like the view. To show a 512 × 512 MAT once on a wall in
+OpenJedaii, give the wall half the UV range, for example with **Scale ×** `0.5` in the UV editor. **Smart UV
+Project** fits its result to one whole UV, so scale that result too.
+
 ### Read the viewport bars
 
 The corner bars are context-sensitive controls. They stay attached to the viewport while the center rows make room for
@@ -1643,16 +1664,18 @@ editor layout are included in native `.sed` editor state and recovery.
 | Sub-grid | Draw and snap to four subdivisions inside each main cell; off by default. |
 | Minor | Choose **Lines** or **Points** for the sub-grid; Lines is the default. |
 | Point diameter | Set sub-grid dots from **0.5–10 logical pixels**, default **2**; affects the Points style. |
-| Repeat | Repeat the texture preview beyond the first UV tile. |
-| Tile grid | Draw borders between repeated one-UV tiles; off by default. |
+| Repeat | Repeat the texture preview beyond its first copy. |
+| Tile grid | Draw borders between the repeated copies; off by default. |
 | 1 UV | Set Grid size to one complete UV tile (`1.0`). |
 | Scale × / Apply | Enter a positive uniform scale multiplier around the current pivot and commit it. |
 | View Face | Rotate or reflect the canvas to the active face's viewport orientation without changing stored UVs. |
 
-RED edits UVs in texture-relative units: one unit spans one complete texture, independent of its pixel dimensions.
-Coordinates may be negative or extend beyond `1.0` to repeat a texture. Numeric **Move Surface UV**, **Rotate Surface
-UV**, and **Scale Surface UV** accept precise decimal or scientific input, using the chosen UI decimal separator. Small
-values survive typing, stepping, and focus changes. Canceling either axis leaves the entire operation unapplied.
+RED edits UVs in texture-relative units: one unit is the MAT's full width or height, whatever its pixel dimensions.
+Up to 256 pixels that is one copy of the picture. A larger MAT [can repeat within the unit](#textures-over-256-pixels),
+and the canvas shows the copies where your target engine puts them. Coordinates may be negative or extend beyond
+`1.0` to repeat a texture. Numeric **Move Surface UV**, **Rotate Surface UV**, and **Scale Surface UV** accept precise
+decimal or scientific input, using the chosen UI decimal separator. Small values survive typing, stepping, and focus
+changes. Canceling either axis leaves the entire operation unapplied.
 Classic JKL/JED and 3DO 2.1 files use pixel
 coordinates, so RED converts material-bearing faces with the referenced MAT dimensions when opening or exporting; this
 does not change the layout seen or manipulated in the UV editor. Classic JKDF2 and MotS files may also contain faces
@@ -1685,10 +1708,10 @@ The **Minor** style and point diameter affect drawing only; Sub-grid still contr
 overcrowded point drawing at dense scales. Appearance choices are remembered in preferences and in native Save,
 autosave, and recovery.
 
-**Repeat** repeats the texture preview beyond its first UV tile. The separate default-off **Tile grid** option draws
-the white borders between those repeated one-UV tiles. Click the adjacent **1 UV** button to set the main **Grid size**
-spacing to the same `1.0` UV tile interval; this changes snap/grid spacing without changing whether texture repetition
-or tile borders are shown. Use the compact **Scale ×** field at the end of Transform, enter any positive multiplier
+**Repeat** repeats the texture preview beyond its first copy. The separate default-off **Tile grid** option draws
+the white borders between those copies. Click the adjacent **1 UV** button to set the main **Grid size** spacing to
+one whole UV unit (`1.0`); this changes snap/grid spacing without changing whether texture repetition or tile borders
+are shown. Use the compact **Scale ×** field at the end of Transform, enter any positive multiplier
 (for example `0.5`, `1.25`, or `2`), and click **Apply** for a precise uniform scale around the current pivot.
 
 **UV operation buttons**
@@ -2242,7 +2265,7 @@ Use the fields for these purposes:
 | **Pixels per unit** | Sets the classic texture-mapping scale used when RED calculates or rebuilds UVs. |
 | **Master CMP** | Selects the classic level master colormap resource. |
 | **Horizon Sky: Distance** | Sets the horizon sky's depth or draw distance. |
-| **Horizon Sky: Pixels/Rev** | Sets classic horizon texture pixels per full revolution; the row is hidden for IJIM. |
+| **Horizon Sky: Pixels/Rev** | Sets classic horizon texture units per full revolution; the row is hidden for IJIM. A MAT over 256 pixels wide has 256 units in OpenJKDF2, OpenJedaii and JKWeb, so `256` carries it round once there. Game Preview always shows one picture per revolution; the sky check compares the MAT's width with this value. |
 | **Horizon/Ceiling Offset X/Y** | Moves the corresponding sky texture or projection offset without moving level geometry. |
 | **Ceiling Sky: Height** | Sets the height at which the ceiling sky is presented. |
 | **Fog: Enabled, Color, Start, End** | Enables IJIM fog and controls its color and near/far interpolation range. |

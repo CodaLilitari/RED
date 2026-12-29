@@ -10,6 +10,7 @@
 
 #include "sed/geometry.hpp"
 #include "sed/assets/mat.hpp"
+#include "sed/assets/mat_units.hpp"
 #include "sed/image.hpp"
 #include "sed/level.hpp"
 #include "sed/level/level_fog.hpp"
@@ -48,6 +49,8 @@ struct SnapshotGeometry
     Sector sector{};
     UvCoordinateSpace uvCoordinateSpace{ UvCoordinateSpace::Normalized };
     bool doubleSided{};
+    /** A sprite card or a 3DO 2.3 mesh: 0..1 is the whole picture, whatever its size and the engine's rule. */
+    bool wholePicture{};
 };
 
 /** How world surfaces are shaded. */
@@ -104,6 +107,8 @@ struct SoftwareSnapshotOptions
     std::int32_t levelFogSector{ -1 };
     // Whether the camera sector is underwater for levelFog evaluation.
     bool levelFogUnderwater{ false };
+    /** Size at which MATs over 256 pixels are drawn. IJIM levels always count every pixel. */
+    assets::MatUnitRule matUnitRule{ assets::MatUnitRule::perPixel };
 };
 
 struct SoftwareSnapshotResult

@@ -72,11 +72,13 @@ edited file as a loose override to inspect it against the same UVs before assign
 
 Changing LOD, mesh or material clears the loose MAT override. Opening a new model also clears the loose CMP.
 
-The background is one origin tile of cel 0, mip 0, at its real aspect ratio. U increases right and V down in native
-texture pixels. Coordinates outside the tile remain unwrapped. The swatch is unlit: it does not apply CMP light
-tables or simulate game rendering. A missing or invalid CMP leaves the indexed MAT's dimensions and UV outlines
-available with colors explicitly unavailable. A solid-color MAT has a separate color chip and no invented texture
-dimensions. Packed truecolor MATs use their stored alpha and do not need a CMP.
+The background is one origin tile of cel 0, mip 0, at its size in texture units. U increases right and V down in those
+units. One unit is one pixel up to 256 pixels; a larger side follows the [size that RED's views
+show](user_guide.md#textures-over-256-pixels), and the readout then names its units. Coordinates outside the tile
+remain unwrapped. The swatch is unlit: it does not apply CMP light tables or simulate game rendering. A missing or
+invalid CMP leaves the indexed MAT's dimensions and UV outlines available with colors explicitly unavailable. A
+solid-color MAT has a separate color chip and no invented texture dimensions. Packed truecolor MATs use their stored
+alpha and do not need a CMP.
 
 Preview, Cancel, Apply, Undo and Redo update this view from the same displayed model snapshot. The frame stays fixed
 as coordinates change; **Reframe UV** fits the origin tile, face UVs and any selected unused row. Changing source,

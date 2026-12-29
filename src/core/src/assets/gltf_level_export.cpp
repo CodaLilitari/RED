@@ -22,6 +22,7 @@
 #include "sed/assets/3do.hpp"
 #include "sed/assets/cmp.hpp"
 #include "sed/assets/mat.hpp"
+#include "sed/level/engine_profile.hpp"
 #include "sed/level/geometry.hpp"
 #include "sed/level/overview.hpp"
 #include "sed/level/thing.hpp"
@@ -576,6 +577,7 @@ Result<std::vector<std::uint8_t>> exportLevelSceneToGlb(
 
         // 1. Build world geometry grouped into one glTF mesh node (or per-material primitives).
         const bool monoLight = (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks);
+        const MatUnitRule matUnitRule = sed::level::matUnitRuleFor(level.kind, options.matUnitRule);
         std::map<std::int32_t, PrimitiveBatch> worldBatches;
 
         for (std::size_t secIdx = 0; secIdx < level.sectors.size(); ++secIdx)
@@ -634,8 +636,14 @@ Result<std::vector<std::uint8_t>> exportLevelSceneToGlb(
                     continue;
                 }
 
-                const double invTexW = 1.0 / static_cast<double>(std::max(1, texInfo.width));
-                const double invTexH = 1.0 / static_cast<double>(std::max(1, texInfo.height));
+                // Copies of the picture per stored unit, at the size the chosen engine gives it.
+                const bool textureUnits = level.uvCoordinateSpace == UvCoordinateSpace::TexturePixels;
+                const double copiesU = textureUnits
+                    ? 1.0 / std::max(1, matUnits(texInfo.width, matUnitRule))
+                    : matPixelsPerUnit(texInfo.width, matUnitRule);
+                const double copiesV = textureUnits
+                    ? 1.0 / std::max(1, matUnits(texInfo.height, matUnitRule))
+                    : matPixelsPerUnit(texInfo.height, matUnitRule);
 
                 for (std::size_t k = 0; k < surf.vertices.size(); ++k)
                 {
@@ -643,16 +651,8 @@ Result<std::vector<std::uint8_t>> exportLevelSceneToGlb(
                     float v = 0.0f;
                     if (k < surf.texVertices.size())
                     {
-                        if (level.uvCoordinateSpace == UvCoordinateSpace::TexturePixels)
-                        {
-                            u = static_cast<float>(static_cast<double>(surf.texVertices[k].u) * invTexW);
-                            v = static_cast<float>(static_cast<double>(surf.texVertices[k].v) * invTexH);
-                        }
-                        else
-                        {
-                            u = surf.texVertices[k].u;
-                            v = surf.texVertices[k].v;
-                        }
+                        u = static_cast<float>(static_cast<double>(surf.texVertices[k].u) * copiesU);
+                        v = static_cast<float>(static_cast<double>(surf.texVertices[k].v) * copiesV);
                     }
 
                     // Hardware-matched baked corner light:
@@ -833,8 +833,8 @@ Result<std::vector<std::uint8_t>> exportLevelSceneToGlb(
                         const std::int32_t gltfMat = resolveMaterial(faceMatName, face.faceFlags, texInfo);
                         PrimitiveBatch& batch = meshBatches[gltfMat];
 
-                        const double invW = 1.0 / static_cast<double>(std::max(1, texInfo.width));
-                        const double invH = 1.0 / static_cast<double>(std::max(1, texInfo.height));
+                        const double copiesU = normalizedUv ? 1.0 : 1.0 / std::max(1, matUnits(texInfo.width, matUnitRule));
+                        const double copiesV = normalizedUv ? 1.0 : 1.0 / std::max(1, matUnits(texInfo.height, matUnitRule));
 
                         TVector faceNorm = (f < srcMesh.faceNormals.size() && isFiniteVec(srcMesh.faceNormals[f])
                                             && srcMesh.faceNormals[f].LengthSqr() > 1e-12)
@@ -866,8 +866,8 @@ Result<std::vector<std::uint8_t>> exportLevelSceneToGlb(
                                 if (tvi >= 0 && static_cast<std::size_t>(tvi) < srcMesh.texVertices.size())
                                 {
                                     const Model3doTexVertex& tv = srcMesh.texVertices[static_cast<std::size_t>(tvi)];
-                                    u = normalizedUv ? tv.u : static_cast<float>(static_cast<double>(tv.u) * invW);
-                                    v = normalizedUv ? tv.v : static_cast<float>(static_cast<double>(tv.v) * invH);
+                                    u = static_cast<float>(static_cast<double>(tv.u) * copiesU);
+                                    v = static_cast<float>(static_cast<double>(tv.v) * copiesV);
                                 }
                             }
 

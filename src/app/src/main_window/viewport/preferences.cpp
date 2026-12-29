@@ -1,5 +1,6 @@
 #include "main_window/common.hpp"
 #include "ui/components/preview_worker_pool.hpp"
+#include "ui/viewport/shown_mat_units.hpp"
 #include "render/viewport_color_theme.hpp"
 
 #include <cmath>
@@ -29,6 +30,26 @@ void MainWindow::applyArchThingGizmoPreferences()
         "viewport/preview_arch_thing_gizmos", previewFallback).toBool());
 }
 
+void MainWindow::showLargeTextures(const bool asInOriginalGame)
+{
+    const assets::MatUnitRule rule = asInOriginalGame
+        ? assets::MatUnitRule::perPixel : assets::MatUnitRule::atMost256;
+    if ( ui::viewport::shownMatUnitRule() == rule )
+    {
+        return;
+    }
+    ui::viewport::setShownMatUnitRule(rule);
+    // 3D views and the UV editor size their pictures when they paint.
+    for ( QWidget* const widget : QApplication::allWidgets() )
+    {
+        if ( qobject_cast<GlView*>(widget) || widget->objectName() == QStringLiteral("uvEditorCanvas") )
+        {
+            widget->update();
+        }
+    }
+    invalidateThingPlacementResourcePreviews();
+}
+
 void MainWindow::loadViewportPreferences()
 {
     QSettings settings = settingsStore();
@@ -50,6 +71,14 @@ void MainWindow::loadViewportPreferences()
         : GlView::DynamicLightShading::Gouraud;
     glView_->setDynamicLightShading(
         dynamicLightShading);
+    const bool originalLargeTextures = settings.value(
+        "viewport/large_textures_original", false).toBool();
+    if ( largeTexturesOriginalAction_ )
+    {
+        const QSignalBlocker blocker(largeTexturesOriginalAction_);
+        largeTexturesOriginalAction_->setChecked(originalLargeTextures);
+    }
+    showLargeTextures(originalLargeTextures);
     glView_->setThingLightRenderingEnabled(settings.value(
         "viewport/render_thing_lights", true).toBool());
     glView_->setSectorPointLightRenderingEnabled(settings.value(

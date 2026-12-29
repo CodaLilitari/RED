@@ -93,7 +93,8 @@ For each selected solid non-sky surface:
 2. **Tangent-space planar chart & resolution**: projects the surface polygon into an orthonormal tangent frame with
    power-of-two dimensions (`16..2048`) derived from `texelsPerJku` or explicit `overrideWidth`/`overrideHeight`.
 3. **Per-texel ray-traced irradiance**:
-   - Samples the tiled base MAT albedo using the surface's original affine UV mapping.
+   - Samples the tiled base MAT albedo using the surface's original affine UV mapping. In JK and MotS levels a base MAT
+     over 256 pixels repeats after 256 units, as in the game.
    - Evaluates direct point/spot/sun lights with world + optional 3DO blocker shadow rays (`cast3doDirectShadows`),
      hemisphere sky visibility, `FULLYLIT` emissive surface radiance, and multi-bounce diffuse GI (reusing the world
      ray-lighting BVH and converged radiosity field), with configurable `1×1`..`4×4` stratified supersampling.
@@ -103,11 +104,13 @@ For each selected solid non-sky surface:
    - Dilates boundary texels across exterior polygon margins (`edgeDilationPixels`, default `2`) to prevent bilinear
      seam bleeding.
 4. **Engine UV-domain & mipmap contract (`std3D_GetValidDimension`)**:
-   - Retail JK/MotS and OpenJKDF2 clamp texture UV denominators to `min(dim, 256) << mipmap_level`
-     (`std3D.c:4126`, `rdCache.c:683–695`).
+   - OpenJKDF2, OpenJedaii and JKWeb clamp texture UV denominators to `min(dim, 256) << mipmap_level`
+     (`std3D.c:4126`, `rdCache.c:683–695`). The original software renderer counts every pixel.
    - Whenever `width > 256` or `height > 256`, the baker **automatically enforces `1` stored mip level**
-     (`oversizedSingleMipEnforced: true`) and maps `TexturePixels` UVs into `[0..min(width, 256)] × [0..min(height, 256)]`
-     so the full baked surface maps `0..1` cleanly with zero UV cropping or mip-level drift.
+     (`oversizedSingleMipEnforced: true`) and maps the surface to `[0..min(width, 256)] × [0..min(height, 256)]` texture
+     units, so the game shows the result once without cropping or mip-level drift. A normalized Level stores the same
+     mapping divided by the full width and height. DroidWorks and Infernal Machine levels count every pixel instead, so
+     the result covers `[0..width] × [0..height]`.
    - Surfaces `<= 256×256` keep up to `kRetailMatMipLevels` (`4`) mips (capped at `8×8` minimum mip).
 5. **Texture-slot headroom accounting (`STD3D_MAX_TEXTURES = 4096`)**:
    - Every stored mip level consumes one slot in the engine's `4096`-slot 3D texture table.

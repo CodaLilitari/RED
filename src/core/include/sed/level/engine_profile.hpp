@@ -6,6 +6,7 @@
 #include <span>
 #include <string_view>
 
+#include "sed/assets/mat_units.hpp"
 #include "sed/level.hpp"
 
 namespace sed::level
@@ -109,7 +110,27 @@ struct EngineProfileSpec
     bool hasWasmRamAndP2pCaps{ false };
     bool expands16BitMatToRgba8OnUpload{ false };
     bool supportsOversized1MipMats{ false };
+
+    /** Size at which the engine draws a MAT over 256 pixels. */
+    assets::MatUnitRule matUnitRule{ assets::MatUnitRule::perPixel };
 };
+
+/**
+ * Whether MATs over 256 pixels differ in size between the engines that play `project`. They do for JK and MotS. IJIM
+ * stores whole pictures, and OpenJedaii draws DroidWorks with its software renderer, which counts every pixel as the
+ * original game does.
+ */
+[[nodiscard]] constexpr bool matUnitsDependOnEngine(const ProjectType project) noexcept
+{
+    return project == ProjectType::JKDF2 || project == ProjectType::MOTS;
+}
+
+/** Size of MATs over 256 pixels in a level of `project`: the engine's `rule` where it matters, else every pixel. */
+[[nodiscard]] constexpr assets::MatUnitRule matUnitRuleFor(
+    const ProjectType project, const assets::MatUnitRule rule) noexcept
+{
+    return matUnitsDependOnEngine(project) ? rule : assets::MatUnitRule::perPixel;
+}
 
 /** Returns the canonical kebab-case name of `id`. */
 [[nodiscard]] std::string_view engineProfileName(EngineProfileId id) noexcept;

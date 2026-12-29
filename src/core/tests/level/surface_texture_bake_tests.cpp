@@ -7,6 +7,7 @@
 #include <cmath>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -320,11 +321,127 @@ void testThreeLayerTerrainAtlasBakeUpTo2048()
     check(!sed::level::bakeMultiLayerTerrainAtlas(terrain, layers, 300).ok, "non-power-of-two resolution refused cleanly");
 }
 
+/** Stamps a small decal on a wall that shows one copy of a quartered MAT, into a 512x128 result. */
+void checkLargeMatWall(const sed::ProjectType kind, const sed::UvCoordinateSpace space, const int side)
+{
+    const bool normalized = space == sed::UvCoordinateSpace::Normalized;
+    // OpenJKDF2 and its relatives cover a side with at most 256 units. IJIM stores whole pictures, and OpenJedaii
+    // draws DroidWorks with its software renderer, which counts every pixel.
+    const bool atMost256 = kind == sed::ProjectType::JKDF2 || kind == sed::ProjectType::MOTS;
+    const auto units = [&](const int pixels) { return atMost256 ? std::min(pixels, 256) : pixels; };
+    const std::string where = " (game " + std::to_string(static_cast<int>(kind))
+        + (normalized ? ", normalized level)" : ", pixel level)");
+
+    auto base = makeSolidImage(side, side, 0u, 0u, 0u);
+    for ( int y = 0; y < side; ++y )
+    {
+        for ( int x = 0; x < side; ++x )
+        {
+            const bool right = x >= side / 2;
+            const bool low = y >= side / 2;
+            auto* texel = &base.rgba[(static_cast<std::size_t>(y) * static_cast<std::size_t>(side)
+                + static_cast<std::size_t>(x)) * 4u];
+            texel[0] = right == low ? 255u : 0u;
+            texel[1] = right ? 255u : 0u;
+            texel[2] = low ? 255u : 0u;
+        }
+    }
+
+    sed::Level level{};
+    level.kind = kind;
+    level.uvCoordinateSpace = space;
+    level.materials = { "wall.mat" };
+    const sed::Sector cube = sed::level::makeSectorPrimitiveShape(kind, sed::level::SectorPrimitive::Cube);
+    check(sed::level::levelCreateSectorFromShapeBox(level, cube, { 0.0, 0.0, 0.0 }, { 2.0, 2.0, 2.0 }) == 0,
+        "created the room");
+    std::int32_t wallIdx = -1;
+    for ( std::size_t i = 0; i < level.sectors[0].surfaces.size(); ++i )
+    {
+        if ( sed::level::surfaceCalcNormalNewell(level.sectors[0], level.sectors[0].surfaces[i]).y > 0.9 )
+        {
+            wallIdx = static_cast<std::int32_t>(i);
+        }
+    }
+    check(wallIdx >= 0, "found the wall");
+    sed::Surface& wall = level.sectors[0].surfaces[static_cast<std::size_t>(wallIdx)];
+    wall.material = "wall.mat";
+    wall.nMat = 0;
+    wall.texVertices.resize(wall.vertices.size());
+    const double unitsPerJku = units(side) / 2.0 / (normalized ? side : 1.0);
+    for ( std::size_t k = 0; k < wall.vertices.size(); ++k )
+    {
+        const sed::Vertex& v = level.sectors[0].vertices[static_cast<std::size_t>(wall.vertices[k])];
+        wall.texVertices[k].u = static_cast<float>(v.x * unitsPerJku);
+        wall.texVertices[k].v = static_cast<float>(v.z * unitsPerJku);
+    }
+
+    sed::level::DecalStampOptions options{};
+    sed::level::ProjectedSurfaceDecal decal{};
+    decal.image = makeSolidImage(4, 4, 200u, 100u, 0u);
+    decal.worldCenter = { 1.0, 0.0, 1.0 };
+    decal.widthJku = 0.1;
+    decal.heightJku = 0.1;
+    options.decals = { decal };
+    const auto resolve = [&](std::string_view) -> std::optional<sed::assets::RgbaImage> { return base; };
+    sed::Level automatic = level;
+    const auto sized = sed::level::levelStampSurfaceDecal(automatic, sed::SurfaceRef{ 0, wallIdx }, options, resolve);
+    check(sized.ok && sized.width == side && sized.height == side,
+        "one copy of a " + std::to_string(side) + " base MAT keeps its pixels" + where + ", got "
+            + std::to_string(sized.width) + "x" + std::to_string(sized.height));
+
+    options.overrideWidth = 512;
+    options.overrideHeight = 128;
+    const auto res = sed::level::levelStampSurfaceDecal(level, sed::SurfaceRef{ 0, wallIdx }, options, resolve);
+    check(res.ok && res.width == 512 && res.height == 128, "wide decal bakes" + where + ": " + res.error);
+    if ( !res.ok )
+    {
+        return;
+    }
+    std::string seen;
+    for ( const auto& [x, y] : { std::pair{ 128, 32 }, { 384, 32 }, { 128, 96 }, { 384, 96 } } )
+    {
+        const auto* px = &res.compositeImage.rgba[(static_cast<std::size_t>(y) * 512u
+            + static_cast<std::size_t>(x)) * 4u];
+        seen += px[0] > 128 && px[1] > 128 ? 'W' : px[0] > 128 ? 'R' : px[1] > 128 ? 'G' : px[2] > 128 ? 'B' : '.';
+    }
+    check(seen == "RGBW", "a " + std::to_string(side) + " base MAT is baked once over "
+        + std::to_string(units(side)) + " units" + where + ", quarters " + seen);
+    double maxU = 0.0;
+    double maxV = 0.0;
+    double maxReportedU = 0.0;
+    for ( std::size_t k = 0; k < wall.texVertices.size(); ++k )
+    {
+        // The units that JKL export writes: normalized values times the MAT's full side.
+        maxU = std::max(maxU, wall.texVertices[k].u * (normalized ? 512.0 : 1.0));
+        maxV = std::max(maxV, wall.texVertices[k].v * (normalized ? 128.0 : 1.0));
+        maxReportedU = std::max(maxReportedU, static_cast<double>(res.remappedTexelUvs[k].u));
+    }
+    check(nearEq(maxU, units(512), 0.01) && nearEq(maxV, 128.0, 0.01) && nearEq(maxReportedU, units(512), 0.01),
+        "a 512x128 result covers " + std::to_string(units(512)) + "x128 exported units" + where + ", got "
+            + std::to_string(maxU) + "x" + std::to_string(maxV));
+}
+
+void testLargeMatsKeepTheSizeTheEngineShows()
+{
+    using sed::ProjectType;
+    using sed::UvCoordinateSpace;
+    for ( const int side : { 256, 512 } )
+    {
+        checkLargeMatWall(ProjectType::JKDF2, UvCoordinateSpace::TexturePixels, side);
+        checkLargeMatWall(ProjectType::JKDF2, UvCoordinateSpace::Normalized, side);
+        checkLargeMatWall(ProjectType::MOTS, UvCoordinateSpace::Normalized, side);
+        checkLargeMatWall(ProjectType::IJIM, UvCoordinateSpace::Normalized, side);
+        checkLargeMatWall(ProjectType::DroidWorks, UvCoordinateSpace::Normalized, side);
+        checkLargeMatWall(ProjectType::DroidWorks, UvCoordinateSpace::TexturePixels, side);
+    }
+}
+
 } // namespace
 
 int main()
 {
     testStampDecalBrushAndRestoreTiledUv();
+    testLargeMatsKeepTheSizeTheEngineShows();
     testThreeLayerTerrainAtlasBakeUpTo2048();
     return g_failures == 0 ? 0 : 1;
 }

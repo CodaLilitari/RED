@@ -1020,6 +1020,7 @@ add_executable(sed_app_main_window_tests
   tests/resource_authoring_history_tests.cpp
   tests/resource_io_boundary_tests.cpp
   tests/runtime_lighting_switch_tests.cpp
+  tests/large_texture_view_tests.cpp
   tests/cog_interaction_regression_tests.cpp
   tests/cog_shortcut_context_tests.cpp
   tests/cog_document_docking_tests.cpp
@@ -1243,6 +1244,8 @@ add_test(NAME sed_app_resource_document_history
   COMMAND sed_app_main_window_tests --resource-document-history)
 add_test(NAME sed_app_runtime_lighting_switches
   COMMAND sed_app_main_window_tests --runtime-lighting-switches)
+add_test(NAME sed_app_large_texture_views
+  COMMAND sed_app_main_window_tests --large-texture-views)
 add_test(NAME sed_app_cog_inline_assignment
   COMMAND sed_app_main_window_tests --cog-inline-assignment)
 add_test(NAME sed_app_native_save_edit_validation
@@ -1498,6 +1501,7 @@ set_tests_properties(
   sed_app_resource_document_history
   sed_app_resource_io_boundary
   sed_app_runtime_lighting_switches
+  sed_app_large_texture_views
   sed_app_cog_inline_assignment
   sed_app_native_save_edit_validation
   sed_app_minor_grid_appearance

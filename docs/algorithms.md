@@ -1894,9 +1894,35 @@ Behavior:
 The Editor fragment shader and opt-in software snapshot color resolved textured world
 fragments after the original material cutout test. Both use the fractional part of normalized
 UV coordinates, including negative coordinates, with eight divisions per repeat and unequal
-positive U/V arrows. Existing pixel-space documents use the material dimensions before the
-ruler is sampled. Overlays, static Things and sky surfaces are not diagnostic targets.
+positive U/V arrows. Existing pixel-space documents use the units that the material covers before
+the ruler is sampled, and a MAT over 256 pixels repeats the ruler where it repeats the picture.
+Overlays, static Things and sky surfaces are not diagnostic targets.
 The ruler affects display only, and the indexed8bit reference profile refuses it.
+
+## Size of MATs over 256 pixels
+
+OpenJKDF2, OpenJedaii and JKWeb divide stored texture units by `std3D_GetValidDimension`, which returns at most 256. The
+original game's software renderer steps through every pixel. A 512-pixel side therefore covers 256 units in the first
+group and 512 in the second. Up to 256 pixels all of them agree.
+
+The cap belongs to their GPU renderers. OpenJedaii's software renderer samples like the original, and its DroidWorks
+mode uses only that one. `matUnitsDependOnEngine` is therefore true for JK and MotS alone, and `matUnitRuleFor` counts
+every pixel in DroidWorks and IJIM levels whatever engine is asked for.
+
+[`matUnits`](../src/core/include/sed/assets/mat_units.hpp) returns the units that one copy covers. `matPixelsPerUnit`
+is the full side divided by that, which is also the number of copies within one normalized unit. A renderer turns
+stored coordinates into copies of the picture with one factor per axis:
+
+| Stored coordinates | Factor |
+|---|---|
+| Texture units: classic 3DO skins, ceiling skies and pixel-space levels | `1 / matUnits` |
+| Normalized level UVs | `matPixelsPerUnit` |
+| Whole pictures: IJIM levels, 3DO 2.3, sprites and icon cubes | `1` |
+
+`pictureUvScale` applies the factor in every textured pass of `GlView`, including the depth pass for see-through
+pictures, so holes lie where the picture is drawn. The UV editor paints all copies with one repeating brush because a
+2048-pixel MAT can have over a million copies in view when zoomed out. A horizon sky follows `horizonPixelsPerRev` in
+Game Preview and ignores the MAT's size.
 
 ## UV coordinate compatibility
 

@@ -138,6 +138,18 @@ the 3DO version until a model-to-Level or rendering boundary performs an explici
 | 3DO 2.3 | Normalized | Version-native model normalized values; Sector import/export remains normalized | The parser does no hidden scaling and model-version tests pin nontrivial signed/multi-tile values |
 | External OBJ | Normalized by default | Normalized | A legacy SED pixel-coordinate marker is admitted only through real per-face MAT dimensions; implementation and coverage are in [`sector_import_export.cpp`](../src/core/src/level/sector_import_export.cpp) and [`thing_utility_tests.cpp`](../src/app/tests/thing_utility_tests.cpp) |
 
+A normalized coordinate always divides by the MAT's full side, and export multiplies by it again. How many copies of
+the picture one unit shows depends on the engine once a side exceeds 256 pixels.
+[`mat_units.hpp`](../src/core/include/sed/assets/mat_units.hpp) holds the two rules,
+`EngineProfileSpec::matUnitRule` names the one each engine uses, and `level::matUnitRuleFor` applies it to JK and MotS
+levels only. IJIM stores whole pictures, and OpenJedaii's DroidWorks mode counts every pixel. Software snapshots, the
+glTF scene export and the sky check take the rule from the requested profile. The lightmap and decal bakes use the
+256-unit rule for JK and MotS. The editor's views share one application preference in
+[`shown_mat_units.hpp`](../src/app/src/ui/viewport/shown_mat_units.hpp), changed through
+`MainWindow::showLargeTextures`. It is a display choice: conversion, Save, level export and undo never read it. The
+scene export from the Map menu does, because its file should look like the view. See
+[the factors per coordinate kind](algorithms.md#size-of-mats-over-256-pixels).
+
 Classic pixel-to-normalized admission is deliberately failure-atomic. The converter in
 [`uv.cpp`](../src/core/src/level/uv.cpp) stages every affected coordinate and `uScale`/`vScale`, resolves each
 material-bearing surface's actual first-cel MAT dimensions through [`material_dimensions.cpp`](../src/core/src/assets/material_dimensions.cpp), and

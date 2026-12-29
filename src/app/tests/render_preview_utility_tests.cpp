@@ -13,6 +13,7 @@
 #include "ui/components/preview_worker_pool.hpp"
 #include "ui/components/template_model_preview_icon.hpp"
 #include "ui/project/project_startup_utils.hpp"
+#include "ui/viewport/shown_mat_units.hpp"
 
 #include <algorithm>
 #include <array>
@@ -3315,6 +3316,49 @@ void runRenderPreviewUtilityTests()
     check(!tiledIjimUvThumbnail.isNull()
             && tiledClassicUvThumbnail == tiledIjimUvThumbnail,
         "worker thumbnail raster maps signed multi-tile classic pixel UVs to the same texels as equivalent IJIM normalized UVs");
+
+    // Above 256 pixels a side covers 256 units in OpenJKDF2 and one unit per pixel in the original game.
+    constexpr int largeSide = 512;
+    std::vector<QColor> largePixels{};
+    largePixels.reserve(static_cast<std::size_t>(largeSide * largeSide));
+    for ( int index = 0; index < largeSide * largeSide; ++index )
+    {
+        const int row = index / largeSide;
+        const int column = index % largeSide;
+        largePixels.emplace_back(column / 2, row / 2, (column < largeSide / 2) == (row < largeSide / 2) ? 230 : 20);
+    }
+    check(writeFixture(fixtureDir.filePath(QStringLiteral("large.mat")),
+              makeRgbaMatFixture(largeSide, largeSide, largePixels)),
+        "thumbnail fixture writes a 512 pixel MAT");
+    const auto largeThumbnail = [&](const double version, const float corner)
+    {
+        const std::array corners{
+            assets::Model3doTexVertex{ 0.0f, 0.0f },
+            assets::Model3doTexVertex{ corner, 0.0f },
+            assets::Model3doTexVertex{ corner, corner },
+            assets::Model3doTexVertex{ 0.0f, corner },
+        };
+        assets::Model3do model{};
+        model.version = version;
+        model.materials = { "large.mat" };
+        model.meshes.push_back(makePreviewQuadMesh("large-skin", -1.0, 1.0, corners, 0));
+        return ui::detail::makeTemplateModelPreviewImage(model, QSize(180, 140), &resources, {}, false);
+    };
+    const assets::MatUnitRule shownRule = ui::viewport::shownMatUnitRule();
+    ui::viewport::setShownMatUnitRule(assets::MatUnitRule::atMost256);
+    const QImage onePicture = largeThumbnail(2.3, 1.0f);
+    check(!onePicture.isNull() && largeThumbnail(2.1, 256.0f) == onePicture
+            && largeThumbnail(2.1, 512.0f) == largeThumbnail(2.3, 2.0f)
+            && largeThumbnail(2.1, 512.0f) != onePicture,
+        "a 512 skin repeats after 256 units in small model pictures, as in OpenJKDF2");
+    resources.setDroidWorksLayout(true);
+    check(largeThumbnail(2.1, 512.0f) == onePicture,
+        "a 512 skin covers 512 units in the small model pictures of a DroidWorks project");
+    resources.setDroidWorksLayout(false);
+    ui::viewport::setShownMatUnitRule(assets::MatUnitRule::perPixel);
+    check(largeThumbnail(2.3, 1.0f) == onePicture && largeThumbnail(2.1, 512.0f) == onePicture,
+        "a 512 skin covers 512 units in small model pictures when the original game's size is shown");
+    ui::viewport::setShownMatUnitRule(shownRule);
 
     const std::array warpedUvs{
         assets::Model3doTexVertex{ 0.0f, 0.0f },

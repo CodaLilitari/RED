@@ -2,6 +2,7 @@
 
 #include "sed/assets/mat_write.hpp"
 #include "sed/level/arch_lighting.hpp"
+#include "sed/level/engine_profile.hpp"
 #include "sed/level/geometry.hpp"
 #include "sed/render/software_snapshot.hpp"
 #include "sed/text.hpp"
@@ -756,6 +757,8 @@ LightmapMatBakeResult bakeSurfaceLightmapsToMat(
         SurfaceRef ref{};
         SurfaceTiledUvBackup backup{};
         assets::RgbaImage baseImage{};
+        double basePixelsPerUnitU{ 1.0 };
+        double basePixelsPerUnitV{ 1.0 };
         std::vector<TVector> cornerPts{};
         TVector normal{};
         TVector tU{};
@@ -787,6 +790,8 @@ LightmapMatBakeResult bakeSurfaceLightmapsToMat(
     std::unordered_map<std::string, assets::RgbaImage> imageCache{};
     std::uint64_t stagedLogicalId = level.nextLogicalId;
     const double ppu = std::max(1.0, levelPixelPerUnit(level));
+    // JK and MotS engines that take MATs over 256 pixels cover a side with at most 256 units.
+    const assets::MatUnitRule matUnitRule = matUnitRuleFor(level.kind, assets::MatUnitRule::atMost256);
 
     for ( const SurfaceRef& ref : options.targets )
     {
@@ -887,6 +892,8 @@ LightmapMatBakeResult bakeSurfaceLightmapsToMat(
             imageCache.emplace(cacheKey, *imgOpt);
             pt.baseImage = *imgOpt;
         }
+        pt.basePixelsPerUnitU = assets::matPixelsPerUnit(pt.baseImage.width, matUnitRule);
+        pt.basePixelsPerUnitV = assets::matPixelsPerUnit(pt.baseImage.height, matUnitRule);
 
         const std::size_t cornerCount = surface.vertices.size();
         pt.cornerPts.resize(cornerCount);
@@ -983,8 +990,8 @@ LightmapMatBakeResult bakeSurfaceLightmapsToMat(
         const bool oversized = std::max(pt.outW, pt.outH) > kOversizedMatUvDomain;
         pt.oversizedSingleMipEnforced = oversized;
         pt.storedMips = oversized ? 1 : std::clamp(options.mipmaps, 1, assets::kRetailMatMipLevels);
-        pt.uvDomainW = std::min(pt.outW, kOversizedMatUvDomain);
-        pt.uvDomainH = std::min(pt.outH, kOversizedMatUvDomain);
+        pt.uvDomainW = assets::matUnits(pt.outW, matUnitRule);
+        pt.uvDomainH = assets::matUnits(pt.outH, matUnitRule);
         if ( oversized && options.mipmaps > 1 )
         {
             result.warnings.push_back(
@@ -1135,7 +1142,8 @@ LightmapMatBakeResult bakeSurfaceLightmapsToMat(
                     {
                         double uU = pt.minU + (static_cast<double>(x) + (static_cast<double>(sx) + 0.5) * invSs) * texelStepU;
                         double uV = pt.minV + (static_cast<double>(y) + (static_cast<double>(sy) + 0.5) * invSs) * texelStepV;
-                        const auto albedo = sampleWrappedBilinear(pt.baseImage, uU, uV);
+                        const auto albedo = sampleWrappedBilinear(
+                            pt.baseImage, uU * pt.basePixelsPerUnitU, uV * pt.basePixelsPerUnitV);
 
                         // Clamp ray origin strictly inside the polygon so edge subsamples stay inside the owning sector.
                         if ( !pointInPolygon2D(uU, uV, pt.pixU, pt.pixV) )
@@ -1598,7 +1606,8 @@ LightmapMatBakeResult bakeSurfaceLightmapsToMat(
             result.materials.push_back(std::move(bakedMat));
         }
 
-        // Compute remapped UVs (honoring the 256-UV domain rule for >256px MATs in TexturePixels space).
+        // The surface shows one copy of the result: min(side, 256) units, which JKL export reaches in a
+        // normalized Level by multiplying with the full side.
         const std::size_t cornerCount = pt.cornerPts.size();
         std::vector<TexVertex> texelUvs(cornerCount);
         std::vector<TexVertex> levelUvs(cornerCount);
@@ -1621,8 +1630,8 @@ LightmapMatBakeResult bakeSurfaceLightmapsToMat(
             }
             else
             {
-                lvlTv.u = static_cast<float>(normU);
-                lvlTv.v = static_cast<float>(normV);
+                lvlTv.u = static_cast<float>(normU / assets::matPixelsPerUnit(pt.outW, matUnitRule));
+                lvlTv.v = static_cast<float>(normV / assets::matPixelsPerUnit(pt.outH, matUnitRule));
             }
             lvlTv.color = ColorWhite;
             levelUvs[i] = lvlTv;

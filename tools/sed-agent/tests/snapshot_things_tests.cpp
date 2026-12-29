@@ -7,8 +7,10 @@
 #include "sed/level/build.hpp"
 #include "sed/values.hpp"
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <tuple>
 #include <fstream>
@@ -51,7 +53,7 @@ Json run(const fs::path &root, const fs::path &level, Json request, const char *
         request.set("output", Json::makeString((root / output).string()));
     write(root / "request.json", sed_agent::toJsonString(request));
     std::vector<std::string> arguments{level.string(), (root / "request.json").string()};
-    if ( std::string(command) == "snapshot" )
+    if ( std::string(command) == "snapshot" || std::string(command) == "export-level-glb" )
         arguments.push_back((root / output).string());
     return sed_agent::runCommand(command, arguments);
 }
@@ -554,6 +556,12 @@ void tests(const fs::path &root)
             "indexed receipt identifies the applied profile and exact source bytes");
         check(!receipt.find("lighting") && field(receipt, "fullbright").boolean,
             "indexed fullbright receipt omits the incompatible lighting selector");
+        auto named = indexed;
+        named.set("engineProfile", Json::makeString("retail"));
+        const auto namedReceipt = run(root, source, named, "snapshot", "indexed-retail.png");
+        check(field(namedReceipt, "imageSha256").str == field(receipt, "imageSha256").str
+                && field(namedReceipt, "engineProfile").str == "retail-jk",
+            "the 8-bit renderer accepts the original game's profile");
         auto baked = indexed;
         baked.set("fullbright", Json::makeBool(false));
         const auto bakedReceipt = run(root, source, baked, "snapshot", "indexed-baked.png");
@@ -608,6 +616,182 @@ void tests(const fs::path &root)
         refused(cmp.substr(0, cmp.size() - 1), indexedMat, "incomplete CMP: dflt.cmp");
         refused(cmp, mat(255, 0), "indexed8bit MAT 'red.mat'");
         refused(cmp, std::string(16u * 1024u * 1024u + 1, 'X'), "source budget exceeded: red.mat");
+    }
+    {
+        // The floor spans one whole UV. A 512 MAT is one copy of that in the original game and two copies each
+        // way in the engines that cover a side with at most 256 units.
+        const auto quarters = [](const int side)
+        {
+            sed::assets::RgbaImage image{side, side, {}};
+            for ( int y = 0; y < side; ++y )
+                for ( int x = 0; x < side; ++x )
+                {
+                    const bool right = x >= side / 2, low = y >= side / 2;
+                    const auto on = [](const bool lit) { return static_cast<std::uint8_t>(lit ? 255 : 0); };
+                    image.rgba.insert(image.rgba.end(), {on(right == low), on(right), on(low), 255});
+                }
+            return sed::assets::buildRgb565Mat({image}).bytes;
+        };
+        const auto mounted = [&](const std::string& name, const std::string& floorMat)
+        {
+            const auto contents = sed::assets::buildGobBytes({{"mat\\red.mat", floorMat}});
+            write(root / name, contents);
+            auto list = archives;
+            list.array[0].set("path", Json::makeString((root / name).string()));
+            list.array[0].set("sha256", Json::makeString(sed_agent::sha256Hex(contents)));
+            return list;
+        };
+        // Colours met along the diagonal of the image: blue then green for each copy of the picture.
+        const auto diagonal = [&](const char* name)
+        {
+            const auto bytes = sed_agent::readFileBytes(root / name);
+            const auto img = sed::assets::decodePng(std::as_bytes(std::span(bytes.data(), bytes.size())));
+            std::string met;
+            for ( int i = 0; i < img.width; ++i )
+            {
+                const auto* px = &img.rgba[static_cast<std::size_t>(i * img.width + i) * 4u];
+                const char c = px[0] > 200 ? 'x' : px[1] > 200 ? 'G' : px[2] > 200 ? 'B' : '.';
+                if ( met.empty() || met.back() != c ) met += c;
+            }
+            return met;
+        };
+        auto large = request;
+        large.set("resourceArchives", mounted("large.gob", quarters(512)));
+        const auto plain = run(root, source, large, "snapshot", "large.png");
+        check(diagonal("large.png") == "BG",
+            "without engineProfile a 512 MAT keeps the original game's size");
+        const auto rows = plain.find("largeMaterials");
+        check(rows && rows->array.size() == 1 && field(rows->array[0], "material").str == "red.mat"
+                && field(rows->array[0], "width").number == 512 && field(rows->array[0], "height").number == 512
+                && field(rows->array[0], "units").array.at(0).number == 512
+                && plain.find("largeMaterialsNote")
+                && field(plain, "largeMaterialsNote").str.find("engineProfile") != std::string::npos
+                && !plain.find("engineProfile"),
+            "the receipt lists the MAT over 256 pixels and says how to choose the engine");
+        for ( const auto* name : {"openjedaii", "openjkdf2", "jkweb"} )
+        {
+            large.set("engineProfile", Json::makeString(name));
+            const auto receipt = run(root, source, large, "snapshot", "modern.png");
+            check(diagonal("modern.png") == "BGBG",
+                "OpenJedaii and JKWeb repeat a 512 MAT after 256 units");
+            check(receipt.find("engineProfile") && !receipt.find("largeMaterialsNote")
+                    && field(receipt, "engineProfile").str
+                        == (std::string(name) == "jkweb" ? "jkweb" : "openjkdf2-mots-fixes")
+                    && field(field(receipt, "largeMaterials").array.at(0), "units").array.at(1).number == 256,
+                "the receipt names the engine and the units it covers");
+            fs::remove(root / "modern.png");
+        }
+        large.set("engineProfile", Json::makeString("retail"));
+        const auto retail = run(root, source, large, "snapshot", "retail.png");
+        check(sed_agent::readFileBytes(root / "retail.png") == sed_agent::readFileBytes(root / "large.png")
+                && field(retail, "engineProfile").str == "retail-jk" && !retail.find("largeMaterialsNote"),
+            "a retail profile draws what an omitted one does, without the reminder");
+
+        large.set("engineProfile", Json::makeString("openjedaii"));
+        large.set("view", Json::makeString("overhead"));
+        const auto plan = run(root, source, large, "overview", "large-plan.png");
+        const auto replay = run(root, source, field(plan, "snapshotRequest"), "snapshot", "large-replay.png");
+        check(field(plan, "imageSha256").str == field(replay, "imageSha256").str
+                && diagonal("large-plan.png") == diagonal("large-replay.png") && plan.find("largeMaterials")
+                && field(plan, "engineProfile").str == "openjkdf2-mots-fixes"
+                && field(replay, "engineProfile").str == "openjkdf2-mots-fixes",
+            "an overview for an engine replays through snapshot with the same pixels");
+
+        // The scene export repeats the picture through its texture coordinates: the floor reaches this far across.
+        const auto exportedAcross = [&](const char* name)
+        {
+            const auto glb = sed_agent::readFileBytes(root / name);
+            const auto word = [&](const std::size_t at)
+            {
+                std::uint32_t value = 0;
+                for ( int i = 3; i >= 0; --i ) value = value << 8u | static_cast<unsigned char>(glb.at(at + static_cast<std::size_t>(i)));
+                return value;
+            };
+            const auto scene = sed_agent::parseJson(std::string_view(glb).substr(20, word(12)));
+            const auto at = [](const Json& list, const Json& index) -> const Json&
+            {
+                return list.array.at(static_cast<std::size_t>(index.number));
+            };
+            const auto& corner = field(field(field(field(scene, "meshes").array.at(0), "primitives").array.at(0),
+                "attributes"), "TEXCOORD_0");
+            const auto& uvs = at(field(scene, "accessors"), corner);
+            const auto start = 20 + word(12) + 8
+                + static_cast<std::size_t>(field(at(field(scene, "bufferViews"), field(uvs, "bufferView")), "byteOffset").number);
+            float most = 0;
+            for ( std::size_t i = 0; i < static_cast<std::size_t>(field(uvs, "count").number); ++i )
+                most = std::max(most, std::bit_cast<float>(word(start + (i * 8))));
+            return most;
+        };
+        auto scene = Json::makeObject();
+        scene.set("schemaVersion", Json::makeNumber(1));
+        auto gobs = Json::makeArray();
+        gobs.array = {Json::makeString((root / "large.gob").string())};
+        scene.set("gobs", gobs);
+        const auto plainScene = run(root, source, scene, "export-level-glb", "large.glb");
+        check(exportedAcross("large.glb") == 1.0f && !plainScene.find("engineProfile"),
+            "without engineProfile the scene export keeps the original game's size");
+        scene.set("engineProfile", Json::makeString("openjedaii"));
+        const auto modernScene = run(root, source, scene, "export-level-glb", "large-modern.glb");
+        check(exportedAcross("large-modern.glb") == 2.0f && modernScene.find("engineProfile")
+                && field(modernScene, "engineProfile").str == "openjkdf2-mots-fixes",
+            "the scene export repeats a 512 MAT where OpenJedaii does");
+        scene.set("engineProfile", Json::makeString("retail"));
+        const auto retailScene = run(root, source, scene, "export-level-glb", "large-retail.glb");
+        check(field(retailScene, "outputSha256").str == field(plainScene, "outputSha256").str,
+            "a retail profile exports what an omitted one does");
+
+        auto small = request;
+        small.set("resourceArchives", mounted("small.gob", quarters(256)));
+        const auto usual = run(root, source, small, "snapshot", "small.png");
+        small.set("engineProfile", Json::makeString("openjedaii"));
+        const auto usualModern = run(root, source, small, "snapshot", "small-modern.png");
+        check(sed_agent::readFileBytes(root / "small.png") == sed_agent::readFileBytes(root / "small-modern.png")
+                && !usual.find("largeMaterials") && !usualModern.find("largeMaterials"),
+            "MATs up to 256 pixels look alike in every engine and are not listed");
+
+        auto indy = level;
+        indy.kind = sed::ProjectType::IJIM;
+        indy.things.clear();
+        write(root / "indy.sed", bytes(sed::assets::saveToSedBytes(indy)));
+        auto droid = indy;
+        droid.kind = sed::ProjectType::DroidWorks;
+        write(root / "droid.sed", bytes(sed::assets::saveToSedBytes(droid)));
+        large = request;
+        large.set("resourceArchives", mounted("other-games.gob", quarters(512)));
+        const auto indyReceipt = run(root, root / "indy.sed", large, "snapshot", "indy.png");
+        check(!indyReceipt.find("largeMaterials") && !indyReceipt.find("largeMaterialsNote"),
+            "Infernal Machine stores whole pictures, so its receipt says nothing about their size");
+        large.set("engineProfile", Json::makeString("openjedaii"));
+        const auto droidReceipt = run(root, root / "droid.sed", large, "snapshot", "droid.png");
+        check(diagonal("droid.png") == "BG" && !droidReceipt.find("largeMaterials")
+                && field(droidReceipt, "engineProfile").str == "openjkdf2-mots-fixes",
+            "OpenJedaii draws DroidWorks missions in software, where a 512 MAT keeps its size");
+        scene.set("engineProfile", Json::makeString("openjedaii"));
+        (void)run(root, root / "droid.sed", scene, "export-level-glb", "droid.glb");
+        check(exportedAcross("droid.glb") == 1.0f, "an exported DroidWorks scene keeps that size too");
+        const auto refused = [&](const fs::path& path, Json bad, const char* expected,
+            const std::vector<const char*>& commands = {"snapshot", "overview"})
+        {
+            for ( const auto* command : commands )
+            {
+                bool failed = false;
+                bad.set("view", Json::makeString("overhead"));
+                try { (void)run(root, path, bad, command, "refused-profile.png"); }
+                catch ( const sed_agent::AgentError& error )
+                {
+                    failed = error.code == 2 && error.message.find(expected) != std::string::npos;
+                }
+                check(failed && !fs::exists(root / "refused-profile.png"), expected);
+            }
+        };
+        refused(root / "indy.sed", small, "Infernal Machine");
+        refused(root / "indy.sed", scene, "Infernal Machine", {"export-level-glb"});
+        auto unknown = small;
+        unknown.set("engineProfile", Json::makeString("voodoo"));
+        refused(source, unknown, "voodoo");
+        auto eightBit = small;
+        eightBit.set("renderProfile", Json::makeString("indexed8bit"));
+        refused(source, eightBit, "retail engineProfile");
     }
     request.set("thingMode", Json::makeString("none"));
     (void)run(root, source, request, "snapshot", "none.png");

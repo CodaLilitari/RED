@@ -11,6 +11,7 @@
 #include "render/selection/vertex_marker_utils.hpp"
 #include "render/translucency/translucent_order_utils.hpp"
 #include "render/viewport_aa_policy.hpp"
+#include "ui/viewport/shown_mat_units.hpp"
 #include "ui/viewport/toast_overlay_painter.hpp"
 #include "sed/level/cog_logical_bindings.hpp"
 #include "sed/level/geometry.hpp"
@@ -34,6 +35,29 @@ using MultiDrawArraysFunction = void (QOPENGLF_APIENTRY *)(
     const GLint* first,
     const GLsizei* count,
     GLsizei drawCount);
+
+/** Factor from a batch's stored coordinates to copies of its picture, at the size the shown engine gives it. */
+QVector2D pictureUvScale(
+    const int width,
+    const int height,
+    const bool levelFace,
+    const bool normalized,
+    const assets::MatUnitRule rule) noexcept
+{
+    if ( width <= 0 || height <= 0 || (normalized && !levelFace) )
+    {
+        // Sprites, icon cubes and 3DO 2.3 already count whole pictures.
+        return { 1.0f, 1.0f };
+    }
+    if ( normalized )
+    {
+        // Level UVs are divided by the picture's full side, which can hold several copies.
+        return { static_cast<float>(assets::matPixelsPerUnit(width, rule)),
+            static_cast<float>(assets::matPixelsPerUnit(height, rule)) };
+    }
+    return { 1.0f / static_cast<float>(assets::matUnits(width, rule)),
+        1.0f / static_cast<float>(assets::matUnits(height, rule)) };
+}
 
 } // namespace
 
@@ -3183,6 +3207,8 @@ void GlView::paintGL()
     updateSurfaceNormalArrowheadsForView(eye, target);
 
     const QMatrix4x4 mvp = proj * view;
+    const assets::MatUnitRule matUnitRule = ui::viewport::shownMatUnitRule(
+        level_ ? level_->kind : ProjectType::JKDF2);
 
     const bool projectedSky =
         level_
@@ -4719,16 +4745,8 @@ void GlView::paintGL()
                         {
                             textured = true;
 
-                            if (batch.uvNormalized)
-                            {
-                                uvScale.setX(1.0f);
-                                uvScale.setY(1.0f);
-                            }
-                            else if (info.width > 0 && info.height > 0)
-                            {
-                                uvScale.setX(1.0f / static_cast<float>(info.width));
-                                uvScale.setY(1.0f / static_cast<float>(info.height));
-                            }
+                            uvScale = pictureUvScale(info.width, info.height,
+                                batch.kind == TriKind::Level, batch.uvNormalized, matUnitRule);
 
                             textureHasAlpha = info.alphaBpp > 0;
 
@@ -5593,14 +5611,8 @@ void GlView::paintGL()
                                             &*info.classicSolidLightRamp;
                                     }
 
-                                    if (currentBatch->uvNormalized)
-                                    {
-                                        uvScale = QVector2D(1.0f, 1.0f);
-                                    }
-                                    else if (info.width > 0 && info.height > 0)
-                                    {
-                                        uvScale = QVector2D(1.0f / static_cast<float>(info.width), 1.0f / static_cast<float>(info.height));
-                                    }
+                                    uvScale = pictureUvScale(info.width, info.height,
+                                        currentBatch->kind == TriKind::Level, currentBatch->uvNormalized, matUnitRule);
 
                                     const bool haveAlpha = info.alphaBpp > 0;
                                     const bool alphaRef = (currentBatch->faceFlags & FF_RD_AlphaRef) != 0u;
@@ -6043,11 +6055,8 @@ void GlView::paintGL()
                     {
                         const TextureInfo& info = it->second;
                         textured = true;
-                        if ((batch.skyGroup == 1 || batch.uvNormalized) && info.width > 0 && info.height > 0)
-                        {
-                            uvScale.setX(1.0f / static_cast<float>(info.width));
-                            uvScale.setY(1.0f / static_cast<float>(info.height));
-                        }
+                        // A ceiling sky counts texture units; a horizon ignores the scale.
+                        uvScale = pictureUvScale(info.width, info.height, true, false, matUnitRule);
                         const bool alphaRef = (batch.faceFlags & FF_RD_AlphaRef) != 0u;
                         alphaTest = (info.alphaBpp == 1) || alphaRef || info.trueColor;
                         info.texture->bind(0);
@@ -6291,17 +6300,9 @@ void GlView::paintGL()
                     continue;
                 }
 
-                QVector2D uvScale(1.0f, 1.0f);
-                QVector2D uvOffset(0.0f, 0.0f);
-
-                if (batch.uvNormalized)
-                {
-                    uvScale = QVector2D(1.0f, 1.0f);
-                }
-                else if (info.width > 0 && info.height > 0)
-                {
-                    uvScale = QVector2D(1.0f / static_cast<float>(info.width), 1.0f / static_cast<float>(info.height));
-                }
+                const QVector2D uvScale = pictureUvScale(info.width, info.height,
+                    batch.kind == TriKind::Level, batch.uvNormalized, matUnitRule);
+                const QVector2D uvOffset(0.0f, 0.0f);
 
                 const bool wantCull =
                     (batch.kind != TriKind::Thing) || !batch.doubleSided;

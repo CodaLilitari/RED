@@ -830,6 +830,16 @@ void testMatCreateArgb1555AndHiRes(const fs::path& root)
     check(hiRes.find("oversizedDimension") && hiRes.find("oversizedDimension")->boolean
             && hiRes.find("uvDomainAdvisory") != nullptr,
         "mat-create 512x512 reports oversizedDimension and uvDomainAdvisory");
+    const Json* hiNote = hiRes.find("note");
+    check(hiNote && hiNote->str.find("1.600 JKU in the original game") != std::string::npos
+            && hiNote->str.find("0.800 JKU in OpenJKDF2, OpenJedaii and JKWeb") != std::string::npos,
+        "mat-create says how much wall a 512 MAT covers in each engine");
+    const fs::path usualOut = root / "usual256.mat";
+    const fs::path reqUsual = root / "mat-usual.json";
+    writeBytes(reqUsual, R"({"schemaVersion":1,"format":"rgb565","resize":[256,256],"cels":[)" + boundFileJson(cutoutPng) + "]}");
+    const Json usual = sed_agent::runCommand("mat-create", { reqUsual.string(), usualOut.string() });
+    check(usual.find("note") && usual.find("note")->str.ends_with("a 256-pixel-wide texture covers 0.800 JKU."),
+        "a MAT up to 256 pixels covers the same wall everywhere");
 
     // Explicit opt-in allowOversizedMipChain retains requested mipmaps (4)
     const fs::path hiChainOut = root / "hires512_chain.mat";

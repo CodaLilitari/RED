@@ -1557,7 +1557,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "gameplay-sight-jump", "red-agent gameplay-sight-jump <level> <request.json|->", "Evaluate retail sithAI sightlines (ai-sight), sphere-swept ballistic jump/Force-leap parabolas (jump-arc), Snell/TIR water optical rays (water-optical-ray), or static LEVELGEO 3DO ray blockers." },
         { "par-audio-op", "red-agent par-audio-op [level] <request.json|-> [new-output]", "Build Sith ASCII .par particle clouds (par-build), audit 3D sound coverage & underwater audio transitions (audit-sound-reach), or wire Doppler/underwater muffled red_spatial_sound.cog (spatial-sound-emitter)." },
         { "level-structural-diff", "red-agent level-structural-diff <before-level> <after-level> [request.json|-]", "Compute compaction-immune structural level diff matching sectors by persistent editor ID + 3D AABB/vertex IoU (>= 0.85)." },
-        { "export-level-glb", "red-agent export-level-glb <level> [request.json|-] <new-output.glb>", "Export a level to a self-contained binary glTF 2.0 (.glb) scene with Y-up conversion, deduplicated PNG textures, hardware-matched COLOR_0 lighting, 3DO hierarchies, and overview cameras." },
+        { "export-level-glb", "red-agent export-level-glb <level> [request.json|-] <new-output.glb>", "Export a level to a self-contained binary glTF 2.0 (.glb) scene with Y-up conversion, deduplicated PNG textures, hardware-matched COLOR_0 lighting, 3DO hierarchies, and overview cameras. Request field engineProfile sets the size of MATs over 256 pixels, as in snapshot." },
         { "engine-budget-audit", "red-agent engine-budget-audit <level> [request.json|-] [new-heatmap.png]", "Audit target engine budgets (retail / openjedaii / jkweb): STD3D_MAX_TEXTURES = 4096 mip slots, WebGL2/WASM VRAM + RAM, 8,192-tri GL flush splits, unique-MAT drawcalls, and optional top-down 2D diagnostic heatmap PNG." },
         { "jkweb-bundle", "red-agent jkweb-bundle [level.jkl] <request.json|-> [new-output.gob|.goo]", "Validate and build JKWeb/JKZone or OpenJedaii episode archives (.gob/.goo) and -path mod packs (reserved retail names, HOST_TYPES, cogstrings.uni, MOD_RESOURCE_DIRS, fog.json/jkgm target handling, models.dat/sabers.dat merge, 1 MiB deflate P2P estimates)." },
         { "bake-lightmap-mat", "red-agent bake-lightmap-mat <level> <request.json|-> [new-output] [--restore]", "Bake per-surface ray-traced irradiance (direct lights with 3DO blocker shadows, sky, emissive, diffuse GI) multiplied by base MAT albedo into content-addressed 16-bit RGB565 MATs (with 1-mip 256-UV domain guard for >256px MATs, STD3D_MAX_TEXTURES slot budget, optional PNG sidecar, and lossless sbak restore)." },
@@ -1955,9 +1955,21 @@ Json renderProfileSchema()
         "indexed MATs and complete CMPs. Baked scalar lighting is the indexed default. Verify appliedProfile on the render receipt.");
 }
 
+Json snapshotEngineSchema()
+{
+    return described(enumeration({ "retail-jk", "retail-mots", "retail", "openjedaii", "openjkdf2-mots-fixes",
+        "openjkdf2", "mots-fixes", "jkweb" }),
+        "Engine whose picture sizes the image shows. It matters for MATs over 256 pixels: the original games cover one "
+        "texture unit per pixel, while OpenJKDF2, OpenJedaii and JKWeb cover a side with at most 256 units and then "
+        "repeat the picture. Omitted draws the original size, and the receipt lists such MATs in largeMaterials. "
+        "DroidWorks levels keep one unit per pixel. Refused for Infernal Machine levels; indexed8bit takes retail "
+        "profiles only.");
+}
+
 Json indexedProfileRules()
 {
-    auto rules = propertyRule({{"thingMode", constant("none")}, {"lighting", constant("baked")}});
+    auto rules = propertyRule({{"thingMode", constant("none")}, {"lighting", constant("baked")},
+        {"engineProfile", enumeration({ "retail-jk", "retail-mots", "retail" })}});
     // A fullbright request deliberately omits lighting; supplying baked would contradict it.
     auto on = type("boolean");
     on.set("const", Json::makeBool(true));
@@ -2041,6 +2053,7 @@ Json snapshotRequestSchema()
             "read from resourceArchives and reported in colormapTints. Things keep sector ambient light. For indexed8bit, baked is the default and the sector CMP maps source indices; fullbright alone bypasses mapping.") },
         { "cullBackFaces", flag(false, "true skips world faces whose normal points away from the camera.") },
         { "renderProfile", renderProfileSchema() },
+        { "engineProfile", snapshotEngineSchema() },
         { "thingMode", thingModeSchema() },
         { "playerStarts", playerStartsSchema() },
         { "resourceArchives", archives() },
@@ -2106,6 +2119,7 @@ Json overviewRequestSchema()
         { "lighting", lightingSchema("software-v1 defaults to ambient; indexed8bit defaults to baked. With indexed8bit fullbright, omit lighting.") },
         { "cullBackFaces", flag(true, "Copied into snapshotRequest and used when output is rendered.") },
         { "renderProfile", renderProfileSchema() },
+        { "engineProfile", snapshotEngineSchema() },
         { "thingMode", thingModeSchema() },
         { "playerStarts", playerStartsSchema() },
         { "resourceArchives", described(Json::makeObject(),
