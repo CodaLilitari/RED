@@ -201,18 +201,28 @@ void testWorldWalls()
     check(wallLetters(level, quarters(128, 512), MatUnitRule::atMost256) == kTwoDown,
         "a tall MAT repeats downwards only");
 
-    for ( const ProjectType classic : { ProjectType::JKDF2, ProjectType::MOTS, ProjectType::DroidWorks } )
+    for ( const ProjectType ruled : { ProjectType::JKDF2, ProjectType::MOTS } )
     {
-        level.kind = classic;
-        check(level::matUnitRuleFor(classic, MatUnitRule::atMost256) == MatUnitRule::atMost256
-                && level::matUnitRuleFor(classic, MatUnitRule::perPixel) == MatUnitRule::perPixel
+        level.kind = ruled;
+        check(level::matUnitsDependOnEngine(ruled)
+                && level::matUnitRuleFor(ruled, MatUnitRule::atMost256) == MatUnitRule::atMost256
+                && level::matUnitRuleFor(ruled, MatUnitRule::perPixel) == MatUnitRule::perPixel
                 && wallLetters(level, big, MatUnitRule::atMost256) == kFourCopies,
-            "JK, MotS and DroidWorks levels follow the rule");
+            "JK and MotS levels follow the rule");
     }
-    level.kind = ProjectType::IJIM;
-    check(level::matUnitRuleFor(ProjectType::IJIM, MatUnitRule::atMost256) == MatUnitRule::perPixel
-            && wallLetters(level, big, MatUnitRule::atMost256) == kOneCopy,
-        "Infernal Machine levels store whole pictures and ignore the rule");
+    // IJIM stores whole pictures. OpenJedaii draws DroidWorks with its software renderer, which counts every pixel.
+    for ( const ProjectType fixed : { ProjectType::IJIM, ProjectType::DroidWorks } )
+    {
+        level.kind = fixed;
+        check(!level::matUnitsDependOnEngine(fixed)
+                && level::matUnitRuleFor(fixed, MatUnitRule::atMost256) == MatUnitRule::perPixel
+                && wallLetters(level, big, MatUnitRule::atMost256) == kOneCopy,
+            "Infernal Machine and DroidWorks levels have one size in every engine");
+    }
+    level.uvCoordinateSpace = UvCoordinateSpace::TexturePixels;
+    level.sectors = { wallSector(512, 512) };
+    check(wallLetters(level, big, MatUnitRule::atMost256) == kOneCopy,
+        "a DroidWorks wall in texture units shows a 512 MAT once over 512 units");
 }
 
 /** An empty bright room with one Thing two JKU in front of the camera. */
@@ -280,6 +290,10 @@ void testThings()
     check(wallLetters(empty, big, MatUnitRule::perPixel, std::span(&model, 1)) == kOneCopy
             && wallLetters(empty, big, MatUnitRule::atMost256, std::span(&model, 1)) == kFourCopies,
         "a classic 3DO's skin follows the rule");
+    empty.kind = ProjectType::DroidWorks;
+    check(wallLetters(empty, big, MatUnitRule::atMost256, std::span(&model, 1)) == kOneCopy,
+        "a classic 3DO's skin keeps its size in DroidWorks");
+    empty.kind = ProjectType::JKDF2;
 
     const auto wallModel = [&](const double version, const float corner)
     {
@@ -421,6 +435,9 @@ void testSceneExport()
         level.kind = ProjectType::IJIM;
         found = both(level, "world");
         check(found == "100%100 100%100", "an exported Infernal Machine wall keeps whole pictures: " + found);
+        level.kind = ProjectType::DroidWorks;
+        found = both(level, "world");
+        check(found == "100%100 100%100", "an exported DroidWorks wall has one size: " + found);
 
         found = both(oneThing("model3d", "classic.3do"), "thing_0");
         check(found == "100%50 200%200", "an exported classic 3DO follows the rule: " + found);
@@ -511,6 +528,11 @@ void testHorizonTurn()
     const std::string twice = mismatch(512.0, EngineProfileId::OpenJkdf2MotsFixes);
     check(twice.find("sky.mat") != std::string::npos && twice.find("256 units") != std::string::npos,
         "512 units per turn show a 512 horizon twice there, and the message names its 256 units: " + twice);
+    level.kind = ProjectType::DroidWorks;
+    const std::string droidWorks = mismatch(256.0, EngineProfileId::OpenJkdf2MotsFixes);
+    check(mismatch(512.0, EngineProfileId::OpenJkdf2MotsFixes).empty() && !droidWorks.empty()
+            && droidWorks.find("units") == std::string::npos,
+        "a 512 horizon takes 512 units per turn in DroidWorks: " + droidWorks);
 }
 
 } // namespace

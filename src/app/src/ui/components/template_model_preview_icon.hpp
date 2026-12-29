@@ -1986,7 +1986,8 @@ inline QImage makeTemplateModelPreviewImage(
 
     const QVector3D lightDir = QVector3D(0.72f, -0.42f, 0.56f).normalized();
     const bool normalizedUvs = modelPreviewUvsAreNormalized(model);
-    const assets::MatUnitRule matUnitRule = viewport::shownMatUnitRule();
+    const assets::MatUnitRule matUnitRule = viewport::shownMatUnitRule(
+        resources && resources->droidWorksLayout() ? ProjectType::DroidWorks : ProjectType::JKDF2);
 
     auto emitMeshFaces = [&](const assets::Model3doMesh& mesh)
     {

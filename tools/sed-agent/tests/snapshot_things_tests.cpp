@@ -763,8 +763,12 @@ void tests(const fs::path &root)
             "Infernal Machine stores whole pictures, so its receipt says nothing about their size");
         large.set("engineProfile", Json::makeString("openjedaii"));
         const auto droidReceipt = run(root, root / "droid.sed", large, "snapshot", "droid.png");
-        check(diagonal("droid.png") == "BGBG" && field(droidReceipt, "largeMaterials").array.size() == 1,
-            "OpenJedaii draws DroidWorks missions with the same sizes as JK");
+        check(diagonal("droid.png") == "BG" && !droidReceipt.find("largeMaterials")
+                && field(droidReceipt, "engineProfile").str == "openjkdf2-mots-fixes",
+            "OpenJedaii draws DroidWorks missions in software, where a 512 MAT keeps its size");
+        scene.set("engineProfile", Json::makeString("openjedaii"));
+        (void)run(root, root / "droid.sed", scene, "export-level-glb", "droid.glb");
+        check(exportedAcross("droid.glb") == 1.0f, "an exported DroidWorks scene keeps that size too");
         const auto refused = [&](const fs::path& path, Json bad, const char* expected,
             const std::vector<const char*>& commands = {"snapshot", "overview"})
         {

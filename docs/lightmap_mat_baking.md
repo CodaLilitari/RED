@@ -93,8 +93,8 @@ For each selected solid non-sky surface:
 2. **Tangent-space planar chart & resolution**: projects the surface polygon into an orthonormal tangent frame with
    power-of-two dimensions (`16..2048`) derived from `texelsPerJku` or explicit `overrideWidth`/`overrideHeight`.
 3. **Per-texel ray-traced irradiance**:
-   - Samples the tiled base MAT albedo using the surface's original affine UV mapping. A base MAT over 256 pixels
-     repeats after 256 units, as in the game.
+   - Samples the tiled base MAT albedo using the surface's original affine UV mapping. In JK and MotS levels a base MAT
+     over 256 pixels repeats after 256 units, as in the game.
    - Evaluates direct point/spot/sun lights with world + optional 3DO blocker shadow rays (`cast3doDirectShadows`),
      hemisphere sky visibility, `FULLYLIT` emissive surface radiance, and multi-bounce diffuse GI (reusing the world
      ray-lighting BVH and converged radiosity field), with configurable `1×1`..`4×4` stratified supersampling.
@@ -109,7 +109,8 @@ For each selected solid non-sky surface:
    - Whenever `width > 256` or `height > 256`, the baker **automatically enforces `1` stored mip level**
      (`oversizedSingleMipEnforced: true`) and maps the surface to `[0..min(width, 256)] × [0..min(height, 256)]` texture
      units, so the game shows the result once without cropping or mip-level drift. A normalized Level stores the same
-     mapping divided by the full width and height.
+     mapping divided by the full width and height. DroidWorks and Infernal Machine levels count every pixel instead, so
+     the result covers `[0..width] × [0..height]`.
    - Surfaces `<= 256×256` keep up to `kRetailMatMipLevels` (`4`) mips (capped at `8×8` minimum mip).
 5. **Texture-slot headroom accounting (`STD3D_MAX_TEXTURES = 4096`)**:
    - Every stored mip level consumes one slot in the engine's `4096`-slot 3D texture table.

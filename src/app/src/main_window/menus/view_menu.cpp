@@ -481,8 +481,7 @@ void MainWindow::setupViewMenu(QMenu* viewMenu)
         });
     connect(renderModesMenu, &QMenu::aboutToShow, this, [this]()
         {
-            // IJIM stores whole pictures, whatever their size.
-            largeTexturesOriginalAction_->setEnabled(document_.level().kind != ProjectType::IJIM);
+            largeTexturesOriginalAction_->setEnabled(level::matUnitsDependOnEngine(document_.level().kind));
         });
     auto* cogLinkedOverlay = renderModesMenu->addAction(tr("Show All COG-Linked Geometry"));
     cogLinkedOverlay->setCheckable(true);

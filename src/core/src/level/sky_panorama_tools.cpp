@@ -698,7 +698,8 @@ std::vector<SkyValidationIssue> levelValidateSkyConfiguration(
                                     .material = surf.material,
                                 });
                             }
-                            else if ( const std::int32_t turn = assets::matUnits(cel.width, profile.matUnitRule);
+                            else if ( const std::int32_t turn =
+                                    assets::matUnits(cel.width, matUnitRuleFor(level.kind, profile.matUnitRule));
                                 level.header.horizonSky.pixelsPerRev > 0.0
                                 && std::abs(static_cast<double>(turn) - level.header.horizonSky.pixelsPerRev) > 1e-3 )
                             {

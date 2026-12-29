@@ -790,7 +790,7 @@ LightmapMatBakeResult bakeSurfaceLightmapsToMat(
     std::unordered_map<std::string, assets::RgbaImage> imageCache{};
     std::uint64_t stagedLogicalId = level.nextLogicalId;
     const double ppu = std::max(1.0, levelPixelPerUnit(level));
-    // The engines that take MATs over 256 pixels cover a side with at most 256 units.
+    // JK and MotS engines that take MATs over 256 pixels cover a side with at most 256 units.
     const assets::MatUnitRule matUnitRule = matUnitRuleFor(level.kind, assets::MatUnitRule::atMost256);
 
     for ( const SurfaceRef& ref : options.targets )
@@ -990,8 +990,8 @@ LightmapMatBakeResult bakeSurfaceLightmapsToMat(
         const bool oversized = std::max(pt.outW, pt.outH) > kOversizedMatUvDomain;
         pt.oversizedSingleMipEnforced = oversized;
         pt.storedMips = oversized ? 1 : std::clamp(options.mipmaps, 1, assets::kRetailMatMipLevels);
-        pt.uvDomainW = std::min(pt.outW, kOversizedMatUvDomain);
-        pt.uvDomainH = std::min(pt.outH, kOversizedMatUvDomain);
+        pt.uvDomainW = assets::matUnits(pt.outW, matUnitRule);
+        pt.uvDomainH = assets::matUnits(pt.outH, matUnitRule);
         if ( oversized && options.mipmaps > 1 )
         {
             result.warnings.push_back(

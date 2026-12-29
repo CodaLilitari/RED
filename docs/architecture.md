@@ -141,9 +141,10 @@ the 3DO version until a model-to-Level or rendering boundary performs an explici
 A normalized coordinate always divides by the MAT's full side, and export multiplies by it again. How many copies of
 the picture one unit shows depends on the engine once a side exceeds 256 pixels.
 [`mat_units.hpp`](../src/core/include/sed/assets/mat_units.hpp) holds the two rules,
-`EngineProfileSpec::matUnitRule` names the one each engine uses, and `level::matUnitRuleFor` exempts IJIM, which stores
-whole pictures. Software snapshots, the glTF scene export and the sky check take the rule from the requested profile.
-The lightmap and decal bakes use the 256-unit rule. The editor's views share one application preference in
+`EngineProfileSpec::matUnitRule` names the one each engine uses, and `level::matUnitRuleFor` applies it to JK and MotS
+levels only. IJIM stores whole pictures, and OpenJedaii's DroidWorks mode counts every pixel. Software snapshots, the
+glTF scene export and the sky check take the rule from the requested profile. The lightmap and decal bakes use the
+256-unit rule for JK and MotS. The editor's views share one application preference in
 [`shown_mat_units.hpp`](../src/app/src/ui/viewport/shown_mat_units.hpp), changed through
 `MainWindow::showLargeTextures`. It is a display choice: conversion, Save, level export and undo never read it. The
 scene export from the Map menu does, because its file should look like the view. See

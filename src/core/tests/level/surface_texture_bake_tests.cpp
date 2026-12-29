@@ -325,8 +325,9 @@ void testThreeLayerTerrainAtlasBakeUpTo2048()
 void checkLargeMatWall(const sed::ProjectType kind, const sed::UvCoordinateSpace space, const int side)
 {
     const bool normalized = space == sed::UvCoordinateSpace::Normalized;
-    // OpenJKDF2 and its relatives cover a side with at most 256 units. IJIM stores whole pictures.
-    const bool atMost256 = kind != sed::ProjectType::IJIM;
+    // OpenJKDF2 and its relatives cover a side with at most 256 units. IJIM stores whole pictures, and OpenJedaii
+    // draws DroidWorks with its software renderer, which counts every pixel.
+    const bool atMost256 = kind == sed::ProjectType::JKDF2 || kind == sed::ProjectType::MOTS;
     const auto units = [&](const int pixels) { return atMost256 ? std::min(pixels, 256) : pixels; };
     const std::string where = " (game " + std::to_string(static_cast<int>(kind))
         + (normalized ? ", normalized level)" : ", pixel level)");
@@ -431,6 +432,7 @@ void testLargeMatsKeepTheSizeTheEngineShows()
         checkLargeMatWall(ProjectType::MOTS, UvCoordinateSpace::Normalized, side);
         checkLargeMatWall(ProjectType::IJIM, UvCoordinateSpace::Normalized, side);
         checkLargeMatWall(ProjectType::DroidWorks, UvCoordinateSpace::Normalized, side);
+        checkLargeMatWall(ProjectType::DroidWorks, UvCoordinateSpace::TexturePixels, side);
     }
 }
 

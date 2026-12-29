@@ -404,11 +404,13 @@ void testChoice(Fixture& fixture)
             && settingsStore().contains(kSetting) && !settingsStore().value(kSetting).toBool(),
         "switching back takes effect and is saved");
 
-    fixture.window.setProjectTypeForTest(ProjectType::IJIM);
-    (void)QMetaObject::invokeMethod(renderModes, "aboutToShow", Qt::DirectConnection);
-    check(!fixture.original->isEnabled()
-            && ui::viewport::shownMatUnitRule(ProjectType::IJIM) == MatUnitRule::perPixel,
-        "Infernal Machine stores whole pictures, so the choice is off there");
+    for ( const ProjectType fixed : { ProjectType::IJIM, ProjectType::DroidWorks } )
+    {
+        fixture.window.setProjectTypeForTest(fixed);
+        (void)QMetaObject::invokeMethod(renderModes, "aboutToShow", Qt::DirectConnection);
+        check(!fixture.original->isEnabled() && ui::viewport::shownMatUnitRule(fixed) == MatUnitRule::perPixel,
+            "Infernal Machine and DroidWorks have one size, so the choice is off there");
+    }
     fixture.window.setProjectTypeForTest(ProjectType::MOTS);
     (void)QMetaObject::invokeMethod(renderModes, "aboutToShow", Qt::DirectConnection);
     check(fixture.original->isEnabled()
@@ -427,6 +429,9 @@ void testLevelSurfaces(Fixture& fixture)
     expectLetters(fixture.bothFloors(), kOneCopy + ' ' + kOneCopy, "a 256 MAT has one size in every engine");
     fixture.open(floorDocument(ProjectType::IJIM, "big.mat"));
     expectLetters(fixture.bothFloors(), kOneCopy + ' ' + kOneCopy, "Infernal Machine levels show whole pictures");
+    fixture.open(floorDocument(ProjectType::DroidWorks, "big.mat"));
+    expectLetters(fixture.bothFloors(), kOneCopy + ' ' + kOneCopy,
+        "DroidWorks shows a 512 MAT at the original size, because OpenJedaii draws it in software");
 
     auto pixels = floorDocument(ProjectType::JKDF2, "big.mat");
     pixels.level.uvCoordinateSpace = UvCoordinateSpace::TexturePixels;
@@ -587,9 +592,12 @@ void testUvEditor(Fixture& fixture)
         check(!fixture.window.isWindowModified() && exported() == before,
             "the choice changes no coordinate and no export");
     }
-    if ( QWidget* const canvas = openUvEditor(fixture, ProjectType::IJIM, "big.mat") )
+    for ( const ProjectType fixed : { ProjectType::IJIM, ProjectType::DroidWorks } )
     {
-        expectLetters(canvasLetters(*canvas), kOneCopy, "Infernal Machine UVs keep whole pictures");
+        if ( QWidget* const canvas = openUvEditor(fixture, fixed, "big.mat") )
+        {
+            expectLetters(canvasLetters(*canvas), kOneCopy, "Infernal Machine and DroidWorks UVs keep whole pictures");
+        }
     }
 }
 

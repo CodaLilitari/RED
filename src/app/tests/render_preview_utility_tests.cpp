@@ -3351,6 +3351,10 @@ void runRenderPreviewUtilityTests()
             && largeThumbnail(2.1, 512.0f) == largeThumbnail(2.3, 2.0f)
             && largeThumbnail(2.1, 512.0f) != onePicture,
         "a 512 skin repeats after 256 units in small model pictures, as in OpenJKDF2");
+    resources.setDroidWorksLayout(true);
+    check(largeThumbnail(2.1, 512.0f) == onePicture,
+        "a 512 skin covers 512 units in the small model pictures of a DroidWorks project");
+    resources.setDroidWorksLayout(false);
     ui::viewport::setShownMatUnitRule(assets::MatUnitRule::perPixel);
     check(largeThumbnail(2.3, 1.0f) == onePicture && largeThumbnail(2.1, 512.0f) == onePicture,
         "a 512 skin covers 512 units in small model pictures when the original game's size is shown");

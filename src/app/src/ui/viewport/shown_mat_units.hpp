@@ -15,14 +15,15 @@ inline std::atomic<assets::MatUnitRule> shownMatUnits{ assets::MatUnitRule::atMo
 
 /**
  * Engine size at which the editor shows MATs over 256 pixels: 3D views, the UV editor and model pictures.
- * Display only. Stored coordinates, conversions and exports never read it.
+ * Display only. Stored coordinates, conversions and level exports never read it; the glTF scene export does, so that
+ * its file looks like the view.
  */
 [[nodiscard]] inline assets::MatUnitRule shownMatUnitRule() noexcept
 {
     return detail::shownMatUnits.load(std::memory_order_relaxed);
 }
 
-/** The same for one project: IJIM stores whole pictures and keeps them. */
+/** The same for one project: IJIM and DroidWorks have one size in every engine. */
 [[nodiscard]] inline assets::MatUnitRule shownMatUnitRule(const ProjectType project) noexcept
 {
     return level::matUnitRuleFor(project, shownMatUnitRule());

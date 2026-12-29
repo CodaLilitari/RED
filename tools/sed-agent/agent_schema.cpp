@@ -1962,7 +1962,8 @@ Json snapshotEngineSchema()
         "Engine whose picture sizes the image shows. It matters for MATs over 256 pixels: the original games cover one "
         "texture unit per pixel, while OpenJKDF2, OpenJedaii and JKWeb cover a side with at most 256 units and then "
         "repeat the picture. Omitted draws the original size, and the receipt lists such MATs in largeMaterials. "
-        "Refused for Infernal Machine levels; indexed8bit takes retail profiles only.");
+        "DroidWorks levels keep one unit per pixel. Refused for Infernal Machine levels; indexed8bit takes retail "
+        "profiles only.");
 }
 
 Json indexedProfileRules()

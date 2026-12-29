@@ -612,7 +612,7 @@ SurfaceTextureBakeResult levelStampSurfaceDecal(
     const double spanU = std::max(1e-3, maxU - minU);
     const double spanV = std::max(1e-3, maxV - minV);
 
-    // The engines that take MATs over 256 pixels cover a side with at most 256 units.
+    // JK and MotS engines that take MATs over 256 pixels cover a side with at most 256 units.
     const assets::MatUnitRule matUnitRule = matUnitRuleFor(level.kind, assets::MatUnitRule::atMost256);
     const double basePixelsPerUnitU = assets::matPixelsPerUnit(baseImg.width, matUnitRule);
     const double basePixelsPerUnitV = assets::matPixelsPerUnit(baseImg.height, matUnitRule);

@@ -709,8 +709,9 @@ assets::RgbaImage makeQuarters(const int side)
 void checkLargeMatFloor(const ProjectType kind, const UvCoordinateSpace space, const int side)
 {
     const bool normalized = space == UvCoordinateSpace::Normalized;
-    // OpenJKDF2 and its relatives cover a side with at most 256 units. IJIM stores whole pictures.
-    const bool atMost256 = kind != ProjectType::IJIM;
+    // OpenJKDF2 and its relatives cover a side with at most 256 units. IJIM stores whole pictures, and OpenJedaii
+    // draws DroidWorks with its software renderer, which counts every pixel.
+    const bool atMost256 = kind == ProjectType::JKDF2 || kind == ProjectType::MOTS;
     const auto units = [&](const int pixels) { return atMost256 ? std::min(pixels, 256) : pixels; };
     const std::string where = " (game " + std::to_string(static_cast<int>(kind))
         + (normalized ? ", normalized level)" : ", pixel level)");
@@ -783,6 +784,9 @@ void checkLargeMatFloor(const ProjectType kind, const UvCoordinateSpace space, c
     check(nearF(maxU, static_cast<float>(units(1024)), 0.01f) && nearF(maxV, 128.0f, 0.01f),
         "a 1024x128 lightmap covers " + std::to_string(units(1024)) + "x128 exported units" + where + ", got "
             + std::to_string(maxU) + "x" + std::to_string(maxV));
+    check(wideRes.materials.size() == 1 && wideRes.materials[0].uvDomainWidth == units(1024)
+            && wideRes.materials[0].uvDomainHeight == 128,
+        "the bake reports the units that its result covers" + where);
 }
 
 void testLargeMatsKeepTheSizeTheEngineShows()
@@ -794,6 +798,7 @@ void testLargeMatsKeepTheSizeTheEngineShows()
         checkLargeMatFloor(ProjectType::MOTS, UvCoordinateSpace::Normalized, side);
         checkLargeMatFloor(ProjectType::IJIM, UvCoordinateSpace::Normalized, side);
         checkLargeMatFloor(ProjectType::DroidWorks, UvCoordinateSpace::Normalized, side);
+        checkLargeMatFloor(ProjectType::DroidWorks, UvCoordinateSpace::TexturePixels, side);
     }
 }
 

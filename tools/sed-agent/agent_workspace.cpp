@@ -5948,7 +5948,7 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
         options.maxRasterSamples = 256000000;
     }
     outcome.result = sed::render::renderSoftwareSnapshot(doc.level, resolver, options, things.geometry);
-    if ( doc.level.kind != sed::ProjectType::IJIM )
+    if ( sed::level::matUnitsDependOnEngine(doc.level.kind) )
     {
         for ( const auto& [name, material] : cache )
         {
