@@ -249,7 +249,7 @@ SkyPreviewRenderResult renderSkyPreviewImage(
     const bool monoCornerLight =
         (level.kind == ProjectType::JKDF2 || level.kind == ProjectType::DroidWorks);
     const bool baked = !options.fullbright && options.lighting == render::SnapshotLighting::baked;
-    const assets::MatUnitRule matUnitRule = matUnitRuleFor(level.kind, options.matUnitRule);
+    const assets::MatUnitRule matUnitRule = matUnitRuleFor(level.kind, options.matUnitRule, options.droidWorksEnhanced);
 
     for (const Sector& sector : level.sectors)
     {

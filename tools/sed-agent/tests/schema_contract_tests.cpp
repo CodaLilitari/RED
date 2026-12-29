@@ -1508,6 +1508,14 @@ void snapshotContracts()
         agrees(std::string(R"({"width":64,"height":64,"engineProfile":")") + profile + "\"}", true,
             std::string("snapshot for ") + profile);
     }
+    agrees(R"({"width":64,"height":64,"droidWorksEnhanced":false})", true, "no enhanced mode");
+    agrees(R"({"width":64,"height":64,"droidWorksEnhanced":"yes"})", false, "the enhanced mode is a boolean");
+    agrees(R"({"width":64,"height":64,"droidWorksEnhanced":true,"engineProfile":"jkweb"})", false,
+        "JKWeb has no enhanced DroidWorks mode");
+    agrees(R"({"width":64,"height":64,"droidWorksEnhanced":true,"engineProfile":"retail"})", false,
+        "the original games have no enhanced DroidWorks mode");
+    agrees(R"({"width":64,"height":64,"droidWorksEnhanced":true,"renderProfile":"indexed8bit"})", false,
+        "indexed8bit draws no DroidWorks level");
     agrees(R"({"width":64,"height":64,"engineProfile":"voodoo"})", false, "unknown engine profile");
     agrees(R"({"width":64,"height":64,"engineProfile":256})", false, "an engine profile is a name");
     agrees(R"({"width":64,"height":64,"lighting":"baked"})", true, "baked lighting");
@@ -1621,6 +1629,9 @@ void overviewContracts()
         "an indexed overview refuses an engine that has no such renderer");
     agrees(R"({"view":"overhead","width":64,"height":64,"engineProfile":"jkweb"})", true, "overview for JKWeb");
     agrees(R"({"view":"overhead","width":64,"height":64,"engineProfile":""})", false, "empty engine profile");
+    agrees(R"({"view":"overhead","width":64,"height":64,"droidWorksEnhanced":false})", true, "overview without the mode");
+    agrees(R"({"view":"overhead","width":64,"height":64,"droidWorksEnhanced":true,"engineProfile":"jkweb"})", false,
+        "overview for JKWeb has no enhanced DroidWorks mode");
     check(sed_agent::toJsonString(schema).find("\"x-maxPixels\":2097152") != std::string::npos,
         "indexed overview discovery exposes the exact runtime pixel product cap");
     check(levelCommandExit("overview", R"({"view":"overhead","width":2048,"height":2048,"renderProfile":"indexed8bit"})", false)

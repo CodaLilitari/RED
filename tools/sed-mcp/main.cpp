@@ -2862,7 +2862,7 @@ Json toolCatalog()
         schema({ "request" }, { "path", "request", "output", "operationId" })));
     tools.array.push_back(tool("sed_level_structural_diff", "Compute compaction-immune structural level diff matching sectors by persistent editor ID + 3D AABB/vertex IoU (>= 0.85) (agent level-structural-diff).",
         schema({ "before", "after" }, { "before", "after", "request" })));
-    tools.array.push_back(tool("sed_export_level_glb", "Export a level to a self-contained binary glTF 2.0 (.glb) scene with Y-up conversion, deduplicated PNG textures, hardware-matched COLOR_0 lighting, 3DO hierarchies, and overview cameras. request.engineProfile sets the size of MATs over 256 pixels, as in sed_snapshot (agent export-level-glb).",
+    tools.array.push_back(tool("sed_export_level_glb", "Export a level to a self-contained binary glTF 2.0 (.glb) scene with Y-up conversion, deduplicated PNG textures, hardware-matched COLOR_0 lighting, 3DO hierarchies, and overview cameras. request.engineProfile and request.droidWorksEnhanced set the size of MATs over 256 pixels, as in sed_snapshot (agent export-level-glb).",
         schema({ "path", "output" }, { "path", "request", "output", "operationId" })));
     auto engineBudget = schema({ "path" }, { "path", "request", "output", "operationId" });
     engineBudget.object.at("properties").set("request", sed_agent::engineBudgetRequestSchema());

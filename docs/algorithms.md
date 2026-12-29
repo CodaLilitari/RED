@@ -1905,9 +1905,13 @@ OpenJKDF2, OpenJedaii and JKWeb divide stored texture units by `std3D_GetValidDi
 original game's software renderer steps through every pixel. A 512-pixel side therefore covers 256 units in the first
 group and 512 in the second. Up to 256 pixels all of them agree.
 
-The cap belongs to their GPU renderers. OpenJedaii's software renderer samples like the original, and its DroidWorks
-mode uses only that one. `matUnitsDependOnEngine` is therefore true for JK and MotS alone, and `matUnitRuleFor` counts
-every pixel in DroidWorks and IJIM levels whatever engine is asked for.
+The cap belongs to their GPU renderers. OpenJedaii's software renderer samples like the original, and DroidWorks
+missions are drawn with it by default. `matUnitsDependOnEngine` is therefore true for JK and MotS alone, and
+`matUnitRuleFor` counts every pixel in DroidWorks and IJIM levels whatever engine is asked for.
+
+OpenJedaii's [enhanced mode](droidworks.md#original-and-enhanced-graphics) draws DroidWorks with OpenGL, so the cap
+applies there. It is a mode of one engine and not a profile. Callers ask for it with `droidWorksEnhanced`, and no
+engine profile implies it.
 
 [`matUnits`](../src/core/include/sed/assets/mat_units.hpp) returns the units that one copy covers. `matPixelsPerUnit`
 is the full side divided by that, which is also the number of copies within one normalized unit. A renderer turns

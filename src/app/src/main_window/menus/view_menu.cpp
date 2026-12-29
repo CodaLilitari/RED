@@ -471,17 +471,29 @@ void MainWindow::setupViewMenu(QMenu* viewMenu)
     largeTexturesOriginalAction_->setChecked(
         ui::viewport::shownMatUnitRule() == assets::MatUnitRule::perPixel);
     describeAction(largeTexturesOriginalAction_, "viewport.render.large_textures_original",
-        "Show MATs over 256 pixels at the original game's size, one texture unit per pixel. "
-        "Off shows the size in OpenJKDF2, OpenJedaii and JKWeb, where a side covers at most 256 units.");
+        "Show MATs over 256 pixels at the original game's size, one texture unit per pixel.");
     connect(largeTexturesOriginalAction_, &QAction::toggled, this, [this](const bool original)
         {
             QSettings settings = settingsStore();
             settings.setValue("viewport/large_textures_original", original);
             showLargeTextures(original);
         });
+    droidWorksEnhancedAction_ = renderModesMenu->addAction(tr("DroidWorks in OpenJedaii's Enhanced Mode"));
+    droidWorksEnhancedAction_->setCheckable(true);
+    droidWorksEnhancedAction_->setChecked(ui::viewport::droidWorksEnhancedShown());
+    describeAction(droidWorksEnhancedAction_, "viewport.render.droidworks_enhanced",
+        "Show MATs over 256 pixels as OpenJedaii draws DroidWorks with OpenGL, at most 256 texture units per side.");
+    connect(droidWorksEnhancedAction_, &QAction::toggled, this, [this](const bool enhanced)
+        {
+            QSettings settings = settingsStore();
+            settings.setValue("viewport/droidworks_enhanced", enhanced);
+            showDroidWorksEnhanced(enhanced);
+        });
     connect(renderModesMenu, &QMenu::aboutToShow, this, [this]()
         {
-            largeTexturesOriginalAction_->setEnabled(level::matUnitsDependOnEngine(document_.level().kind));
+            const ProjectType project = document_.level().kind;
+            largeTexturesOriginalAction_->setEnabled(level::matUnitsDependOnEngine(project));
+            droidWorksEnhancedAction_->setEnabled(project == ProjectType::DroidWorks);
         });
     auto* cogLinkedOverlay = renderModesMenu->addAction(tr("Show All COG-Linked Geometry"));
     cogLinkedOverlay->setCheckable(true);

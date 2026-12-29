@@ -1,6 +1,7 @@
 // MATs over 256 pixels in the editor. OpenJKDF2, OpenJedaii and JKWeb cover a side with at most 256 texture
 // units, the original game with one unit per pixel. The views show the first by default and the second on
-// request, and neither choice may reach the level.
+// request. DroidWorks projects show the second, and the first on request as OpenJedaii's enhanced mode. No choice
+// may reach the level.
 
 #include "test_common.hpp"
 #include "test_file_dialog.hpp"
@@ -54,37 +55,45 @@ using assets::MatUnitRule;
 
 const QString kSetting = QStringLiteral("viewport/large_textures_original");
 const QString kActionName = QStringLiteral("viewport.render.large_textures_original");
+const QString kEnhancedSetting = QStringLiteral("viewport/droidworks_enhanced");
+const QString kEnhancedActionName = QStringLiteral("viewport.render.droidworks_enhanced");
 
 // Four plain quarters read R G over B W. Two copies each way repeat that.
 const std::string kOneCopy = "RRGG/RRGG/BBWW/BBWW";
 const std::string kFourCopies = "RGRG/BWBW/RGRG/BWBW";
 const std::string kTwoAcross = "RGRG/RGRG/BWBW/BWBW";
 
-/** Puts the saved choice and the rule in use back when the tests are done. */
+/** Puts the saved choices and the sizes in use back when the tests are done. */
 class ChoiceRestore final
 {
 public:
-    ChoiceRestore() : saved_(settingsStore().value(kSetting)), rule_(ui::viewport::shownMatUnitRule()) {}
+    ChoiceRestore() = default;
     ~ChoiceRestore()
     {
         QSettings settings = settingsStore();
-        if ( saved_.isValid() )
+        for ( const auto& [name, saved] : { std::pair(kSetting, saved_), std::pair(kEnhancedSetting, savedEnhanced_) } )
         {
-            settings.setValue(kSetting, saved_);
-        }
-        else
-        {
-            settings.remove(kSetting);
+            if ( saved.isValid() )
+            {
+                settings.setValue(name, saved);
+            }
+            else
+            {
+                settings.remove(name);
+            }
         }
         settings.sync();
         ui::viewport::setShownMatUnitRule(rule_);
+        ui::viewport::setDroidWorksEnhancedShown(enhanced_);
     }
     ChoiceRestore(const ChoiceRestore&) = delete;
     ChoiceRestore& operator=(const ChoiceRestore&) = delete;
 
 private:
-    QVariant saved_;
-    MatUnitRule rule_;
+    QVariant saved_{ settingsStore().value(kSetting) };
+    QVariant savedEnhanced_{ settingsStore().value(kEnhancedSetting) };
+    MatUnitRule rule_{ ui::viewport::shownMatUnitRule() };
+    bool enhanced_{ ui::viewport::droidWorksEnhancedShown() };
 };
 
 /** Counts paints that a widget receives without being asked by the test. */
@@ -313,6 +322,7 @@ struct Fixture
     MainWindow window;
     GlView* view{ window.glViewForTest() };
     QAction* original{ window.findChild<QAction*>(kActionName) };
+    QAction* enhanced{ window.findChild<QAction*>(kEnhancedActionName) };
 
     Fixture()
     {
@@ -355,6 +365,14 @@ struct Fixture
         }
     }
 
+    void showEnhanced(const bool on)
+    {
+        if ( enhanced )
+        {
+            enhanced->setChecked(on);
+        }
+    }
+
     /** Letters at the default size and at the original game's, separated by a blank. */
     std::string bothFloors()
     {
@@ -376,6 +394,12 @@ void expectLetters(const std::string& actual, const std::string& expected, const
     }
 }
 
+/** Qt draws a plain tooltip on one line, so a long one would run across the whole window. */
+bool explainedInOneLine(const QAction& action)
+{
+    return !action.toolTip().isEmpty() && action.toolTip().size() <= 110 && action.statusTip() == action.toolTip();
+}
+
 void testChoice(Fixture& fixture)
 {
     check(fixture.original && fixture.original->isCheckable() && !fixture.original->isChecked()
@@ -388,6 +412,7 @@ void testChoice(Fixture& fixture)
     {
         return;
     }
+    check(explainedInOneLine(*fixture.original), "the original game's size is explained in one line");
     fixture.showOriginal(true);
     check(ui::viewport::shownMatUnitRule() == MatUnitRule::perPixel && settingsStore().value(kSetting).toBool(),
         "the choice takes effect and is saved");
@@ -418,6 +443,56 @@ void testChoice(Fixture& fixture)
         "MotS projects have the choice");
 }
 
+void testDroidWorksChoice(Fixture& fixture)
+{
+    check(fixture.enhanced && fixture.enhanced->isCheckable() && !fixture.enhanced->isChecked()
+            && !ui::viewport::droidWorksEnhancedShown()
+            && ui::viewport::shownMatUnitRule(ProjectType::DroidWorks) == MatUnitRule::perPixel,
+        "DroidWorks starts at the original game's size");
+    auto* const renderModes = fixture.window.findChild<QMenu*>(QStringLiteral("view.render_modes"));
+    check(renderModes && renderModes->actions().contains(fixture.enhanced),
+        "OpenJedaii's enhanced mode is offered in View > Render Mode");
+    if ( !fixture.enhanced || !renderModes )
+    {
+        return;
+    }
+    check(explainedInOneLine(*fixture.enhanced), "the enhanced mode is explained in one line");
+    for ( const ProjectType project :
+        { ProjectType::JKDF2, ProjectType::MOTS, ProjectType::IJIM, ProjectType::DroidWorks } )
+    {
+        fixture.window.setProjectTypeForTest(project);
+        (void)QMetaObject::invokeMethod(renderModes, "aboutToShow", Qt::DirectConnection);
+        check(fixture.enhanced->isEnabled() == (project == ProjectType::DroidWorks),
+            "the enhanced mode is offered for DroidWorks projects only");
+    }
+    const auto shown = []
+    {
+        return std::array{ ui::viewport::shownMatUnitRule(ProjectType::JKDF2),
+            ui::viewport::shownMatUnitRule(ProjectType::MOTS), ui::viewport::shownMatUnitRule(ProjectType::IJIM) };
+    };
+    const auto others = shown();
+    fixture.showEnhanced(true);
+    check(ui::viewport::shownMatUnitRule(ProjectType::DroidWorks) == MatUnitRule::atMost256 && shown() == others
+            && settingsStore().value(kEnhancedSetting).toBool(),
+        "the enhanced mode takes effect in DroidWorks alone and is saved");
+    fixture.showOriginal(true);
+    check(ui::viewport::shownMatUnitRule(ProjectType::DroidWorks) == MatUnitRule::atMost256,
+        "the choice for JK and MotS leaves it alone");
+    fixture.showOriginal(false);
+    {
+        // As in a fresh start, where nothing has set the mode yet.
+        ui::viewport::setDroidWorksEnhancedShown(false);
+        MainWindow later;
+        const auto* const action = later.findChild<QAction*>(kEnhancedActionName);
+        check(action && action->isChecked() && ui::viewport::droidWorksEnhancedShown(),
+            "a new window starts with the saved mode");
+    }
+    fixture.showEnhanced(false);
+    check(ui::viewport::shownMatUnitRule(ProjectType::DroidWorks) == MatUnitRule::perPixel
+            && settingsStore().contains(kEnhancedSetting) && !settingsStore().value(kEnhancedSetting).toBool(),
+        "switching back takes effect and is saved");
+}
+
 void testLevelSurfaces(Fixture& fixture)
 {
     fixture.open(floorDocument(ProjectType::JKDF2, "big.mat"));
@@ -431,7 +506,15 @@ void testLevelSurfaces(Fixture& fixture)
     expectLetters(fixture.bothFloors(), kOneCopy + ' ' + kOneCopy, "Infernal Machine levels show whole pictures");
     fixture.open(floorDocument(ProjectType::DroidWorks, "big.mat"));
     expectLetters(fixture.bothFloors(), kOneCopy + ' ' + kOneCopy,
-        "DroidWorks shows a 512 MAT at the original size, because OpenJedaii draws it in software");
+        "DroidWorks shows a 512 MAT at the original size, which OpenJedaii draws in software");
+    fixture.showEnhanced(true);
+    expectLetters(fixture.bothFloors(), kFourCopies + ' ' + kFourCopies,
+        "OpenJedaii's enhanced mode repeats it after 256 units, whatever JK and MotS show");
+    fixture.open(floorDocument(ProjectType::DroidWorks, "usual.mat"));
+    expectLetters(fixture.bothFloors(), kOneCopy + ' ' + kOneCopy, "a 256 MAT looks the same in both modes");
+    fixture.open(floorDocument(ProjectType::JKDF2, "big.mat"));
+    expectLetters(fixture.bothFloors(), kFourCopies + ' ' + kOneCopy, "the enhanced mode changes no JK view");
+    fixture.showEnhanced(false);
 
     auto pixels = floorDocument(ProjectType::JKDF2, "big.mat");
     pixels.level.uvCoordinateSpace = UvCoordinateSpace::TexturePixels;
@@ -597,6 +680,19 @@ void testUvEditor(Fixture& fixture)
         if ( QWidget* const canvas = openUvEditor(fixture, fixed, "big.mat") )
         {
             expectLetters(canvasLetters(*canvas), kOneCopy, "Infernal Machine and DroidWorks UVs keep whole pictures");
+            if ( fixed == ProjectType::DroidWorks )
+            {
+                // Only a repaint of its own shows the new size here: the test asks for none.
+                PaintCount canvasPaints(*canvas);
+                runEvents(30, [] { return false; });
+                canvasPaints.count = 0;
+                fixture.showEnhanced(true);
+                runEvents(50, [&] { return canvasPaints.count > 0; });
+                check(canvasPaints.count > 0, "the open UV editor repaints when the enhanced mode is chosen");
+                expectLetters(canvasLetters(*canvas), kFourCopies, "the UV editor follows DroidWorks' enhanced mode");
+                fixture.showEnhanced(false);
+                check(!fixture.window.isWindowModified(), "the enhanced mode changes nothing in the level");
+            }
         }
     }
 }
@@ -680,10 +776,11 @@ std::string savedScene(Fixture& fixture, const char* name)
 void testSceneExport(Fixture& fixture)
 {
     fixture.open(floorDocument(ProjectType::JKDF2, "big.mat"));
-    const auto scene = [&fixture](const MatUnitRule rule)
+    const auto scene = [&fixture](const MatUnitRule rule, const bool droidWorksEnhanced = false)
     {
         assets::GlbLevelExportOptions options{};
         options.matUnitRule = rule;
+        options.droidWorksEnhanced = droidWorksEnhanced;
         const auto glb = assets::exportLevelSceneToGlb(fixture.window.documentStateForTest().level, nullptr,
             &fixture.window.resourceLocatorForTest(), options);
         return glb ? std::string(glb.value().begin(), glb.value().end()) : std::string();
@@ -696,6 +793,16 @@ void testSceneExport(Fixture& fixture)
     fixture.showOriginal(true);
     check(savedScene(fixture, "original.glb") == whole, "the exported scene follows the choice");
     fixture.showOriginal(false);
+
+    fixture.open(floorDocument(ProjectType::DroidWorks, "big.mat"));
+    const std::string software = scene(MatUnitRule::perPixel);
+    const std::string enhanced = scene(MatUnitRule::perPixel, true);
+    check(!software.empty() && !enhanced.empty() && software != enhanced,
+        "a DroidWorks scene with a 512 MAT differs between OpenJedaii's two modes");
+    check(savedScene(fixture, "droid.glb") == software, "the exported DroidWorks scene has the original size");
+    fixture.showEnhanced(true);
+    check(savedScene(fixture, "droid-enhanced.glb") == enhanced, "the exported DroidWorks scene follows its mode");
+    fixture.showEnhanced(false);
 }
 
 } // namespace
@@ -704,7 +811,9 @@ void runLargeTextureViewTests()
 {
     const ChoiceRestore restore;
     settingsStore().remove(kSetting);
+    settingsStore().remove(kEnhancedSetting);
     ui::viewport::setShownMatUnitRule(MatUnitRule::atMost256);
+    ui::viewport::setDroidWorksEnhancedShown(false);
     Fixture fixture;
     if ( !fixture.view )
     {
@@ -719,6 +828,7 @@ void runLargeTextureViewTests()
     testUvEditorBorders(fixture);
     testSceneExport(fixture);
     testChoice(fixture);
+    testDroidWorksChoice(fixture);
 }
 
 } // namespace sed::app_tests

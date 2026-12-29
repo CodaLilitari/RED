@@ -138,13 +138,18 @@ wall that shows a 512 × 512 MAT once in the original game shows it twice each w
 RED's views use the OpenJKDF2 size: the Editor viewport, Game Preview, the UV editor, the small model pictures and
 Model Studio's UV panel. For a level made for the original game, enable **View > Render Mode > Large Textures as in
 the Original Game**. RED remembers the choice. MATs up to 256 pixels and sprites look the same either way. So do
-Infernal Machine projects, which store whole pictures, and DroidWorks projects.
+Infernal Machine projects, which store whole pictures.
 
-OpenJedaii's software renderer also counts one unit per pixel. It always draws DroidWorks that way and is an option for
-the other games. If your JK or MotS level is made for that renderer, choose the original size too.
+OpenJedaii's software renderer also counts one unit per pixel. If your JK or MotS level is made for that renderer,
+choose the original size too.
 
-The choice never changes the level. UVs, Save and the exported JKL stay the same, and there is no undo step. The glTF
-scene export (`.glb`) follows it, so the scene looks like the view. To show a 512 × 512 MAT once on a wall in
+DroidWorks projects start at the original size, because the game and OpenJedaii draw the missions in software.
+OpenJedaii also has an enhanced mode that draws them with OpenGL. To see the sizes there, enable **View > Render Mode >
+DroidWorks in OpenJedaii's Enhanced Mode**. RED remembers this choice separately.
+[Original and enhanced graphics](droidworks.md#original-and-enhanced-graphics) covers the mode in the game.
+
+Neither choice changes the level. UVs, Save and the exported JKL stay the same, and there is no undo step. The glTF
+scene export (`.glb`) follows them, so the scene looks like the view. To show a 512 × 512 MAT once on a wall in
 OpenJedaii, give the wall half the UV range, for example with **Scale ×** `0.5` in the UV editor. **Smart UV
 Project** fits its result to one whole UV, so scale that result too.
 

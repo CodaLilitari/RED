@@ -8,6 +8,11 @@
   Render Mode > Large Textures as in the Original Game**. DroidWorks and Infernal Machine projects look as before. UVs
   and exported levels do not change; the `.glb` scene export looks like the view.
   [Large textures](docs/user_guide.md#textures-over-256-pixels)
+- **See DroidWorks as in OpenJedaii's enhanced mode.** OpenJedaii draws the missions in software by default and with
+  OpenGL in its enhanced mode, where a MAT repeats after 256 units. **View > Render Mode > DroidWorks in OpenJedaii's
+  Enhanced Mode** shows that size, and `droidWorksEnhanced` does so in `snapshot`, `overview` and `export-level-glb`.
+  Both are off at first. Snapshot and overview receipts now list MATs over 256 pixels for DroidWorks too.
+  [Original and enhanced graphics](docs/droidworks.md#original-and-enhanced-graphics)
 - **Take snapshots at an engine's size.** `snapshot`, `overview` and `export-level-glb` accept `engineProfile`, such as
   `openjedaii`. Snapshot and overview receipts list the MATs over 256 pixels. Requests without it keep their results.
   The sky check accepts `256` **Pixels/Rev** for a wider horizon in OpenJedaii and JKWeb.

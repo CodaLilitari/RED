@@ -346,7 +346,8 @@ SoftwareSnapshotResult renderSoftwareSnapshot(const Level& level,
     const bool monoCornerLight =
         (level.kind == ProjectType::JKDF2 && !level.extendedRgbLightingForJk)
         || level.kind == ProjectType::DroidWorks;
-    const assets::MatUnitRule matUnitRule = sed::level::matUnitRuleFor(level.kind, options.matUnitRule);
+    const assets::MatUnitRule matUnitRule =
+        sed::level::matUnitRuleFor(level.kind, options.matUnitRule, options.droidWorksEnhanced);
     // Translucent world faces (face flag 0x2) are drawn after everything
     // opaque, farthest first, blended over what lies behind them at the
     // engine's fixed translucency: the face contributes 90/255 and the

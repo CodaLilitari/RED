@@ -112,7 +112,7 @@ Sector wallSector(const float u, const float v)
     return sector;
 }
 
-render::SoftwareSnapshotOptions wallView(const MatUnitRule rule)
+render::SoftwareSnapshotOptions wallView(const MatUnitRule rule, const bool droidWorksEnhanced = false)
 {
     render::SoftwareSnapshotOptions options{};
     options.width = 4;
@@ -123,18 +123,19 @@ render::SoftwareSnapshotOptions wallView(const MatUnitRule rule)
     options.camera.orthographic = true;
     options.camera.orthographicHeight = 2.0;
     options.matUnitRule = rule;
+    options.droidWorksEnhanced = droidWorksEnhanced;
     return options;
 }
 
 std::string wallLetters(const Level& level, const render::SnapshotMaterial& material, const MatUnitRule rule,
-    const std::span<const render::SnapshotGeometry> things = {})
+    const std::span<const render::SnapshotGeometry> things = {}, const bool droidWorksEnhanced = false)
 {
     const render::SnapshotMaterialResolver resolver =
         [&](const std::string_view name) -> const render::SnapshotMaterial*
     {
         return name == "quarters.mat" ? &material : nullptr;
     };
-    return letters(render::renderSoftwareSnapshot(level, resolver, wallView(rule), things).png);
+    return letters(render::renderSoftwareSnapshot(level, resolver, wallView(rule, droidWorksEnhanced), things).png);
 }
 
 constexpr std::string_view kOneCopy = "RRGG/RRGG/BBWW/BBWW";
@@ -209,8 +210,12 @@ void testWorldWalls()
                 && level::matUnitRuleFor(ruled, MatUnitRule::perPixel) == MatUnitRule::perPixel
                 && wallLetters(level, big, MatUnitRule::atMost256) == kFourCopies,
             "JK and MotS levels follow the rule");
+        check(level::matUnitRuleFor(ruled, MatUnitRule::perPixel, true) == MatUnitRule::perPixel
+                && wallLetters(level, big, MatUnitRule::perPixel, {}, true) == kOneCopy,
+            "DroidWorks' enhanced mode changes nothing in JK and MotS");
     }
-    // IJIM stores whole pictures. OpenJedaii draws DroidWorks with its software renderer, which counts every pixel.
+    // IJIM stores whole pictures. DroidWorks is drawn in software, which counts every pixel, unless its enhanced mode
+    // is asked for by name.
     for ( const ProjectType fixed : { ProjectType::IJIM, ProjectType::DroidWorks } )
     {
         level.kind = fixed;
@@ -219,10 +224,21 @@ void testWorldWalls()
                 && wallLetters(level, big, MatUnitRule::atMost256) == kOneCopy,
             "Infernal Machine and DroidWorks levels have one size in every engine");
     }
+    for ( const MatUnitRule rule : { MatUnitRule::perPixel, MatUnitRule::atMost256 } )
+    {
+        check(level::matUnitRuleFor(ProjectType::DroidWorks, rule, true) == MatUnitRule::atMost256
+                && wallLetters(level, big, rule, {}, true) == kFourCopies,
+            "OpenJedaii's enhanced mode repeats a 512 MAT after 256 units in DroidWorks");
+        check(level::matUnitRuleFor(ProjectType::IJIM, rule, true) == MatUnitRule::perPixel,
+            "Infernal Machine has no such mode");
+    }
+    check(wallLetters(level, quarters(256, 256), MatUnitRule::perPixel, {}, true) == kOneCopy,
+        "MATs up to 256 pixels look the same in the enhanced mode");
     level.uvCoordinateSpace = UvCoordinateSpace::TexturePixels;
     level.sectors = { wallSector(512, 512) };
-    check(wallLetters(level, big, MatUnitRule::atMost256) == kOneCopy,
-        "a DroidWorks wall in texture units shows a 512 MAT once over 512 units");
+    check(wallLetters(level, big, MatUnitRule::atMost256) == kOneCopy
+            && wallLetters(level, big, MatUnitRule::perPixel, {}, true) == kFourCopies,
+        "a DroidWorks wall in texture units shows a 512 MAT once over 512 units, or after 256 in the enhanced mode");
 }
 
 /** An empty bright room with one Thing two JKU in front of the camera. */
@@ -293,6 +309,8 @@ void testThings()
     empty.kind = ProjectType::DroidWorks;
     check(wallLetters(empty, big, MatUnitRule::atMost256, std::span(&model, 1)) == kOneCopy,
         "a classic 3DO's skin keeps its size in DroidWorks");
+    check(wallLetters(empty, big, MatUnitRule::perPixel, std::span(&model, 1), true) == kFourCopies,
+        "and follows its enhanced mode");
     empty.kind = ProjectType::JKDF2;
 
     const auto wallModel = [&](const double version, const float corner)
@@ -406,10 +424,12 @@ void testSceneExport()
     {
         assets::ResourceLocator resources;
         resources.addRoot(root);
-        const auto exported = [&](const Level& level, const MatUnitRule rule, const std::string_view mesh)
+        const auto exported = [&](const Level& level, const MatUnitRule rule, const std::string_view mesh,
+            const bool droidWorksEnhanced = false)
         {
             assets::GlbLevelExportOptions options{};
             options.matUnitRule = rule;
+            options.droidWorksEnhanced = droidWorksEnhanced;
             const auto glb = assets::exportLevelSceneToGlb(level, nullptr, &resources, options);
             return glb ? exportedCopies(glb.value(), mesh) : glb.error();
         };
@@ -438,12 +458,16 @@ void testSceneExport()
         level.kind = ProjectType::DroidWorks;
         found = both(level, "world");
         check(found == "100%100 100%100", "an exported DroidWorks wall has one size: " + found);
+        found = exported(level, MatUnitRule::perPixel, "world", true);
+        check(found == "200%400", "an exported DroidWorks wall shows the copies of the enhanced mode: " + found);
 
         found = both(oneThing("model3d", "classic.3do"), "thing_0");
         check(found == "100%50 200%200", "an exported classic 3DO follows the rule: " + found);
         found = both(oneThing("model3d", "whole.3do"), "thing_0");
         check(found == "100%100 100%100", "an exported 3DO 2.3 keeps whole pictures: " + found);
-        check(assets::GlbLevelExportOptions{}.matUnitRule == MatUnitRule::perPixel,
+        check(assets::GlbLevelExportOptions{}.matUnitRule == MatUnitRule::perPixel
+                && !assets::GlbLevelExportOptions{}.droidWorksEnhanced
+                && !render::SoftwareSnapshotOptions{}.droidWorksEnhanced,
             "an export that names no engine keeps the original game's size");
     }
     std::filesystem::remove_all(root);
@@ -467,7 +491,8 @@ void testSky()
 {
     const auto far = quarters(512, 512);
     const auto near = quarters(256, 256);
-    const auto shown = [](const Level& level, const render::SnapshotMaterial& material, const MatUnitRule rule)
+    const auto shown = [](const Level& level, const render::SnapshotMaterial& material, const MatUnitRule rule,
+        const bool droidWorksEnhanced = false)
     {
         render::SoftwareSnapshotOptions options{};
         options.width = 16;
@@ -477,6 +502,7 @@ void testSky()
         options.camera.target = TVector{ 0, 2, 0 };
         options.camera.fieldOfViewDegrees = 50.0;
         options.matUnitRule = rule;
+        options.droidWorksEnhanced = droidWorksEnhanced;
         const auto resolver = [&](const std::string_view) { return &material; };
         return letters(sed::level::renderSkyPreviewImage(level, resolver, options).png);
     };
@@ -498,6 +524,10 @@ void testSky()
     check(shown(wall, far, MatUnitRule::atMost256) == shown(twice, near, MatUnitRule::atMost256)
             && shown(wall, far, MatUnitRule::perPixel) == shown(wall, near, MatUnitRule::perPixel),
         "ordinary walls in the sky preview follow the rule");
+    wall.kind = twice.kind = ProjectType::DroidWorks;
+    check(shown(wall, far, MatUnitRule::atMost256) == shown(wall, near, MatUnitRule::perPixel)
+            && shown(wall, far, MatUnitRule::perPixel, true) == shown(twice, near, MatUnitRule::perPixel),
+        "and the enhanced mode of DroidWorks");
 }
 
 void testHorizonTurn()

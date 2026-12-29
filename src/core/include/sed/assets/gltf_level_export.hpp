@@ -33,8 +33,10 @@ struct GlbLevelExportOptions
     int cameraViewportHeight{ 1200 };
     /** Optional explicit per-colormap hardware tints (slot 0 = master, untinted). */
     std::vector<ColorF> colormapTints{};
-    /** Size of MATs over 256 pixels. IJIM levels, 3DO 2.3 and smaller MATs look the same either way. */
+    /** Size of MATs over 256 pixels. IJIM and DroidWorks levels, 3DO 2.3 and smaller MATs look the same either way. */
     MatUnitRule matUnitRule{ MatUnitRule::perPixel };
+    /** Export a DroidWorks level at the sizes of OpenJedaii's enhanced mode (OpenGL). Other levels ignore it. */
+    bool droidWorksEnhanced{ false };
 };
 
 /**
