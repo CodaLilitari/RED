@@ -1988,6 +1988,7 @@ void MainWindow::setupMapMenu(QMenu *mapMenu, QMenu *editMenu) {
     if ( outPath.isEmpty() ) return;
     assets::GlbLevelExportOptions options{};
     options.matUnitRule = ui::viewport::shownMatUnitRule();
+    options.droidWorksEnhanced = ui::viewport::droidWorksEnhancedShown();
     const auto glb = assets::exportLevelSceneToGlb(document_.level(), &templates_, &resources_, options);
     if ( !glb )
     {

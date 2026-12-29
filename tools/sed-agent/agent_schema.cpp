@@ -1557,7 +1557,7 @@ const std::vector<AgentCommandDescriptor>& agentCommandDescriptors()
         { "gameplay-sight-jump", "red-agent gameplay-sight-jump <level> <request.json|->", "Evaluate retail sithAI sightlines (ai-sight), sphere-swept ballistic jump/Force-leap parabolas (jump-arc), Snell/TIR water optical rays (water-optical-ray), or static LEVELGEO 3DO ray blockers." },
         { "par-audio-op", "red-agent par-audio-op [level] <request.json|-> [new-output]", "Build Sith ASCII .par particle clouds (par-build), audit 3D sound coverage & underwater audio transitions (audit-sound-reach), or wire Doppler/underwater muffled red_spatial_sound.cog (spatial-sound-emitter)." },
         { "level-structural-diff", "red-agent level-structural-diff <before-level> <after-level> [request.json|-]", "Compute compaction-immune structural level diff matching sectors by persistent editor ID + 3D AABB/vertex IoU (>= 0.85)." },
-        { "export-level-glb", "red-agent export-level-glb <level> [request.json|-] <new-output.glb>", "Export a level to a self-contained binary glTF 2.0 (.glb) scene with Y-up conversion, deduplicated PNG textures, hardware-matched COLOR_0 lighting, 3DO hierarchies, and overview cameras. Request field engineProfile sets the size of MATs over 256 pixels, as in snapshot." },
+        { "export-level-glb", "red-agent export-level-glb <level> [request.json|-] <new-output.glb>", "Export a level to a self-contained binary glTF 2.0 (.glb) scene with Y-up conversion, deduplicated PNG textures, hardware-matched COLOR_0 lighting, 3DO hierarchies, and overview cameras. Request fields engineProfile and droidWorksEnhanced set the size of MATs over 256 pixels, as in snapshot." },
         { "engine-budget-audit", "red-agent engine-budget-audit <level> [request.json|-] [new-heatmap.png]", "Audit target engine budgets (retail / openjedaii / jkweb): STD3D_MAX_TEXTURES = 4096 mip slots, WebGL2/WASM VRAM + RAM, 8,192-tri GL flush splits, unique-MAT drawcalls, and optional top-down 2D diagnostic heatmap PNG." },
         { "jkweb-bundle", "red-agent jkweb-bundle [level.jkl] <request.json|-> [new-output.gob|.goo]", "Validate and build JKWeb/JKZone or OpenJedaii episode archives (.gob/.goo) and -path mod packs (reserved retail names, HOST_TYPES, cogstrings.uni, MOD_RESOURCE_DIRS, fog.json/jkgm target handling, models.dat/sabers.dat merge, 1 MiB deflate P2P estimates)." },
         { "bake-lightmap-mat", "red-agent bake-lightmap-mat <level> <request.json|-> [new-output] [--restore]", "Bake per-surface ray-traced irradiance (direct lights with 3DO blocker shadows, sky, emissive, diffuse GI) multiplied by base MAT albedo into content-addressed 16-bit RGB565 MATs (with 1-mip 256-UV domain guard for >256px MATs, STD3D_MAX_TEXTURES slot budget, optional PNG sidecar, and lossless sbak restore)." },
@@ -1962,14 +1962,34 @@ Json snapshotEngineSchema()
         "Engine whose picture sizes the image shows. It matters for MATs over 256 pixels: the original games cover one "
         "texture unit per pixel, while OpenJKDF2, OpenJedaii and JKWeb cover a side with at most 256 units and then "
         "repeat the picture. Omitted draws the original size, and the receipt lists such MATs in largeMaterials. "
-        "DroidWorks levels keep one unit per pixel. Refused for Infernal Machine levels; indexed8bit takes retail "
-        "profiles only.");
+        "DroidWorks levels keep one unit per pixel unless droidWorksEnhanced is true. Refused for Infernal Machine "
+        "levels; indexed8bit takes retail profiles only.");
+}
+
+Json droidWorksEnhancedSchema()
+{
+    return flag(false,
+        "DroidWorks levels only. true shows OpenJedaii's enhanced mode, which draws the missions with OpenGL and covers "
+        "a side of a MAT with at most 256 texture units. false keeps the original game's size, as OpenJedaii's software "
+        "renderer does. Only MATs over 256 pixels look different.");
+}
+
+// The mode belongs to OpenJedaii, so naming another engine beside it contradicts it.
+Json droidWorksEnhancedRules()
+{
+    Json on = type("boolean");
+    on.set("const", Json::makeBool(true));
+    return condition(hasProperty("droidWorksEnhanced", std::move(on)), propertyRule({{ "engineProfile",
+        enumeration({ "openjedaii", "openjkdf2-mots-fixes", "openjkdf2", "mots-fixes" }) }}));
 }
 
 Json indexedProfileRules()
 {
+    auto off = type("boolean");
+    off.set("const", Json::makeBool(false));
     auto rules = propertyRule({{"thingMode", constant("none")}, {"lighting", constant("baked")},
-        {"engineProfile", enumeration({ "retail-jk", "retail-mots", "retail" })}});
+        {"engineProfile", enumeration({ "retail-jk", "retail-mots", "retail" })},
+        {"droidWorksEnhanced", std::move(off)}});
     // A fullbright request deliberately omits lighting; supplying baked would contradict it.
     auto on = type("boolean");
     on.set("const", Json::makeBool(true));
@@ -2054,6 +2074,7 @@ Json snapshotRequestSchema()
         { "cullBackFaces", flag(false, "true skips world faces whose normal points away from the camera.") },
         { "renderProfile", renderProfileSchema() },
         { "engineProfile", snapshotEngineSchema() },
+        { "droidWorksEnhanced", droidWorksEnhancedSchema() },
         { "thingMode", thingModeSchema() },
         { "playerStarts", playerStartsSchema() },
         { "resourceArchives", archives() },
@@ -2065,6 +2086,7 @@ Json snapshotRequestSchema()
     }, { "width", "height" }, false);
     allOf(result, bakedRefusesFullbright());
     allOf(result, indexedProfileRules());
+    allOf(result, droidWorksEnhancedRules());
     auto diagnosticBoolOff = type("boolean");
     diagnosticBoolOff.set("const", Json::makeBool(false));
     auto diagnosticOff = choice("oneOf", { std::move(diagnosticBoolOff), constant("none") });
@@ -2120,6 +2142,7 @@ Json overviewRequestSchema()
         { "cullBackFaces", flag(true, "Copied into snapshotRequest and used when output is rendered.") },
         { "renderProfile", renderProfileSchema() },
         { "engineProfile", snapshotEngineSchema() },
+        { "droidWorksEnhanced", droidWorksEnhancedSchema() },
         { "thingMode", thingModeSchema() },
         { "playerStarts", playerStartsSchema() },
         { "resourceArchives", described(Json::makeObject(),
@@ -2140,6 +2163,7 @@ Json overviewRequestSchema()
     allOf(result, condition(hasProperty("renderProfile", constant("indexed8bit")), std::move(replayLimits)));
     allOf(result, bakedRefusesFullbright());
     allOf(result, indexedProfileRules());
+    allOf(result, droidWorksEnhancedRules());
     result.set("$schema", Json::makeString(std::string(kDialect)));
     result.set("title", Json::makeString("RED overview request"));
     result.set("description", Json::makeString(

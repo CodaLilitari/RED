@@ -988,11 +988,17 @@ with another value, is a usage error; an overview's `snapshotRequest` carries it
 game's size and earlier images. `largeMaterials` in the receipt lists the MATs over 256 pixels that were loaded, in
 view or not, with `width`, `height` and `units`. Without a profile, `largeMaterialsNote` says how to choose one. The
 field changes no budget, light or limit. DroidWorks levels accept it and keep one unit per pixel, because OpenJedaii
-draws them with its software renderer. Infernal Machine levels store whole pictures and refuse it. Neither game gets
-`largeMaterials`. `indexed8bit` is the original renderer and accepts retail profiles only. An overview's
-`snapshotRequest` carries the profile for replay. `export-level-glb` takes the same field for the texture coordinates
-in its scene.
+draws them in software by default. Infernal Machine levels store whole pictures, refuse it and get no `largeMaterials`.
+`indexed8bit` is the original renderer and accepts retail profiles only.
 [Why the sizes differ](algorithms.md#size-of-mats-over-256-pixels)
+
+`"droidWorksEnhanced": true` shows a DroidWorks level at the sizes of OpenJedaii's
+[enhanced mode](droidworks.md#original-and-enhanced-graphics), which draws the missions with OpenGL and covers a side of
+a MAT with at most 256 units. The receipt repeats the field. Without it, `largeMaterialsNote` points to it when the
+level uses a larger MAT. It is refused for other games and beside an engine other than OpenJedaii.
+
+An overview's `snapshotRequest` carries both fields for replay. `export-level-glb` takes them for the texture
+coordinates in its scene.
 
 `red-agent schema snapshot` and `red-agent schema overview` return the two request contracts. A snapshot is 64 to
 2048 pixels on each side and at most 2,097,152 pixels. An overview that only frames accepts any positive size; with

@@ -117,18 +117,26 @@ struct EngineProfileSpec
 
 /**
  * Whether MATs over 256 pixels differ in size between the engines that play `project`. They do for JK and MotS. IJIM
- * stores whole pictures, and OpenJedaii draws DroidWorks with its software renderer, which counts every pixel as the
- * original game does.
+ * stores whole pictures. DroidWorks differs by mode instead, see `matUnitRuleFor`.
  */
 [[nodiscard]] constexpr bool matUnitsDependOnEngine(const ProjectType project) noexcept
 {
     return project == ProjectType::JKDF2 || project == ProjectType::MOTS;
 }
 
-/** Size of MATs over 256 pixels in a level of `project`: the engine's `rule` where it matters, else every pixel. */
+/**
+ * Size of MATs over 256 pixels in a level of `project`: the engine's `rule` where it matters, else every pixel.
+ *
+ * DroidWorks was drawn in software, which counts every pixel, and OpenJedaii draws its missions that way by default.
+ * `droidWorksEnhanced` asks for OpenJedaii's enhanced mode instead: OpenGL, where a side covers at most 256 units.
+ */
 [[nodiscard]] constexpr assets::MatUnitRule matUnitRuleFor(
-    const ProjectType project, const assets::MatUnitRule rule) noexcept
+    const ProjectType project, const assets::MatUnitRule rule, const bool droidWorksEnhanced = false) noexcept
 {
+    if ( project == ProjectType::DroidWorks && droidWorksEnhanced )
+    {
+        return assets::MatUnitRule::atMost256;
+    }
     return matUnitsDependOnEngine(project) ? rule : assets::MatUnitRule::perPixel;
 }
 

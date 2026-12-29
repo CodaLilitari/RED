@@ -107,8 +107,10 @@ struct SoftwareSnapshotOptions
     std::int32_t levelFogSector{ -1 };
     // Whether the camera sector is underwater for levelFog evaluation.
     bool levelFogUnderwater{ false };
-    /** Size at which MATs over 256 pixels are drawn. IJIM levels always count every pixel. */
+    /** Size at which MATs over 256 pixels are drawn. IJIM and DroidWorks levels count every pixel. */
     assets::MatUnitRule matUnitRule{ assets::MatUnitRule::perPixel };
+    /** Draw a DroidWorks level at the sizes of OpenJedaii's enhanced mode (OpenGL). Other levels ignore it. */
+    bool droidWorksEnhanced{ false };
 };
 
 struct SoftwareSnapshotResult

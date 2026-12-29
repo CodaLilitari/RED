@@ -763,12 +763,60 @@ void tests(const fs::path &root)
             "Infernal Machine stores whole pictures, so its receipt says nothing about their size");
         large.set("engineProfile", Json::makeString("openjedaii"));
         const auto droidReceipt = run(root, root / "droid.sed", large, "snapshot", "droid.png");
-        check(diagonal("droid.png") == "BG" && !droidReceipt.find("largeMaterials")
-                && field(droidReceipt, "engineProfile").str == "openjkdf2-mots-fixes",
+        const auto unitsOf = [&](const Json& receipt)
+        {
+            return field(field(receipt, "largeMaterials").array.at(0), "units").array.at(0).number;
+        };
+        check(diagonal("droid.png") == "BG" && field(droidReceipt, "engineProfile").str == "openjkdf2-mots-fixes"
+                && unitsOf(droidReceipt) == 512 && !droidReceipt.find("droidWorksEnhanced"),
             "OpenJedaii draws DroidWorks missions in software, where a 512 MAT keeps its size");
+        check(droidReceipt.find("largeMaterialsNote")
+                && field(droidReceipt, "largeMaterialsNote").str.find("droidWorksEnhanced") != std::string::npos,
+            "the receipt says that OpenJedaii's enhanced mode shows such a MAT at another size");
         scene.set("engineProfile", Json::makeString("openjedaii"));
         (void)run(root, root / "droid.sed", scene, "export-level-glb", "droid.glb");
         check(exportedAcross("droid.glb") == 1.0f, "an exported DroidWorks scene keeps that size too");
+
+        // OpenJedaii's enhanced mode draws DroidWorks with OpenGL. It has to be asked for by name.
+        const auto droidWorksEnhanced = [](Json wanted, const bool on)
+        {
+            wanted.set("droidWorksEnhanced", Json::makeBool(on));
+            return wanted;
+        };
+        const auto enhancedReceipt =
+            run(root, root / "droid.sed", droidWorksEnhanced(large, true), "snapshot", "droid-enhanced.png");
+        check(diagonal("droid-enhanced.png") == "BGBG" && unitsOf(enhancedReceipt) == 256
+                && field(enhancedReceipt, "droidWorksEnhanced").boolean && !enhancedReceipt.find("largeMaterialsNote"),
+            "the enhanced mode repeats a 512 MAT after 256 units, and the receipt says so");
+        auto unnamed = large;
+        std::erase_if(unnamed.object, [](const auto& entry) { return entry.first == "engineProfile"; });
+        const auto unnamedReceipt =
+            run(root, root / "droid.sed", droidWorksEnhanced(unnamed, true), "snapshot", "droid-unnamed.png");
+        check(field(unnamedReceipt, "imageSha256").str == field(enhancedReceipt, "imageSha256").str
+                && !unnamedReceipt.find("engineProfile"),
+            "the mode is OpenJedaii's own, so the engine need not be named");
+        const auto declined =
+            run(root, root / "droid.sed", droidWorksEnhanced(large, false), "snapshot", "droid-declined.png");
+        check(field(declined, "imageSha256").str == field(droidReceipt, "imageSha256").str
+                && !declined.find("droidWorksEnhanced"),
+            "false is the same as leaving the mode out");
+        auto plannedRequest = droidWorksEnhanced(unnamed, true);
+        plannedRequest.set("view", Json::makeString("overhead"));
+        const auto droidPlan = run(root, root / "droid.sed", plannedRequest, "overview", "droid-plan.png");
+        const auto droidReplay = run(root, root / "droid.sed", field(droidPlan, "snapshotRequest"), "snapshot",
+            "droid-replay.png");
+        check(field(droidPlan, "imageSha256").str == field(droidReplay, "imageSha256").str
+                && field(droidPlan, "droidWorksEnhanced").boolean && field(droidReplay, "droidWorksEnhanced").boolean
+                && unitsOf(droidPlan) == 256,
+            "an overview in the enhanced mode replays through snapshot with the same pixels");
+        const auto droidScene =
+            run(root, root / "droid.sed", droidWorksEnhanced(scene, true), "export-level-glb", "droid-enhanced.glb");
+        check(exportedAcross("droid-enhanced.glb") == 2.0f && field(droidScene, "droidWorksEnhanced").boolean,
+            "an exported DroidWorks scene follows the enhanced mode");
+        auto smallDroid = droidWorksEnhanced(small, true);
+        const auto smallReceipt = run(root, root / "droid.sed", smallDroid, "snapshot", "droid-small.png");
+        check(diagonal("droid-small.png") == "BG" && !smallReceipt.find("largeMaterials"),
+            "MATs up to 256 pixels look the same in the enhanced mode and are not listed");
         const auto refused = [&](const fs::path& path, Json bad, const char* expected,
             const std::vector<const char*>& commands = {"snapshot", "overview"})
         {
@@ -786,6 +834,22 @@ void tests(const fs::path &root)
         };
         refused(root / "indy.sed", small, "Infernal Machine");
         refused(root / "indy.sed", scene, "Infernal Machine", {"export-level-glb"});
+        auto indyMode = droidWorksEnhanced(small, true);
+        std::erase_if(indyMode.object, [](const auto& entry) { return entry.first == "engineProfile"; });
+        refused(root / "indy.sed", indyMode, "DroidWorks");
+        refused(source, droidWorksEnhanced(small, true), "DroidWorks");
+        refused(source, droidWorksEnhanced(scene, true), "DroidWorks", {"export-level-glb"});
+        for ( const auto* other : {"retail", "jkweb"} )
+        {
+            auto wrongEngine = droidWorksEnhanced(small, true);
+            wrongEngine.set("engineProfile", Json::makeString(other));
+            refused(root / "droid.sed", wrongEngine, "mode of OpenJedaii");
+        }
+        auto notBoolean = small;
+        notBoolean.set("droidWorksEnhanced", Json::makeString("yes"));
+        refused(root / "droid.sed", notBoolean, "must be a boolean");
+        check(run(root, source, droidWorksEnhanced(small, false), "snapshot", "jk-declined.png").find("ok"),
+            "false is accepted for any game");
         auto unknown = small;
         unknown.set("engineProfile", Json::makeString("voodoo"));
         refused(source, unknown, "voodoo");

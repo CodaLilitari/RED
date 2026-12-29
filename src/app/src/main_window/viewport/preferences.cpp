@@ -39,6 +39,21 @@ void MainWindow::showLargeTextures(const bool asInOriginalGame)
         return;
     }
     ui::viewport::setShownMatUnitRule(rule);
+    refreshShownTextureSizes();
+}
+
+void MainWindow::showDroidWorksEnhanced(const bool enhanced)
+{
+    if ( ui::viewport::droidWorksEnhancedShown() == enhanced )
+    {
+        return;
+    }
+    ui::viewport::setDroidWorksEnhancedShown(enhanced);
+    refreshShownTextureSizes();
+}
+
+void MainWindow::refreshShownTextureSizes()
+{
     // 3D views and the UV editor size their pictures when they paint.
     for ( QWidget* const widget : QApplication::allWidgets() )
     {
@@ -79,6 +94,13 @@ void MainWindow::loadViewportPreferences()
         largeTexturesOriginalAction_->setChecked(originalLargeTextures);
     }
     showLargeTextures(originalLargeTextures);
+    const bool droidWorksEnhanced = settings.value("viewport/droidworks_enhanced", false).toBool();
+    if ( droidWorksEnhancedAction_ )
+    {
+        const QSignalBlocker blocker(droidWorksEnhancedAction_);
+        droidWorksEnhancedAction_->setChecked(droidWorksEnhanced);
+    }
+    showDroidWorksEnhanced(droidWorksEnhanced);
     glView_->setThingLightRenderingEnabled(settings.value(
         "viewport/render_thing_lights", true).toBool());
     glView_->setSectorPointLightRenderingEnabled(settings.value(

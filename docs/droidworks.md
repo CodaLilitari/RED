@@ -73,6 +73,29 @@ plus part sounds and the model and animation folders for both libraries. The gam
 in `misc`. Check the source in the [picker](prism.md#droidworks-parts-and-indy-fonts) before
 reviewing a part with a name shared by another resource.
 
+## Original and enhanced graphics
+
+The original game draws its missions in software. OpenJedaii does the same by default, and RED's views, snapshots and
+scene exports show the picture sizes of that renderer.
+
+OpenJedaii also has an enhanced mode that draws the missions with OpenGL and can add filtering, anti-aliasing and image
+effects. The original game has nothing like it, so check a mission in software too. In OpenJedaii tick **OpenGL
+graphics** in the game's setup screen, or start one run with `--gfx-preset=modern`. The droid workshop always draws in
+software. OpenJedaii's [DroidWorks graphics](https://github.com/CodaLilitari/OpenJedaii/blob/main/docs/MODERN_GRAPHICS.md#droidworks)
+lists what the mode covers.
+
+One thing differs for a mission author. In the enhanced mode a MAT covers at most 256 texture units along each side and
+then repeats. None of the game's own MATs is larger. Keep yours at 256 pixels or less, and a wall shows the same picture
+in both modes. For a larger MAT:
+
+- **In the editor** enable **View > Render Mode > DroidWorks in OpenJedaii's Enhanced Mode** to see the enhanced size.
+  The `.glb` scene export follows the view. The level does not change.
+- **In `snapshot`, `overview` and `export-level-glb`** set `"droidWorksEnhanced": true`. The receipts of the first two
+  list MATs over 256 pixels in either mode.
+
+Both texture bakes write for the original size. Give them at most 256 pixels per side for a mission that should look
+right in both modes.
+
 ## What survives
 
 - The game reader expects 34 rows of 32 bytes before the header. RED keeps a complete imported
@@ -118,6 +141,11 @@ native export loaded with the requested gravity of 5.25. A second copy moved the
 new room. It started in sector 137 and moved 0.95 world units there on input. In a separate
 [Prism material check](prism.md#review-the-result), replacing one indexed texture changed
 216,399 pixels in a 640 by 480 view. Restoring the file reproduced the initial image hash.
+
+The two graphics modes were compared in a private copy of the training mission whose floor got a
+512 by 512 MAT with four plain quarters. With the camera fitted to the game's, RED's default snapshot
+showed the same quarter as the software renderer on all 20,784 pixels where the modes differ. With
+`droidWorksEnhanced` it matched the OpenGL renderer on 96.5 percent of them.
 
 Check reference targets and mission objectives after structural changes. These observations cover
 the OpenJedaii test engine. Full playthroughs and the original executable remain unverified.

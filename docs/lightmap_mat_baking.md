@@ -110,7 +110,9 @@ For each selected solid non-sky surface:
      (`oversizedSingleMipEnforced: true`) and maps the surface to `[0..min(width, 256)] × [0..min(height, 256)]` texture
      units, so the game shows the result once without cropping or mip-level drift. A normalized Level stores the same
      mapping divided by the full width and height. DroidWorks and Infernal Machine levels count every pixel instead, so
-     the result covers `[0..width] × [0..height]`.
+     the result covers `[0..width] × [0..height]`. In OpenJedaii's
+     [enhanced DroidWorks mode](droidworks.md#original-and-enhanced-graphics) a result over 256 pixels repeats. Use
+     `overrideWidth` and `overrideHeight` of at most 256 if the mission should look right there too.
    - Surfaces `<= 256×256` keep up to `kRetailMatMipLevels` (`4`) mips (capped at `8×8` minimum mip).
 5. **Texture-slot headroom accounting (`STD3D_MAX_TEXTURES = 4096`)**:
    - Every stored mip level consumes one slot in the engine's `4096`-slot 3D texture table.

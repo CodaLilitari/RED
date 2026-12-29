@@ -204,6 +204,12 @@ void checkPanel()
         "a 512 side covers 256 units, and the status says so");
     expect(pictureUnder(MatUnitRule::atMost256, sed::ProjectType::DroidWorks) == std::pair(QSize(512, 256), false),
         "a 512 side covers 512 units in DroidWorks");
+    sed::ui::viewport::setDroidWorksEnhancedShown(true);
+    expect(pictureUnder(MatUnitRule::perPixel, sed::ProjectType::DroidWorks) == std::pair(QSize(256, 256), true),
+        "and 256 units there in OpenJedaii's enhanced mode");
+    expect(pictureUnder(MatUnitRule::perPixel, sed::ProjectType::JKDF2) == std::pair(QSize(512, 256), false),
+        "which changes nothing in a JK project");
+    sed::ui::viewport::setDroidWorksEnhancedShown(false);
     expect(pictureUnder(MatUnitRule::perPixel, sed::ProjectType::JKDF2) == std::pair(QSize(512, 256), false),
         "a 512 side covers 512 units at the original game's size");
     sed::ui::viewport::setShownMatUnitRule(MatUnitRule::atMost256);

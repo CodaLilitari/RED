@@ -5581,45 +5581,92 @@ struct SnapshotRenderOutcome
     Json largeMaterials{ Json::makeArray() };
 };
 
-// The engine whose picture sizes an image or scene shows. Omitted, the original game's are kept.
-std::optional<sed::level::EngineProfileId> pictureEngineProfile(const Json& request, const sed::Level& level,
-    const bool indexed, const std::string& command)
+// The engine and mode whose picture sizes an image or scene shows. Without either, the original game's are kept.
+struct PictureSizes
 {
-    const Json* value = request.find("engineProfile");
-    if ( !value )
+    std::optional<sed::level::EngineProfileId> engineProfile{};
+    // OpenJedaii's enhanced mode for DroidWorks, which draws the missions with OpenGL.
+    bool droidWorksEnhanced{ false };
+
+    [[nodiscard]] bool chosen() const { return engineProfile || droidWorksEnhanced; }
+
+    [[nodiscard]] sed::assets::MatUnitRule rule() const
     {
-        return std::nullopt;
+        return engineProfile ? sed::level::engineProfileSpec(*engineProfile).matUnitRule
+                             : sed::assets::MatUnitRule::perPixel;
     }
-    if ( level.kind == sed::ProjectType::IJIM )
+
+    // The same choice in a receipt or in an overview's request for replay.
+    void describe(Json& out) const
     {
-        fail(kExitUsage, command + " 'engineProfile' names JK and MotS engines; this is an Infernal Machine level");
+        if ( engineProfile )
+        {
+            out.set("engineProfile", Json::makeString(std::string(sed::level::engineProfileName(*engineProfile))));
+        }
+        if ( droidWorksEnhanced )
+        {
+            out.set("droidWorksEnhanced", Json::makeBool(true));
+        }
     }
-    const auto profile = parseEngineProfileField(*value, level.kind, command.c_str());
-    if ( indexed && sed::level::engineProfileSpec(profile).matUnitRule != sed::assets::MatUnitRule::perPixel )
+};
+
+PictureSizes pictureSizes(const Json& request, const sed::Level& level, const bool indexed, const std::string& command)
+{
+    PictureSizes sizes{};
+    if ( const Json* value = request.find("engineProfile") )
     {
-        fail(kExitUsage, "indexed8bit draws the original 8-bit renderer; choose a retail engineProfile or omit it");
+        if ( level.kind == sed::ProjectType::IJIM )
+        {
+            fail(kExitUsage, command + " 'engineProfile' names JK and MotS engines; this is an Infernal Machine level");
+        }
+        sizes.engineProfile = parseEngineProfileField(*value, level.kind, command.c_str());
+        if ( indexed && sizes.rule() != sed::assets::MatUnitRule::perPixel )
+        {
+            fail(kExitUsage, "indexed8bit draws the original 8-bit renderer; choose a retail engineProfile or omit it");
+        }
     }
-    return profile;
+    if ( const Json* value = request.find("droidWorksEnhanced") )
+    {
+        if ( value->type != Json::Type::Bool )
+        {
+            fail(kExitUsage, command + " 'droidWorksEnhanced' must be a boolean");
+        }
+        sizes.droidWorksEnhanced = value->boolean;
+    }
+    if ( sizes.droidWorksEnhanced && level.kind != sed::ProjectType::DroidWorks )
+    {
+        fail(kExitUsage, command + " 'droidWorksEnhanced' needs a DroidWorks level");
+    }
+    if ( sizes.droidWorksEnhanced
+        && sizes.engineProfile.value_or(sed::level::EngineProfileId::OpenJkdf2MotsFixes)
+            != sed::level::EngineProfileId::OpenJkdf2MotsFixes )
+    {
+        fail(kExitUsage, command + " 'droidWorksEnhanced' is a mode of OpenJedaii; set engineProfile to openjedaii or "
+            "omit it");
+    }
+    return sizes;
 }
 
-sed::assets::MatUnitRule pictureMatUnitRule(const std::optional<sed::level::EngineProfileId> profile)
+void reportPictureSizes(Json& out, const sed::ProjectType project, const SnapshotRenderOutcome& render,
+    const PictureSizes& sizes)
 {
-    return profile ? sed::level::engineProfileSpec(*profile).matUnitRule : sed::assets::MatUnitRule::perPixel;
-}
-
-void reportSnapshotEngine(Json& out, const SnapshotRenderOutcome& render,
-    const std::optional<sed::level::EngineProfileId> profile)
-{
-    if ( profile )
-    {
-        out.set("engineProfile", Json::makeString(std::string(sed::level::engineProfileName(*profile))));
-    }
+    sizes.describe(out);
     if ( render.largeMaterials.array.empty() )
     {
         return;
     }
     out.set("largeMaterials", render.largeMaterials);
-    if ( !profile )
+    if ( project == sed::ProjectType::DroidWorks )
+    {
+        if ( !sizes.droidWorksEnhanced )
+        {
+            out.set("largeMaterialsNote", Json::makeString("MATs over 256 pixels are drawn at the original game's size, "
+                "one texture unit per pixel, as OpenJedaii does by default. Its enhanced mode (OpenGL) covers a side "
+                "with at most 256 units and then repeats the picture. Set droidWorksEnhanced to see that, or keep the "
+                "MATs at 256 pixels."));
+        }
+    }
+    else if ( !sizes.engineProfile )
     {
         out.set("largeMaterialsNote", Json::makeString("MATs over 256 pixels are drawn at the original game's size, one "
             "texture unit per pixel. OpenJKDF2, OpenJedaii and JKWeb cover a side with at most 256 units and then "
@@ -5741,7 +5788,7 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
                                         const std::optional<sed::level::LevelFogEntry>& levelFog = std::nullopt,
                                         const std::int32_t levelFogSector = -1,
                                         const bool levelFogUnderwater = false,
-                                        const sed::assets::MatUnitRule matUnitRule = sed::assets::MatUnitRule::perPixel)
+                                        const PictureSizes& sizes = {})
 {
     if (indexed)
     {
@@ -5871,7 +5918,8 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
     options.levelFog = levelFog;
     options.levelFogSector = levelFogSector;
     options.levelFogUnderwater = levelFogUnderwater;
-    options.matUnitRule = matUnitRule;
+    options.matUnitRule = sizes.rule();
+    options.droidWorksEnhanced = sizes.droidWorksEnhanced;
     SnapshotRenderOutcome outcome{};
     if ( lighting == sed::render::SnapshotLighting::baked )
     {
@@ -5948,8 +5996,11 @@ SnapshotRenderOutcome renderSnapshotPng(const OpenedDocument& doc, const CogArch
         options.maxRasterSamples = 256000000;
     }
     outcome.result = sed::render::renderSoftwareSnapshot(doc.level, resolver, options, things.geometry);
-    if ( sed::level::matUnitsDependOnEngine(doc.level.kind) )
+    // IJIM stores whole pictures. In the other games the size of a large MAT depends on where the level is played.
+    if ( doc.level.kind != sed::ProjectType::IJIM )
     {
+        const auto matUnitRule =
+            sed::level::matUnitRuleFor(doc.level.kind, options.matUnitRule, options.droidWorksEnhanced);
         for ( const auto& [name, material] : cache )
         {
             const auto& picture = material.image;
@@ -6427,7 +6478,7 @@ Json cmdSnapshot(const std::vector<std::string>& args)
     // only; the outcome reports the scope). A PNG is written only
     // when rasterization actually happened.
     const auto doc = openDocument(args[0]);
-    const auto engineProfile = pictureEngineProfile(request, doc.level, indexed, "snapshot");
+    const auto sizes = pictureSizes(request, doc.level, indexed, "snapshot");
     CogArchiveSet set;
     if (request.find("resourceArchives")) set = loadCogArchives(request);
     if (!width || !height) fail(kExitUsage, "snapshot requires integer 'width' and 'height'");
@@ -6505,7 +6556,7 @@ Json cmdSnapshot(const std::vector<std::string>& args)
         rendered = renderSnapshotPng(doc, set, camera, static_cast<int>(width),
                                      static_cast<int>(height), fullbright, cullBackFaces, staticThings, lighting,
                                      drawPlayerStarts, indexed, uvDiagMode, levelFog, fogSector, fogUnderwater,
-                                     pictureMatUnitRule(engineProfile));
+                                     sizes);
     }
     catch (const std::invalid_argument& e) { fail(kExitUsage, std::string("snapshot: ") + e.what()); }
     catch (const std::runtime_error& e) { fail(kExitInput, std::string("snapshot: ") + e.what()); }
@@ -6536,7 +6587,7 @@ Json cmdSnapshot(const std::vector<std::string>& args)
     out.set("renderer", Json::makeString(staticThings ? "software-v1-static-things" : "software-v1"));
     out.set("renderScope", Json::makeString(staticThings ? "world-surfaces-and-static-things" : "world-surfaces"));
     if (indexed) reportIndexedSnapshot(out, rendered, fullbright);
-    reportSnapshotEngine(out, rendered, engineProfile);
+    reportPictureSizes(out, doc.level.kind, rendered, sizes);
     if ( staticThings ) out.set("thingPreview", std::move(rendered.thingPreview));
     out.set("fullbright", Json::makeBool(fullbright));
     out.set("cullBackFaces", Json::makeBool(cullBackFaces));
@@ -6567,7 +6618,7 @@ Json cmdOverview(const std::vector<std::string>& args)
     checkSchemaVersion(request);
     const bool staticThings = snapshotStaticThings(request);
     const bool indexed = snapshotIndexedProfile(request, staticThings);
-    const auto engineProfile = pictureEngineProfile(request, doc.level, indexed, "overview");
+    const auto sizes = pictureSizes(request, doc.level, indexed, "overview");
     if (indexed && doc.level.kind != sed::ProjectType::JKDF2)
         fail(kExitInput, "indexed8bit requires a JKDF2 level");
     const bool drawPlayerStarts = snapshotDrawPlayerStarts(request, staticThings);
@@ -6674,11 +6725,10 @@ Json cmdOverview(const std::vector<std::string>& args)
     if ( request.find("renderProfile") ) snapshotRequest.set("renderProfile", *request.find("renderProfile"));
     if ( request.find("thingMode") ) snapshotRequest.set("thingMode", *request.find("thingMode"));
     if ( request.find("playerStarts") ) snapshotRequest.set("playerStarts", *request.find("playerStarts"));
-    if ( engineProfile ) snapshotRequest.set("engineProfile",
-        Json::makeString(std::string(sed::level::engineProfileName(*engineProfile))));
+    sizes.describe(snapshotRequest);
     // Baked lighting reads colormap tints from the archives, so the replay
-    // needs them as static Things do. An engine profile concerns their MATs.
-    if ( (staticThings || baked || indexed || cutHeight || engineProfile) && request.find("resourceArchives") )
+    // needs them as static Things do. The picture sizes concern their MATs.
+    if ( (staticThings || baked || indexed || cutHeight || sizes.chosen()) && request.find("resourceArchives") )
         snapshotRequest.set("resourceArchives", *request.find("resourceArchives"));
 
     Json out = Json::makeObject();
@@ -6724,7 +6774,7 @@ Json cmdOverview(const std::vector<std::string>& args)
             const SnapshotRenderOutcome rendered = renderSnapshotPng(
                 doc, set, snapCam, static_cast<int>(width), static_cast<int>(height),
                 fullbright, cullBackFaces, staticThings, lighting, drawPlayerStarts, indexed,
-                sed::render::UvDiagnosticMode::none, std::nullopt, -1, false, pictureMatUnitRule(engineProfile));
+                sed::render::UvDiagnosticMode::none, std::nullopt, -1, false, sizes);
             const std::string pngBytes(
                 reinterpret_cast<const char*>(rendered.result.png.data()),
                 rendered.result.png.size());
@@ -6738,7 +6788,7 @@ Json cmdOverview(const std::vector<std::string>& args)
             out.set("renderScope", Json::makeString(staticThings ? "world-surfaces-and-static-things" : "world-surfaces"));
             if ( staticThings ) out.set("thingPreview", rendered.thingPreview);
             if (indexed) reportIndexedSnapshot(out, rendered, fullbright);
-            reportSnapshotEngine(out, rendered, engineProfile);
+            reportPictureSizes(out, doc.level.kind, rendered, sizes);
             if ( baked && !indexed ) out.set("colormapTints", rendered.colormapTints);
         }
         catch (const std::invalid_argument& e) { fail(kExitUsage, std::string("overview: ") + e.what()); }
@@ -13239,8 +13289,9 @@ Json cmdExportLevelGlb(const std::vector<std::string>& args)
     if ( request.find("cameraViewportHeight") ) opts.cameraViewportHeight = int32Field(request, "cameraViewportHeight", 0);
 
     const auto doc = openDocument(inputPath);
-    const auto engineProfile = pictureEngineProfile(request, doc.level, false, "export-level-glb");
-    opts.matUnitRule = pictureMatUnitRule(engineProfile);
+    const auto sizes = pictureSizes(request, doc.level, false, "export-level-glb");
+    opts.matUnitRule = sizes.rule();
+    opts.droidWorksEnhanced = sizes.droidWorksEnhanced;
     const bool hasTpls = request.find("templateSource") != nullptr;
     sed::assets::Templates templates = loadOptionalTemplatesFromRequest(request);
     bool hasLocator = false;
@@ -13257,10 +13308,7 @@ Json cmdExportLevelGlb(const std::vector<std::string>& args)
     Json out = Json::makeObject();
     out.set("ok", Json::makeBool(true));
     out.set("command", Json::makeString("export-level-glb"));
-    if ( engineProfile )
-    {
-        out.set("engineProfile", Json::makeString(std::string(sed::level::engineProfileName(*engineProfile))));
-    }
+    sizes.describe(out);
     out.set("inputSha256", Json::makeString(doc.inputSha256));
     out.set("output", Json::makeString(pathForDiagnostic(outputPath)));
     out.set("outputBytes", Json::makeNumber(static_cast<double>(glb->size())));

@@ -2624,6 +2624,9 @@ private:
     void loadViewportPreferences();
     /** Shows MATs over 256 pixels at the original game's size, or at OpenJKDF2's, in every open view. */
     void showLargeTextures(bool asInOriginalGame);
+    /** Shows DroidWorks projects as in OpenJedaii's enhanced mode, or as in the original game, in every open view. */
+    void showDroidWorksEnhanced(bool enhanced);
+    void refreshShownTextureSizes();
     void applyArchThingGizmoPreferences();
     void connectViewportSignals();
     bool reloadViewportResourceArchives();
@@ -3751,6 +3754,7 @@ private:
     QAction* recalcLightingAction_{};
     QAction* autoRecalculateLightingAction_{};
     QAction* largeTexturesOriginalAction_{};
+    QAction* droidWorksEnhancedAction_{};
     QAction* thingLightRenderingAction_{};
     QAction* sectorPointLightRenderingAction_{};
 

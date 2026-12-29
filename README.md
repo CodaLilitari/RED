@@ -130,7 +130,7 @@ alongside RED. The [agent guide](docs/prism.md#for-agents) covers its `sith-pris
 | **Jedi Knight** | JKL, JED and native RED `.sed` | Editing, assets, COG tools and packaging. Named RED-authored/conversion fixtures have retail JK 1.01 observations in both renderers. |
 | **Mysteries of the Sith** | JKL, JED and native RED `.sed` | Editing and packaging with RGB source lights and ARCH tools; target-specific qualification remains separate from JK. |
 | **Indiana Jones and the Infernal Machine** | NDY and native RED `.sed`, JED import | [Edit a converted NDY](docs/indy.md) with normalized UVs, RGB lighting and a choice of how to handle visibility. Rebuild the CND with an external converter and [playtest a copy in OpenJedaii](docs/indy.md#playtest-a-rebuilt-cnd). |
-| **DroidWorks** | Experimental classic JKL and native RED `.sed` | [Edit a mission](docs/droidworks.md) with its resource slots intact. [OpenJedaii](https://github.com/CodaLilitari/OpenJedaii) can run a private test copy of Incline. |
+| **DroidWorks** | Experimental classic JKL and native RED `.sed` | [Edit a mission](docs/droidworks.md) with its resource slots intact. [OpenJedaii](https://github.com/CodaLilitari/OpenJedaii) can run a private test copy of Incline. Views use the original picture sizes, or those of OpenJedaii's [enhanced OpenGL mode](docs/droidworks.md#original-and-enhanced-graphics). |
 
 On the development branch, the CLI and MCP can also build and transform rooms, align materials and
 place existing Things in both mission formats. See the [operation list](docs/agent_design.md#geometry-material-uv-and-vertex-light)

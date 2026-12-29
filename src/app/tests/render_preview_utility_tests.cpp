@@ -3354,6 +3354,11 @@ void runRenderPreviewUtilityTests()
     resources.setDroidWorksLayout(true);
     check(largeThumbnail(2.1, 512.0f) == onePicture,
         "a 512 skin covers 512 units in the small model pictures of a DroidWorks project");
+    const bool shownEnhanced = ui::viewport::droidWorksEnhancedShown();
+    ui::viewport::setDroidWorksEnhancedShown(true);
+    check(largeThumbnail(2.1, 256.0f) == onePicture && largeThumbnail(2.1, 512.0f) != onePicture,
+        "and repeats after 256 units there in OpenJedaii's enhanced mode");
+    ui::viewport::setDroidWorksEnhancedShown(shownEnhanced);
     resources.setDroidWorksLayout(false);
     ui::viewport::setShownMatUnitRule(assets::MatUnitRule::perPixel);
     check(largeThumbnail(2.3, 1.0f) == onePicture && largeThumbnail(2.1, 512.0f) == onePicture,

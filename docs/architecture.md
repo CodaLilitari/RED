@@ -142,12 +142,13 @@ A normalized coordinate always divides by the MAT's full side, and export multip
 the picture one unit shows depends on the engine once a side exceeds 256 pixels.
 [`mat_units.hpp`](../src/core/include/sed/assets/mat_units.hpp) holds the two rules,
 `EngineProfileSpec::matUnitRule` names the one each engine uses, and `level::matUnitRuleFor` applies it to JK and MotS
-levels only. IJIM stores whole pictures, and OpenJedaii's DroidWorks mode counts every pixel. Software snapshots, the
-glTF scene export and the sky check take the rule from the requested profile. The lightmap and decal bakes use the
-256-unit rule for JK and MotS. The editor's views share one application preference in
-[`shown_mat_units.hpp`](../src/app/src/ui/viewport/shown_mat_units.hpp), changed through
-`MainWindow::showLargeTextures`. It is a display choice: conversion, Save, level export and undo never read it. The
-scene export from the Map menu does, because its file should look like the view. See
+levels only. IJIM stores whole pictures. DroidWorks levels count every pixel unless the caller asks for OpenJedaii's
+enhanced mode with `droidWorksEnhanced`. Software snapshots, the glTF scene export and the sky check take the rule from
+the requested profile. The lightmap and decal bakes use the 256-unit rule for JK and MotS. The editor's views share two
+application preferences in [`shown_mat_units.hpp`](../src/app/src/ui/viewport/shown_mat_units.hpp): the engine size for
+JK and MotS, changed through `MainWindow::showLargeTextures`, and the DroidWorks mode, changed through
+`MainWindow::showDroidWorksEnhanced`. Both are display choices: conversion, Save, level export and undo never read them.
+The scene export from the Map menu does, because its file should look like the view. See
 [the factors per coordinate kind](algorithms.md#size-of-mats-over-256-pixels).
 
 Classic pixel-to-normalized admission is deliberately failure-atomic. The converter in

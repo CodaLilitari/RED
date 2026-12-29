@@ -36,7 +36,8 @@ Retail defaults remain unchanged whenever `engineProfile` is omitted across `cra
 `package-plan` / `package-apply`, `sky-panorama-op`, `query renderBudget`, `snapshot`, `overview`, `export-level-glb`,
 and **Tools > Archive and Package Authoring**. In `snapshot`, `overview` and `export-level-glb` the profile only sets
 the size of MATs over 256 pixels in JK and MotS levels. DroidWorks levels accept it there and keep one unit per pixel,
-because OpenJedaii draws them with its software renderer.
+because OpenJedaii draws them in software by default. Its enhanced mode for DroidWorks is not a profile of its own. Set
+`droidWorksEnhanced` to see it, as in [Original and enhanced graphics](droidworks.md#original-and-enhanced-graphics).
 
 ## Engine Budget Profiler & 2D Heatmap (`engine-budget-audit` / `sed_engine_budget_audit`)
 
