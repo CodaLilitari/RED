@@ -1,5 +1,6 @@
 #include "sed/level/surface_texture_bake.hpp"
 
+#include "sed/level/engine_profile.hpp"
 #include "sed/level/geometry.hpp"
 #include "sed/text.hpp"
 #include "sed/update/updater.hpp"
@@ -611,12 +612,17 @@ SurfaceTextureBakeResult levelStampSurfaceDecal(
     const double spanU = std::max(1e-3, maxU - minU);
     const double spanV = std::max(1e-3, maxV - minV);
 
+    // The engines that take MATs over 256 pixels cover a side with at most 256 units.
+    const assets::MatUnitRule matUnitRule = matUnitRuleFor(level.kind, assets::MatUnitRule::atMost256);
+    const double basePixelsPerUnitU = assets::matPixelsPerUnit(baseImg.width, matUnitRule);
+    const double basePixelsPerUnitV = assets::matPixelsPerUnit(baseImg.height, matUnitRule);
+
     const std::int32_t outW = options.overrideWidth > 0
         ? options.overrideWidth
-        : choosePowerOfTwo(spanU, options.maxResolution);
+        : choosePowerOfTwo(spanU * basePixelsPerUnitU, options.maxResolution);
     const std::int32_t outH = options.overrideHeight > 0
         ? options.overrideHeight
-        : choosePowerOfTwo(spanV, options.maxResolution);
+        : choosePowerOfTwo(spanV * basePixelsPerUnitV, options.maxResolution);
 
     // Solve affine Jacobian dP/dU, dP/dV from the largest-area UV triangle on the polygon.
     TVector dPdU = tU.Scaled(1.0 / ppu);
@@ -702,7 +708,8 @@ SurfaceTextureBakeResult levelStampSurfaceDecal(
             const double s = (static_cast<double>(x) + 0.5) / static_cast<double>(outW);
             const double uU = minU + s * spanU;
 
-            const auto basePx = sampleWrappedNearest(baseImg, uU, uV);
+            const auto basePx = sampleWrappedNearest(
+                baseImg, uU * basePixelsPerUnitU, uV * basePixelsPerUnitV);
             double r = static_cast<double>(basePx[0]);
             double g = static_cast<double>(basePx[1]);
             double b = static_cast<double>(basePx[2]);
@@ -837,7 +844,8 @@ SurfaceTextureBakeResult levelStampSurfaceDecal(
         return res;
     }
 
-    // Remap surface UVs to [0..W] x [0..H] texels (and normalized [0..1] when Level uses Normalized space).
+    // The surface shows one copy of the result: min(side, 256) units, which JKL export reaches in a
+    // normalized Level by multiplying with the full side.
     std::vector<TexVertex> texelUvs(cornerCount);
     std::vector<TexVertex> levelSpaceUvs(cornerCount);
     for ( std::size_t i = 0; i < cornerCount; ++i )
@@ -846,8 +854,8 @@ SurfaceTextureBakeResult levelStampSurfaceDecal(
         const double normV = (pixV[i] - minV) / spanV;
 
         TexVertex texTv = surface.texVertices[i];
-        texTv.u = static_cast<float>(normU * static_cast<double>(outW));
-        texTv.v = static_cast<float>(normV * static_cast<double>(outH));
+        texTv.u = static_cast<float>(normU * assets::matUnits(outW, matUnitRule));
+        texTv.v = static_cast<float>(normV * assets::matUnits(outH, matUnitRule));
         texelUvs[i] = texTv;
 
         TexVertex lvlTv = surface.texVertices[i];
@@ -858,8 +866,8 @@ SurfaceTextureBakeResult levelStampSurfaceDecal(
         }
         else
         {
-            lvlTv.u = static_cast<float>(normU);
-            lvlTv.v = static_cast<float>(normV);
+            lvlTv.u = static_cast<float>(normU / assets::matPixelsPerUnit(outW, matUnitRule));
+            lvlTv.v = static_cast<float>(normV / assets::matPixelsPerUnit(outH, matUnitRule));
         }
         levelSpaceUvs[i] = lvlTv;
     }

@@ -105,7 +105,7 @@ struct SurfaceTextureBakeResult
     std::int32_t height{};
     std::int32_t mipmaps{};
 
-    /** Explicit [0..W] x [0..H] texel-space UVs for each corner of the target face. */
+    /** Texture-unit UVs for each corner of the target face: [0..min(W, 256)] x [0..min(H, 256)]. */
     std::vector<TexVertex> remappedTexelUvs{};
     /** Non-destructive backup to revert to original tiled UVs via levelRestoreTiledSurfaceUv. */
     SurfaceTiledUvBackup uvBackup{};
@@ -119,8 +119,9 @@ struct SurfaceTextureBakeResult
  * Samples the target face's tiled base MAT across its planar 3D UV bounds,
  * alpha-blends projected decals and soft radial brush strokes onto the composite
  * buffer, encodes a deduplicated 16-bit RGB565 `.mat` with mipmaps (zero retail
- * z-fighting), remaps face UVs to `[0..W]x[0..H]` texels (converted to the Level's
- * UV coordinate space), and returns a non-destructive backup for tiled UV restoration.
+ * z-fighting), remaps face UVs to one copy of the result (`[0..min(W, 256)]x[0..min(H, 256)]`
+ * texture units, converted to the Level's UV coordinate space), and returns a non-destructive
+ * backup for tiled UV restoration.
  */
 [[nodiscard]] SurfaceTextureBakeResult levelStampSurfaceDecal(
     Level& level,

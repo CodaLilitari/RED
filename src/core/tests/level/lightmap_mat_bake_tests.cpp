@@ -10,6 +10,7 @@
 #include <cmath>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -684,6 +685,118 @@ void testJkExtendedRgbAffectArchFlagAndRgbIntensityLightmap()
         "lightmap bake on JKDF2 extended-RGB honors LF_AffectArchThings (0x20) and rgbIntensity");
 }
 
+/** Four plain quarters: red and green over blue and white. */
+assets::RgbaImage makeQuarters(const int side)
+{
+    assets::RgbaImage img = makeSolidImage(side, side, 0u, 0u, 0u);
+    for ( int y = 0; y < side; ++y )
+    {
+        for ( int x = 0; x < side; ++x )
+        {
+            const bool right = x >= side / 2;
+            const bool low = y >= side / 2;
+            auto* texel = &img.rgba[(static_cast<std::size_t>(y) * static_cast<std::size_t>(side)
+                + static_cast<std::size_t>(x)) * 4u];
+            texel[0] = right == low ? 220u : 0u;
+            texel[1] = right ? 220u : 0u;
+            texel[2] = low ? 220u : 0u;
+        }
+    }
+    return img;
+}
+
+/** Bakes a floor that shows one copy of a quartered MAT, then one whose result is over 256 pixels wide. */
+void checkLargeMatFloor(const ProjectType kind, const UvCoordinateSpace space, const int side)
+{
+    const bool normalized = space == UvCoordinateSpace::Normalized;
+    // OpenJKDF2 and its relatives cover a side with at most 256 units. IJIM stores whole pictures.
+    const bool atMost256 = kind != ProjectType::IJIM;
+    const auto units = [&](const int pixels) { return atMost256 ? std::min(pixels, 256) : pixels; };
+    const std::string where = " (game " + std::to_string(static_cast<int>(kind))
+        + (normalized ? ", normalized level)" : ", pixel level)");
+
+    SedLight lamp{};
+    lamp.position = { 2.0, 2.0, 2.0 };
+    lamp.range = 40.0;
+    lamp.intensity = 4.0;
+    lamp.color = ColorWhite;
+
+    LightmapMatBakeOptions opts{};
+    opts.supersample = 1;
+    opts.edgeDilationPixels = 0;
+    opts.rayOptions.samples = 4;
+    opts.rayOptions.bounces = 0;
+    opts.rayOptions.skyIntensity = 0.0;
+    opts.overrideWidth = 64;
+    opts.overrideHeight = 64;
+
+    // The test room's floor runs from 0 to 256 units each way.
+    const auto roomWithFloor = [&](const double divide)
+    {
+        Level level = makeTestRoom(4.0);
+        level.kind = kind;
+        level.uvCoordinateSpace = space;
+        level.lights.push_back(lamp);
+        const int floorIdx = findFloorSurface(level.sectors[0]);
+        opts.targets = { SurfaceRef{ 0, floorIdx } };
+        for ( TexVertex& corner : level.sectors[0].surfaces[static_cast<std::size_t>(floorIdx)].texVertices )
+        {
+            corner.u = static_cast<float>(corner.u / divide);
+            corner.v = static_cast<float>(corner.v / divide);
+        }
+        return level;
+    };
+
+    Level level = roomWithFloor(256.0 / units(side) * (normalized ? side : 1));
+    const assets::RgbaImage quarters = makeQuarters(side);
+    const auto res = bakeSurfaceLightmapsToMat(level, opts,
+        [&](std::string_view) -> std::optional<assets::RgbaImage> { return quarters; });
+    check(res.ok && res.materials.size() == 1, "quartered floor bakes" + where + ": " + res.error);
+    if ( res.ok && !res.materials.empty() )
+    {
+        std::string seen;
+        for ( const auto& [u, v] : { std::pair{ .25, .25 }, { .75, .25 }, { .25, .75 }, { .75, .75 } } )
+        {
+            const auto px = samplePixel(res.materials[0].compositeImage, u, v);
+            seen += px[0] > 60 && px[1] > 60 ? 'W' : px[0] > 60 ? 'R' : px[1] > 60 ? 'G' : px[2] > 60 ? 'B' : '.';
+        }
+        check(seen == "RGBW", "a " + std::to_string(side) + " base MAT is baked once over "
+            + std::to_string(units(side)) + " units" + where + ", quarters " + seen);
+    }
+
+    Level wide = roomWithFloor(1.0);
+    const assets::RgbaImage grey = makeSolidImage(64, 64, 200u, 200u, 200u);
+    opts.overrideWidth = 1024;
+    opts.overrideHeight = 128;
+    const auto wideRes = bakeSurfaceLightmapsToMat(wide, opts,
+        [&](std::string_view) -> std::optional<assets::RgbaImage> { return grey; });
+    check(wideRes.ok, "wide lightmap bakes" + where + ": " + wideRes.error);
+    // The units that JKL export writes: normalized values are multiplied by the MAT's full side.
+    float maxU = 0.0f;
+    float maxV = 0.0f;
+    for ( const TexVertex& corner :
+        wide.sectors[0].surfaces[static_cast<std::size_t>(opts.targets[0].surface)].texVertices )
+    {
+        maxU = std::max(maxU, corner.u * (normalized ? 1024.0f : 1.0f));
+        maxV = std::max(maxV, corner.v * (normalized ? 128.0f : 1.0f));
+    }
+    check(nearF(maxU, static_cast<float>(units(1024)), 0.01f) && nearF(maxV, 128.0f, 0.01f),
+        "a 1024x128 lightmap covers " + std::to_string(units(1024)) + "x128 exported units" + where + ", got "
+            + std::to_string(maxU) + "x" + std::to_string(maxV));
+}
+
+void testLargeMatsKeepTheSizeTheEngineShows()
+{
+    for ( const int side : { 256, 512 } )
+    {
+        checkLargeMatFloor(ProjectType::JKDF2, UvCoordinateSpace::TexturePixels, side);
+        checkLargeMatFloor(ProjectType::JKDF2, UvCoordinateSpace::Normalized, side);
+        checkLargeMatFloor(ProjectType::MOTS, UvCoordinateSpace::Normalized, side);
+        checkLargeMatFloor(ProjectType::IJIM, UvCoordinateSpace::Normalized, side);
+        checkLargeMatFloor(ProjectType::DroidWorks, UvCoordinateSpace::Normalized, side);
+    }
+}
+
 } // namespace
 
 int main()
@@ -694,6 +807,7 @@ int main()
     testTriangleEdgeDilationDeduplicationAndRefusals();
     testDeduplicationEmissiveAndRebakeWithPriorBackups();
     testJkExtendedRgbAffectArchFlagAndRgbIntensityLightmap();
+    testLargeMatsKeepTheSizeTheEngineShows();
 
     std::cout << "lightmap_mat_bake_tests failures=" << g_failures << '\n';
     return g_failures == 0 ? 0 : 1;

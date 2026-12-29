@@ -11,6 +11,8 @@
 - **Take snapshots at an engine's size.** `snapshot`, `overview` and `export-level-glb` accept `engineProfile`, such as
   `openjedaii`. Snapshot and overview receipts list the MATs over 256 pixels. Requests without it keep their results.
   The sky check accepts `256` **Pixels/Rev** for a wider horizon in OpenJedaii and JKWeb.
+- **Bake over large textures correctly.** The lightmap and decal bakes read a base MAT over 256 pixels at the size
+  OpenJKDF2 shows, and in normalized levels a larger result no longer repeats across its surface.
 
 - **Edit missions through the CLI and MCP.** Start a [DroidWorks](docs/droidworks.md) or
   [Infernal Machine](docs/indy.md) room, add or join rooms, fit textures, edit vertex light
