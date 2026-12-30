@@ -7,9 +7,11 @@
 #include "sed/level/build.hpp"
 #include "sed/level/geometry.hpp"
 #include "sed/level/lighting.hpp"
+#include "sed/level/light_limits.hpp"
 #include "sed/level/ray_lighting.hpp"
 #include "sed/render/software_snapshot.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -585,6 +587,15 @@ void testJkExtendedRgbAffectArchFlagAndRgbIntensity()
         const ColorF c = worldWith3do.sectors[0].surfaces[static_cast<std::size_t>(floorIdx)].texVertices[0].color;
         check(c.r > 0.25f && c.r > c.b * 3.0f,
             "JKDF2 extended-RGB world ray GI honors LF_AffectArchThings (0x20) and rgbIntensity with 3DO blockers");
+
+        // Agent bakeLighting applies the optional floor/cap after tracing. Keep
+        // the independent white slot and limit each extended channel separately.
+        check(applyLightLimits(worldWith3do, { 0.125, 0.75 }) == LightLimitsStatus::Ok,
+            "JKDF2 extended RGB accepts post-bake limits");
+        const auto& lit = worldWith3do.sectors[0].surfaces[static_cast<std::size_t>(floorIdx)].texVertices[0].color;
+        check(nearF(lit.r, std::min(0.75f, c.r + 0.125f)) && nearF(lit.g, std::min(0.75f, c.g + 0.125f))
+                && nearF(lit.b, std::min(0.75f, c.b + 0.125f)) && lit.a == c.a && lit.r > lit.b,
+            "JKDF2 extended-RGB post-bake limits preserve ray color and the authored mono channel");
     }
 
     // 3. bakeRayArchLighting on an 0x8 Arch Thing.

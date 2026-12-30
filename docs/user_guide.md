@@ -2497,7 +2497,10 @@ as sky.
 
 This manual profile preserves sector ambient, ordinary model colors and MotS Arch lighting. Opaque static
 architecture meshes can block sky and reflections. The separate direct-light pass follows the existing sector/portal
-rules. Missing or unsupported required material/model data produces a diagnostic. Large faces still have only their
+rules. You can keep a blinking lamp or animated panel in the level. Use an opaque MAT with up to 16 cels, one
+texture per cel in order. The bake averages them with equal time per cel. The game still animates the panel, and a
+scripted light can vary the light it casts. A color key in any cel prevents baking.
+Missing or unsupported required material/model data produces a diagnostic. Large faces still have only their
 original lighting corners; [Shadow Cuts](lighting.md#shadow-cuts) can add geometry where a sharper shadow boundary is
 needed. See [the ray lighting reference](lighting.md#manual-ray-traced-world-lighting) for project-specific channels,
 resource limits and agent options.

@@ -133,7 +133,12 @@ void staticModel()
     mat.at(76 + 40 + 8) = 1;
     refused(resolve, "alpha-keyed");
     mat = assets::buildRgb565Mat({image, image}).bytes;
-    refused(resolve, "animated");
+    const auto animated = resolve();
+    check(animated.modelInstances == 1 && animated.blockers.size() == resources.blockers.size(),
+          "opaque changing cels on rigid architecture keep its shadow");
+    constexpr std::size_t firstTexture = 76 + 2 * 40;
+    mat.at(firstTexture + (mat.size() - firstTexture) / 2 + 8) = 1;
+    refused(resolve, "alpha-keyed");
     tpl.values[0].intValue = 0;
     templates.addOrUpdate(tpl);
     check(hash != rayLightingResourceInputsFingerprint(level, &templates) && resolve().blockers.empty(),
@@ -250,8 +255,7 @@ void indexedPalette()
     sector.surfaces.emplace_back().material = "wall.mat";
     auto palette = assets::makeGrayscalePalette();
     assets::RgbaImage image{8, 8, std::vector<std::uint8_t>(256, 255)};
-    const auto encoded = assets::buildIndexedMat({image}, palette).bytes;
-    const auto bytes = std::as_bytes(std::span(encoded));
+    auto encoded = assets::buildIndexedMat({image}, palette).bytes;
     std::vector<std::byte> cmp(64 + 256 * 3);
     std::memcpy(cmp.data(), "CMP ", 4);
     cmp[64 + 255 * 3] = std::byte{255};
@@ -262,11 +266,21 @@ void indexedPalette()
         {
             return cmp;
         }
+        const auto bytes = std::as_bytes(std::span(encoded));
         return std::vector<std::byte>(bytes.begin(), bytes.end());
     };
     auto result = resolveRayLightingResources(level, reader);
     check(result.dependencies.size() == 2 && result.materials[0].albedo.r == 1 && result.materials[0].albedo.g == 0,
           "indexed albedo uses selected sector CMP");
+    auto dark = image;
+    for ( std::size_t i = 0; i < dark.rgba.size(); i += 4 )
+    {
+        dark.rgba[i] = dark.rgba[i + 1] = dark.rgba[i + 2] = 0;
+    }
+    encoded = assets::buildIndexedMat({dark, image}, palette).bytes;
+    result = resolveRayLightingResources(level, reader);
+    check(result.dependencies.size() == 2 && result.materials[0].albedo.r == 0.5f && result.materials[0].albedo.g == 0,
+          "each cel is decoded with the selected sector CMP");
     cmp.clear();
     refused(
         [&]
@@ -274,6 +288,78 @@ void indexedPalette()
             resolveRayLightingResources(level, reader);
         },
         "invalid CMP");
+}
+
+void animatedLamps()
+{
+    using namespace sed;
+    using namespace sed::level;
+    Level level;
+    auto& sector = level.sectors.emplace_back();
+    auto& lamp = sector.surfaces.emplace_back();
+    lamp.material = "alarm.mat";
+    lamp.geo = 4;
+    auto sky = lamp;
+    sky.surfaceFlags = SF_SkyCeiling;
+    sector.surfaces.push_back(sky);
+    assets::RgbaImage white{16, 16, std::vector<std::uint8_t>(1024, 255)};
+    auto dark = white;
+    for ( std::size_t i = 0; i < dark.rgba.size(); i += 4 )
+    {
+        dark.rgba[i] = dark.rgba[i + 1] = dark.rgba[i + 2] = 0;
+    }
+    const auto valid = assets::buildRgb565Mat({dark, white}).bytes;
+    auto wire = valid;
+    unsigned reads = 0;
+    EmissiveResourceReader reader = [&](auto, auto) -> std::optional<std::vector<std::byte>>
+    {
+        ++reads;
+        const auto bytes = std::as_bytes(std::span(wire));
+        return std::vector<std::byte>(bytes.begin(), bytes.end());
+    };
+    auto resolve = [&]
+    {
+        return resolveRayLightingResources(level, reader);
+    };
+    const auto result = resolve();
+    check(reads == 1 && result.dependencies.size() == 1, "one captured MAT for a shared lamp");
+    check(result.materials[0].albedo.r == 0.5f && result.materials[0].emission.g == 0.5f &&
+              result.materials[1].albedo.b == 0.5f && result.materials[1].emission.b == 0,
+          "opaque cels contribute equally in linear light without sky emission");
+    wire = assets::buildRgb565Mat({dark, dark}).bytes;
+    check(!rayLightingResourcesCurrent(result, reader), "a later cel invalidates the lighting receipt");
+    wire = assets::buildRgb565Mat(std::vector<assets::RgbaImage>(16, white)).bytes;
+    check(resolve().materials[0].emission.r == 1, "sixteen opaque cels");
+    unsigned polls = 0;
+    refused(
+        [&]
+        {
+            resolveRayLightingResources(level, reader, [&] { return ++polls > 9; });
+        },
+        "cancelled");
+    for ( const auto count : {0, 17} )
+    {
+        wire = valid;
+        wire.at(12) = static_cast<char>(count);
+        refused(resolve, "cel count");
+    }
+    wire = valid;
+    wire.at(8) = 0;
+    refused(resolve, "layout");
+    wire = valid;
+    wire.at(16) = 1;
+    refused(resolve, "layout");
+    wire = valid;
+    wire.at(76 + 40) = 0;
+    refused(resolve, "layout");
+    wire = valid;
+    wire.at(76 + 40 + 36) = 2;
+    refused(resolve, "layout");
+    wire = valid;
+    wire.pop_back();
+    refused(resolve, "truncated");
+    wire = valid.substr(0, 80);
+    refused(resolve, "truncated");
 }
 
 void run()
@@ -341,6 +427,7 @@ int main()
     try
     {
         run();
+        animatedLamps();
         staticModel();
         sourceReceipts();
         indexedPalette();

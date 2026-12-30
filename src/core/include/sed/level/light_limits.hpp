@@ -17,10 +17,11 @@ struct LightLimits
 enum class LightLimitsStatus { Ok, InvalidProfile, NonFiniteInput };
 
 /** Explicit post-bake policy: min(cap, floor + baked).
- * JKDF2 uses the double-precision mean of fresh RGB as baked scalar and assigns
+ * Standard JKDF2 uses the double-precision mean of fresh RGB as baked scalar and assigns
  * the result to RGB and a (the VERSION 1 exported mono field). Stale a is ignored.
- * MotS/IJIM apply the policy per RGB component and preserve alpha. DroidWorks
- * and unknown project kinds return InvalidProfile without mutation.
+ * Extended RGB JKDF2, MotS and IJIM limit each RGB component independently
+ * and preserve the white/alpha slot. DroidWorks and unknown project kinds
+ * return InvalidProfile without mutation.
  * Call only on fresh baked output, never cumulatively on prior policy output.
  * Omitted CLI policy must bypass this helper entirely. Preflights all RGB before
  * mutation; preserves all other state, including sector ambient.

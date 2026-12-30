@@ -867,7 +867,15 @@ cannot provide light. A sky hit supplies the chosen uniform sky color and intens
 linear RGB of the hit surface. Native ceiling/horizon sky flags identify sky. The resolver does not infer it from MAT
 names. A named, opaque, fully lit non-sky world material emits its representative color. The representative value is
 averaged from the resolved MAT, with CMP lookup for indexed pixels. This mode has no directional sky texture lookup
-or sky range. Unsupported alpha or animated assets produce a refusal rather than an opaque substitute.
+or sky range. An opaque animated texture such as an alarm lamp contributes the mean of its cels. RED converts
+each base-mip texel to linear RGB before averaging within each cel and weights the cels equally. A two-frame
+black/white strobe therefore supplies 0.5 per channel. The bake stays constant while the game plays the original
+MAT. Use a runtime light for changing spill or unequal timing.
+
+For animated MATs, supply 2–16 complete textured cels in native order, with one texture per cel. An unsupported
+layout, a truncated mip chain or a color key in even one cel stops the bake. The same opacity checks apply to
+fixed model blockers. A changing opaque display does not move its shadow. Alpha-channel materials and translucent
+faces remain unsupported.
 
 The first gather admits sky and emission. Each successive diffuse order reads the previous order’s lighting at the
 ray hit, interpolates the hit triangle’s three corner values, then multiplies by diffuse albedo and reflectivity.
@@ -885,7 +893,9 @@ the stock healthpacks, batteries, keys and pushable crates that carry LEVELGEO, 
 animated model refuses the bake, because its shadow would be wrong once it moves. Model blockers participate in sky,
 emission and diffuse visibility. Direct-light visibility retains RED’s existing sector/portal rules. Model vertices, MotS
 ARCHLIGHTING and authored sector ambient are outside this world-corner operation. Generated mirror floors require the
-ordinary mirror-aware bake. JKDF2 and DroidWorks save one scalar in the corner white slot, mirrored into RGB. MotS
+ordinary mirror-aware bake. Standard JKDF2 and DroidWorks save one scalar in the corner white slot, mirrored into RGB.
+JKDF2 extended RGB preserves colored lighting for OpenJedaii and supports a separate ARCHLIGHTING pass. An optional
+post-bake floor and cap apply independently to R, G and B in this mode and leave the authored mono slot intact. MotS
 and IJIM save the ray result in RGB and preserve the independent authored white/alpha value. Published channels are
 clamped to 0–1 after all orders.
 

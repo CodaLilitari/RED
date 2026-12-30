@@ -48,6 +48,51 @@ double linear(std::uint8_t component)
     return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
 }
 
+// MatFile's compatibility reader can collapse color cels or read texture data by
+// physical order. Only admit multi-cel MATs where every entry selects its own
+// texture, as emitted by RED and Prism. Bound the table before walking it.
+std::int32_t lightingCelCount(const std::vector<std::byte>& data, const std::string& name)
+{
+    constexpr std::size_t headerSize = 76;
+    constexpr std::size_t texInfoSize = 40;
+    if ( data.size() < headerSize )
+    {
+        refuse("truncated MAT " + name);
+    }
+    ByteReader header(data);
+    header.seek(8);
+    const auto type = header.readLE<std::int32_t>();
+    const auto count = header.readLE<std::int32_t>();
+    if ( count < 1 || count > 16 )
+    {
+        refuse("invalid cel count in MAT " + name);
+    }
+    if ( count == 1 )
+    {
+        return count;
+    }
+    if ( type != 2 || header.readLE<std::int32_t>() != count )
+    {
+        refuse("unsupported animated MAT layout " + name);
+    }
+    if ( static_cast<std::size_t>(count) > (data.size() - headerSize) / texInfoSize )
+    {
+        refuse("truncated MAT " + name);
+    }
+    for ( std::int32_t i = 0; i < count; ++i )
+    {
+        const auto start = headerSize + static_cast<std::size_t>(i) * texInfoSize;
+        header.seek(start);
+        const auto flags = header.readLE<std::int32_t>();
+        header.seek(start + 36);
+        if ( !(flags & 8) || header.readLE<std::int32_t>() != i )
+        {
+            refuse("unsupported animated MAT layout " + name);
+        }
+    }
+    return count;
+}
+
 struct Bounds
 {
     std::array<float, 3> lo{INFINITY, INFINITY, INFINITY};
@@ -217,18 +262,7 @@ struct Resolver
         }
         const auto& data = read(name, ".mat");
         charge(data.size() / 4 + 1);
-        // The compatibility reader displays the first color cell. A static
-        // transport snapshot cannot silently make that choice for animations.
-        if ( data.size() < 16 )
-        {
-            refuse("truncated MAT " + name);
-        }
-        ByteReader header(data);
-        header.seek(12);
-        if ( header.readLE<std::int32_t>() != 1 )
-        {
-            refuse("animated or invalid cel count in MAT " + name);
-        }
+        const auto count = lightingCelCount(data, name);
         auto parse = [&](const assets::CmpPalette* palette)
         {
             try
@@ -241,9 +275,13 @@ struct Resolver
             }
         };
         auto mat = parse(nullptr);
-        if ( mat.celCount() != 1 || mat.hasColorKey() || mat.colorInfo().alphaBPP != 0 )
+        if ( mat.celCount() != count || (count > 1 && !mat.mipFallbackNote().empty()) )
         {
-            refuse("animated, alpha-keyed or translucent MAT " + name);
+            refuse("truncated animated MAT " + name);
+        }
+        if ( mat.hasColorKey() || mat.colorInfo().alphaBPP != 0 )
+        {
+            refuse("alpha-keyed or translucent MAT " + name);
         }
         if ( !mat.isTrueColor() )
         {
@@ -264,13 +302,6 @@ struct Resolver
                      static_cast<float>(linear(cel.solidColor.b)), 1};
         if ( !mat.isColor() )
         {
-            const auto image = mat.decodeCelRgba8(0);
-            const auto count = image.rgba.size() / 4;
-            if ( count == 0 )
-            {
-                refuse("empty MAT " + name);
-            }
-            charge(count);
             static const auto lookup = []
             {
                 std::array<double, 256> table{};
@@ -280,25 +311,43 @@ struct Resolver
                 }
                 return table;
             }();
-            std::array<double, 3> total{};
-            for ( std::size_t pixel = 0; pixel < count; ++pixel )
+            // Static transport has no COG timeline. Average each fully opaque
+            // base mip in linear space, then give every cel the same duration.
+            std::array<double, 3> mean{};
+            for ( std::int32_t i = 0; i < count; ++i )
             {
-                if ( (pixel & 65535u) == 0 )
+                checkCancel(cancelled);
+                const auto image = mat.decodeCelRgba8(i);
+                const auto pixels = image.rgba.size() / 4;
+                if ( pixels == 0 )
                 {
-                    checkCancel(cancelled);
+                    refuse("empty MAT " + name);
                 }
-                const auto* p = image.rgba.data() + pixel * 4;
-                if ( p[3] != 255 )
+                charge(pixels);
+                std::array<double, 3> total{};
+                for ( std::size_t pixel = 0; pixel < pixels; ++pixel )
                 {
-                    refuse("partial coverage in MAT " + name);
+                    if ( (pixel & 65535u) == 0 )
+                    {
+                        checkCancel(cancelled);
+                    }
+                    const auto* p = image.rgba.data() + pixel * 4;
+                    if ( p[3] != 255 )
+                    {
+                        refuse("partial coverage in MAT " + name);
+                    }
+                    for ( std::size_t c = 0; c < 3; ++c )
+                    {
+                        total[c] += lookup[p[c]];
+                    }
                 }
                 for ( std::size_t c = 0; c < 3; ++c )
                 {
-                    total[c] += lookup[p[c]];
+                    mean[c] += total[c] / pixels;
                 }
             }
-            value = {static_cast<float>(total[0] / count), static_cast<float>(total[1] / count),
-                     static_cast<float>(total[2] / count), 1};
+            value = {static_cast<float>(mean[0] / count), static_cast<float>(mean[1] / count),
+                     static_cast<float>(mean[2] / count), 1};
         }
         colors.emplace(std::move(key), value);
         return value;
