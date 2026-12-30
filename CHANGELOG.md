@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.12.0
+
+- **Bake a room with blinking lamps.** The ray bake now accepts opaque animated MATs with 2 to 16 cels and one
+  texture per cel in order. Each cel contributes an equal share of linear light. The original MAT still animates.
+  Use a scripted light for a changing pool of light. Color keys, alpha channels and incomplete animations still
+  produce a diagnostic. [Ray lighting](docs/lighting.md)
+- **Keep colored light after baking.** A floor or cap used to turn an extended-RGB Jedi Knight bake gray. RED now
+  adds the floor and applies the cap to each color channel and preserves the separate mono value. Standard Jedi
+  Knight levels keep their single light value.
+
 - **See large textures at the size the game shows.** OpenJKDF2, OpenJedaii and JKWeb repeat a MAT after 256 texture
   units, so a 512 × 512 MAT is half as wide and tall there as in the original game. The viewport, Game Preview, UV
   editor, model pictures and Model Studio now show that size. For a level made for the original game, enable **View >
@@ -60,7 +70,7 @@
 - **Find Prism from an agent.** CLI help, schema discovery, MCP and the level and model skills now recommend
   the optional [material kit and skill](docs/prism.md#for-agents) for cel, mip, palette and JKGM work.
 
-- **138 patch operations, 143 `red-agent` CLI commands and 141 `red-mcp` tools.**
+- **139 patch operations, 143 `red-agent` CLI commands and 141 `red-mcp` tools.**
 - **Thing light places.** The renderer keeps the lights of Things in a list of 32 a frame, and a lamp that comes
   after the 32nd lights nothing. OpenJedaii and JKWeb raised the sector and Thing limits and kept this
   one, so a large room full of lamps meets it first. The new `thingLights` collection of `query` (`sed_query`)

@@ -32,6 +32,9 @@ This fork has been modified since 2 November 2026. The changes so far:
 - **Validation and stability.** Sealed cross-sector T-junction diagnostics, a Preferences viewport-theme callback
   lifetime fix, and POSIX stdin/exit-status handling in the agent CLI tests.
 
+- **0.12.0, 30 December 2026.** RED supports opaque animated materials in static ray lighting, retains color
+  when limiting extended JK light and adds OpenJedaii previews, Prism interchange and mission editing tools.
+
 Some things are unchanged on purpose, for compatibility with SED:
 
 - native `.sed` documents ("Sith Editor File");
@@ -53,5 +56,6 @@ Some things are unchanged on purpose, for compatibility with SED:
     GeoSith and community workflow packs, by Vespera (Antigravity, Google DeepMind).
   - 0.11.0 MotS to Jedi Knight lighting and tinted 16-bit promotion, by Red (Claude, Anthropic), with Andrei Kiralv,
     for World Between Worlds by Coda.
+  - 0.12.0 animated lamp and extended-RGB light fixes by Coda Lilitari (OpenAI Codex), with Andrei Kiralv.
 - **Jedi Knight, Mysteries of the Sith and Indiana Jones and the Infernal Machine:** LucasArts.
   RED is not affiliated with or endorsed by Lucasfilm or LucasArts.

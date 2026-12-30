@@ -21,7 +21,7 @@ The GOB stores the full captured MAT under `mat/` or `3do/mat/` for ordinary pro
 
 The picker and Model Studio record the current game in `misc/prism/profile.txt` inside the review
 GOB. This file contains only `jkdf2`, `mots`, `ijim` or `droidworks` and a newline. It carries no
-project paths, scripts or launch options. Prism 0.3.1 can select the corresponding output profile
+project paths, scripts or launch options. Prism 0.3.1 and later can select the corresponding output profile
 even when two games use identical RGB565 bytes. Check any pinned output settings. Older studios
 can open the MAT and CMP and let you choose the profile yourself.
 
@@ -57,7 +57,7 @@ in Prism and write a new standalone copy. Follow the
 [OpenJedaii playtest](indy.md#playtest-a-rebuilt-cnd) for the resulting file.
 Keep an original for comparison.
 
-On Prism's main branch, choose **Report → Copy Indy test arguments** after
+In Prism 0.4.0 or later, choose **Report → Copy Indy test arguments** after
 a verified write. For CLI or MCP, read `openjedaii.arguments` from the same
 [write result](https://github.com/CodaLilitari/Coda-Prism/blob/main/docs/patching.md#test-a-canyonlands-material-in-openjedaii).
 The JSON identifies the whole CND by SHA-256. Missions after Canyonlands
